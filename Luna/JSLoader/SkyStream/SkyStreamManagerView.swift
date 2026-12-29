@@ -490,6 +490,10 @@ struct SkyStreamManagerView: View {
             }
             .lunaPageTitle("SkyStream Plugins")
             .skyStreamInlineTitle()
+            // Plain list + real liquid-glass rows (single gold lining,
+            // cream text); without this iOS draws an opaque black
+            // inset-grouped card over the Sakura backdrop.
+            .lunaExperimentalSettingsRows()
             .lunaSettingsStyle()
 #if os(tvOS)
             .accessibilityIdentifier("tv.skyStream.manager")
