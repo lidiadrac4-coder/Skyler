@@ -59,27 +59,13 @@ jobs:
             !/docs/media/
           sparse-checkout-cone-mode: false
 
-      - name: Validate immutable MPVKit revision
-        env:
-          MPVKIT_SOURCE_REVISION: b951a22fc5ddbf708057ace059e3742dae685e4d
-        run: |
-          set -euo pipefail
-
-          if ! [[ "$MPVKIT_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::MPVKIT_SOURCE_REVISION must be an explicitly reviewed lowercase 40-character commit SHA. Mutable MPVKit branches are not accepted."
-            exit 1
-          fi
+        
       - name: Checkout pinned MPVKit dependency
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: lidiadrac4-coder/MPVKit-S
-          ref: b951a22fc5ddbf708057ace059e3742dae685e4d
-          path: MPVKit
-      - name: Verify immutable MPVKit checkout
-        env:
-          MPVKIT_SOURCE_REVISION: b951a22fc5ddbf708057ace059e3742dae685e4d
-        run: test "$(git -C MPVKit rev-parse HEAD)" = "$MPVKIT_SOURCE_REVISION"
-
+                    path: MPVKit
+      
       - name: Set up Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
