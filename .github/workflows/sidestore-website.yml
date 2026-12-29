@@ -86,7 +86,7 @@ jobs:
           if [ -f app-icon.jpeg ]; then
             cp app-icon.jpeg _site/app-icon.jpeg
           else
-            curl -fsSL "https://raw.githubusercontent.com/lidiadrac4-coder/Luna-S/main/app-icon.jpeg" -o _site/app-icon.jpeg
+            curl -fsSL "https://raw.githubusercontent.com/lidiadrac4-coder/Skyler/main/app-icon.jpeg" -o _site/app-icon.jpeg
           fi
           # Feed templates from this repo; version fields are filled below.
           cp source.json _site/source.json
