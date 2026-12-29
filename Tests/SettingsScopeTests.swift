@@ -283,11 +283,11 @@ final class SettingsScopeTests: XCTestCase {
         XCTAssertTrue(TrustedCataloguePolicy.isTrusted(name: "TMDB-S"))
         XCTAssertTrue(TrustedCataloguePolicy.isTrusted(name: "MyDubList-S"))
         XCTAssertTrue(TrustedCataloguePolicy.isTrusted(
-            urlString: "https://tmdb-filter-s.yana-stoya8.workers.dev/search-title"))
+            urlString: "https://tmdb-filter-s.lidiadrac4.workers.dev/search-title"))
         XCTAssertTrue(TrustedCataloguePolicy.isTrusted(
-            urlString: "https://tmdb-proxy-s.yana-stoya8.workers.dev/api/luna/movies"))
+            urlString: "https://tmdb-proxy-s.lidiadrac4.workers.dev/api/luna/movies"))
         XCTAssertTrue(TrustedCataloguePolicy.isTrusted(
-            urlString: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/luna/anime"))
+            urlString: "https://mydublist-eclipse.lidiadrac4.workers.dev/api/luna/anime"))
         XCTAssertFalse(TrustedCataloguePolicy.isTrusted(name: "Some Addon"))
         XCTAssertFalse(TrustedCataloguePolicy.isTrusted(urlString: "https://example.com/catalog"))
 
@@ -302,7 +302,7 @@ final class SettingsScopeTests: XCTestCase {
             sourceID: "stremio:trusted", sourceName: "TMDB-S", defaults: defaults))
         XCTAssertTrue(StremioAddonComponentSettings.allowsCatalogs(
             sourceID: "stremio:trusted",
-            sourceURL: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/luna/anime",
+            sourceURL: "https://mydublist-eclipse.lidiadrac4.workers.dev/api/luna/anime",
             defaults: defaults))
         // Other sources keep existing protections.
         XCTAssertFalse(StremioAddonComponentSettings.allowsCatalogs(
