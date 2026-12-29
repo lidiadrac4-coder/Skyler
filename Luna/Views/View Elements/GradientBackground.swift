@@ -1631,6 +1631,7 @@ struct GlobalGradientBackground: View {
             .overlay {
                 if allowsAnimatedBackground
                     && !theme.usesKitsuneTheme
+                    && !theme.usesCustomBackground
                     && animatedBackgroundEnabled
                     && theme.scopedAtmosphereStyle() != .aurora
                     && theme.scopedAtmosphereStyle() != .ember {
@@ -1651,7 +1652,7 @@ struct GlobalGradientBackground: View {
 
     @ViewBuilder
     private var baseBackground: some View {
-        if theme.usesKitsuneTheme {
+        if theme.usesKitsuneTheme || theme.usesCustomBackground {
             KitsuneAppBackdrop()
         } else {
             AtmosphereBackdrop(
