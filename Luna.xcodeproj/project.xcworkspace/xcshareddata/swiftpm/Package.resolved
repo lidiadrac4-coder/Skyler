@@ -67,9 +67,9 @@
     {
       "identity": "mpvkit-s",
       "kind": "remoteSourceControl",
-      "location": "https://github.com/yanastoya8-art/MPVKit-S.git",
+      "location": "https://github.com/lidiadrac4-coder/MPVKit-S.git",
       "state": {
-        "revision": "b951a22fc5ddbf708057ace059e3742dae685e4d"
+        "revision": "bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d"
       }
     },
     {
