@@ -66,7 +66,10 @@ struct MangayomiMediaSettingsView: View {
             .lunaSettingsStyle()
             .lunaPageTitle("Mangayomi Media")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .buttonStyle(.lunaLiquidGlassProminent)
+                }
                 .lunaHideSharedToolbarBackground()
             }
             .disabled(ProfileManager.shared.isKidsModeActive)

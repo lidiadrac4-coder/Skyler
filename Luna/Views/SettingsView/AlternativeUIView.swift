@@ -303,7 +303,7 @@ struct AlternativeUIView: View {
                             .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.itemTitleFont : .subheadline.weight(.medium))
                             .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.primary)
                         Text(theme.usesKitsuneTheme
-                            ? "Midnight indigo, champagne-gold details, and the Kitsune illustrated background."
+                            ? "Midnight indigo, champagne-gold details, and the Sakura illustrated background."
                             : "Luna's classic appearance, palette, and background atmosphere.")
                             .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
                             .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
@@ -312,7 +312,7 @@ struct AlternativeUIView: View {
                 }
                 Picker("App Theme", selection: $theme.visualThemeRaw) {
                     Text("Classic").tag(KitsuneVisualTheme.classic.rawValue)
-                    Text("Kitsune").tag(KitsuneVisualTheme.kitsune.rawValue)
+                    Text("Sakura").tag(KitsuneVisualTheme.kitsune.rawValue)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -607,7 +607,7 @@ struct AlternativeUIView: View {
                         theme.resetToThemeBackground()
                     } label: {
                         Label(
-                            "Reset to \(theme.usesKitsuneTheme ? "Kitsune" : "Classic") Background",
+                            "Reset to \(theme.usesKitsuneTheme ? "Sakura" : "Classic") Background",
                             systemImage: "arrow.uturn.backward"
                         )
                     }
@@ -629,7 +629,7 @@ struct AlternativeUIView: View {
                 .tracking(theme.usesKitsuneTheme ? 1.2 : 0)
                 .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
         } footer: {
-            Text("Your picture is copied into Luna and centre-cropped to cover the screen. It replaces the Kitsune/Classic backdrop until you reset or remove it.")
+            Text("Your picture is copied into Luna and centre-cropped to cover the screen. It replaces the Sakura/Classic backdrop until you reset or remove it.")
                 .font(.caption)
                 .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
         }
@@ -642,7 +642,7 @@ struct AlternativeUIView: View {
         if theme.hasCustomBackgroundImage {
             return "Imported picture saved. Turn on Use Custom Background to show it."
         }
-        return "Use your own picture instead of the \(theme.usesKitsuneTheme ? "Kitsune" : "Classic") background."
+        return "Use your own picture instead of the \(theme.usesKitsuneTheme ? "Sakura" : "Classic") background."
     }
 
     private func handleCustomBackgroundFileImport(_ result: Result<[URL], Error>) {
@@ -690,7 +690,7 @@ struct AlternativeUIView: View {
                 appearanceCategoryLabel(
                     title: "Theme",
                     description: theme.usesKitsuneTheme
-                        ? "Kitsune illustrated theme. Palette and background options return in Classic."
+                        ? "Sakura illustrated theme. Palette and background options return in Classic."
                         : "Palette, background style, and color intensity.",
                     systemImage: "paintpalette"
                 )

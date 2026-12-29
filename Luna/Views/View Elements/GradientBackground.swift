@@ -2597,7 +2597,7 @@ enum KitsuneVisualTheme: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .classic: return "Classic"
-        case .kitsune: return "Kitsune"
+        case .kitsune: return "Sakura"
         }
     }
 

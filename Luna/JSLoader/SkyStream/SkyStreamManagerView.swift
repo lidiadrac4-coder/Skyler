@@ -497,6 +497,7 @@ struct SkyStreamManagerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
+                        .buttonStyle(.lunaLiquidGlassProminent)
                 }
                 .lunaHideSharedToolbarBackground()
             }
@@ -1310,6 +1311,7 @@ struct SkyStreamProviderRow: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Done") { showingSettings = false }
+                                .buttonStyle(.lunaLiquidGlassProminent)
                         }
                         .lunaHideSharedToolbarBackground()
                     }

@@ -55,6 +55,7 @@ struct NuvioPluginManagerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { presentationMode.wrappedValue.dismiss() }
+                        .buttonStyle(.lunaLiquidGlassProminent)
                 }
                 .lunaHideSharedToolbarBackground()
             }
