@@ -12,9 +12,9 @@ import Security
 enum TrustedCataloguePolicy {
     static let names: Set<String> = ["tmdb-s", "mydublist-s", "tmdb s", "mydublist s"]
     static let hosts: Set<String> = [
-        "tmdb-filter-s.yana-stoya8.workers.dev",
-        "tmdb-proxy-s.yana-stoya8.workers.dev",
-        "mydublist-eclipse.yana-stoya8.workers.dev"
+        "tmdb-filter-s.lidiadrac4.workers.dev",
+        "tmdb-proxy-s.lidiadrac4.workers.dev",
+        "mydublist-eclipse.lidiadrac4.workers.dev"
     ]
 
     static func isTrusted(name: String?) -> Bool {
@@ -230,7 +230,7 @@ actor LunaServerCatalogService {
         let tmdbTask = Task<Result<[TMDBSearchResult], Error>, Never> {
             guard wantsTMDB else { return .success([]) }
             do {
-                guard let url = URL(string: "https://tmdb-filter-s.yana-stoya8.workers.dev/search-title") else {
+                guard let url = URL(string: "https://tmdb-filter-s.lidiadrac4.workers.dev/search-title") else {
                     throw URLError(.badURL)
                 }
                 let requestedTypes = (uniqueTypes.contains("movie") ? ["movie"] : [])
@@ -277,7 +277,7 @@ actor LunaServerCatalogService {
         let animeTask = Task<Result<[TMDBSearchResult], Error>, Never> {
             guard wantsAnime else { return .success([]) }
             do {
-                guard let url = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/luna/anime") else {
+                guard let url = URL(string: "https://mydublist-eclipse.lidiadrac4.workers.dev/api/luna/anime") else {
                     throw URLError(.badURL)
                 }
                 // Search ignores browse-only genre/tag, rating, age-rating
@@ -540,7 +540,7 @@ actor LunaServerCatalogService {
         requestBody["providerPage"] = cursor.providerPage
         requestBody["providerOffset"] = cursor.providerOffset
 
-        guard let url = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/luna/anime") else {
+        guard let url = URL(string: "https://mydublist-eclipse.lidiadrac4.workers.dev/api/luna/anime") else {
             return nil
         }
         var request = URLRequest(url: url, timeoutInterval: 8)
@@ -945,7 +945,7 @@ actor LunaServerCatalogService {
         }
         let endpoint = isMovie ? "movies" : "tv"
         var components = URLComponents(
-            string: "https://tmdb-proxy-s.yana-stoya8.workers.dev/api/luna/\(endpoint)"
+            string: "https://tmdb-proxy-s.lidiadrac4.workers.dev/api/luna/\(endpoint)"
         )
         components?.queryItems = query
         guard let url = components?.url else {
