@@ -1,7 +1,8 @@
 name: iOS Unsigned IPA
 
-# IPA packaging is intentionally manual-only. Simulator build/test CI is the
-# only automatic iOS workflow; never package an IPA on a push or pull request.
+# IPA packaging is intentionally manual-only; never package an IPA on a
+# push or pull request. Simulator build/test CI is manual-only too, so
+# nothing automatic competes with this workflow for macOS runners.
 on:
   workflow_dispatch:
     inputs:
@@ -18,9 +19,10 @@ on:
         required: false
         default: ""
 
-# Only one IPA build at a time: a new dispatch cancels the previous run.
+# Only one macOS build at a time across IPA + test workflows: a new
+# dispatch cancels the previous run so they never compete for runners.
 concurrency:
-  group: ios-unsigned-ipa
+  group: skyler-macos
   cancel-in-progress: true
 
 permissions:
@@ -30,7 +32,11 @@ permissions:
 jobs:
   build-unsigned-ipa:
     name: Build unsigned iOS IPA
-    runs-on: macos-26
+    # macos-15 arm64 pool is far less contended than macos-26, and the
+    # image still ships Xcode 26.3 (iOS 26 SDK) -- all the liquid-glass
+    # APIs need. The host macOS version does not affect the IPA; the
+    # SDK does, and the Validate step below asserts SDK >= 26.
+    runs-on: macos-15
     timeout-minutes: 60
 
     steps:
@@ -62,7 +68,10 @@ jobs:
       - name: Set up Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
-          xcode-version: latest-stable
+          # Pin, do not use latest-stable/default: macos-15 defaults to
+          # Xcode 16.4 (iOS 18 SDK, no liquid glass). 26.3 is the newest
+          # Xcode on the macos-15 image.
+          xcode-version: "26.3"
 
       - name: Validate Apple SDK toolchain
         id: apple-sdk
@@ -90,6 +99,13 @@ jobs:
           fi
           device_sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
           simulator_sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          # Liquid glass (glassEffect/UIGlassEffect) needs the iOS 26 SDK.
+          # Fail loudly rather than silently building without it if the
+          # runner image ever drops Xcode 26.
+          if [[ "${device_sdk%%.*}" -lt 26 ]]; then
+            echo "::error::iOS SDK $device_sdk is too old; Luna requires the iOS 26 SDK (Xcode 26+) for liquid glass."
+            exit 1
+          fi
           echo "cache-key=xcode-${xcode_version}-ios-${device_sdk}-sim-${simulator_sdk}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve unsigned build settings

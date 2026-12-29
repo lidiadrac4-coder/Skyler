@@ -1,10 +1,9 @@
 name: iOS Build and Tests
 
+# Manual only: an automatic build+test on every push competed with the
+# IPA workflow for the same scarce macOS runners and doubled queueing.
+# Dispatch this explicitly when simulator tests are wanted.
 on:
-  push:
-    branches: ["main", "feature/**"]
-  pull_request:
-    branches: [main, feature/background-downloads-ios-cast-liquid-glass]
   workflow_dispatch:
 
 permissions:
@@ -15,13 +14,13 @@ permissions:
 # Cancel superseded builds so an obsolete MPVKit compile cannot block validation
 # of the current source revision for an hour or more.
 concurrency:
-  group: luna-s-ios-ci-${{ github.head_ref || github.ref_name }}
+  group: skyler-macos
   cancel-in-progress: true
 
 jobs:
   ios-build-and-tests:
     name: Build and test iPhone/iPad app
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 90
 
     steps:
@@ -31,7 +30,7 @@ jobs:
       - name: Set up Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
-          xcode-version: latest-stable
+          xcode-version: "26.3"
 
       - name: Record Xcode version for build cache keys
         id: xcode-version
