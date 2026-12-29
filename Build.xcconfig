@@ -1,0 +1,38 @@
+//
+//  Build.xcconfig
+//  Luna
+//
+//  Created by Dominic on 04.11.25.
+//
+
+APP_NAME = Luna
+INFOPLIST_KEY_CFBundleName = $(APP_NAME)
+DEVELOPMENT_TEAM = ANMK3Y568U
+BUNDLE_IDENTIFIER = app.Eclipse.Soupy
+LUNA_DISTRIBUTION_CHANNEL = GitHub
+// Base release version; keep equal to MARKETING_VERSION in the project.
+// The IPA workflow stamps one canonical version (base patch + run number,
+// or an explicit input) into BOTH MARKETING_VERSION and LUNA_RELEASE_VERSION,
+// the release-notes Version line, and the SideStore feed, so the updater
+// never compares divergent marketing/release versions.
+LUNA_RELEASE_VERSION = 2.3.0
+// Google Cast receiver ID (CC1AD845 is Google's Default Media Receiver).
+LUNA_CAST_RECEIVER_APPLICATION_ID = CC1AD845
+// Official release workflows stamp immutable Git revisions into the app.
+LUNA_SOURCE_REVISION =
+LUNA_MPVKIT_SOURCE_REVISION =
+// Increased-memory-limit entitlement. CI must not override this empty:
+// the unsigned IPA embeds Luna.entitlements for the re-signing tools.
+CODE_SIGN_ENTITLEMENTS = Luna/Luna.entitlements
+// Optional override read via Info.plist. Empty is valid: the app falls back
+// to its built-in Spanish-dub research proxy URL.
+SPANISH_DUB_RESEARCH_PROXY_URL =
+
+// TMDB_API_KEY is supplied by Build.local.xcconfig (or a local build override).
+// Do not define an empty value before the optional include: xcconfig's first
+// definition wins and would shadow the secret injected by CI.
+INFOPLIST_KEY_TMDB_API_KEY = $(TMDB_API_KEY)
+INFOPLIST_KEY_FANART_TV_API_KEY = $(FANART_TV_API_KEY)
+
+// Optional local overrides (ignored in Git)
+#include? "Build.local.xcconfig"

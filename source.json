@@ -1,0 +1,64 @@
+{
+  "apps": [
+    {
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.developer.kernel.increased-memory-limit"
+        ],
+        "privacy": {
+          "NSFaceIDUsageDescription": "Luna uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Luna never receives or stores your biometric data.",
+          "NSLocalNetworkUsageDescription": "Luna connects to media add-ons you configure on your local network.",
+          "NSPhotoLibraryAddUsageDescription": "Luna can save images you choose, including media stills, to your photo library."
+        }
+      },
+      "bundleIdentifier": "app.Eclipse.Soupy",
+      "category": "entertainment",
+      "developerName": "lidiadrac4-coder",
+      "iconURL": "https://lidiadrac4-coder.github.io/Skyler/app-icon.jpeg",
+      "localizedDescription": "Discover anime, movies, and shows; organize your library; and watch with in-app playback. Luna supports user-installed Services, Stremio add-ons, SkyStream packages, and Nuvio providers.\n\nDownload media for offline use, and back up your settings and library. Optional OneDrive sync is off by default.\n\nLuna does not include media, content sources, or bundled provider add-ons. Install and configure your own sources to watch.",
+      "name": "Luna",
+      "permissions": [
+        {
+          "type": "faceid",
+          "usageDescription": "Luna uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Luna never receives or stores your biometric data."
+        },
+        {
+          "type": "network",
+          "usageDescription": "Luna connects to media add-ons you configure on your local network."
+        },
+        {
+          "type": "photos",
+          "usageDescription": "Luna can save images you choose, including media stills, to your photo library."
+        },
+        {
+          "type": "background-audio",
+          "usageDescription": "Luna continues media audio playback in the background."
+        }
+      ],
+      "screenshotURLs": [],
+      "screenshots": [],
+      "subtitle": "Your streaming hub.",
+      "tintColor": "#FF6B6B",
+      "versions": [
+        {
+          "buildVersion": "0",
+          "date": "2026-12-28T00:00:00Z",
+          "downloadURL": "https://github.com/lidiadrac4-coder/Skyler/releases/download/luna-sideload-latest/Luna-latest-unsigned.ipa",
+          "localizedDescription": "Latest unsigned Luna build. The SideStore website workflow fills in the exact version, build, date, size and minimum OS from the published IPA.",
+          "minOSVersion": "16.0",
+          "size": 0,
+          "version": "2.3.0"
+        }
+      ]
+    }
+  ],
+  "description": "Luna for iPhone and iPad. Discover anime, movies, and shows; organize your library; and watch with in-app playback.",
+  "iconURL": "https://lidiadrac4-coder.github.io/Skyler/app-icon.jpeg",
+  "identifier": "app.Eclipse.Soupy.source",
+  "name": "Luna",
+  "news": [],
+  "sourceURL": "https://lidiadrac4-coder.github.io/Skyler/source.json",
+  "subtitle": "Watch movies, TV shows and anime in one place.",
+  "tintColor": "#FF6B6B",
+  "website": "https://github.com/lidiadrac4-coder/Skyler"
+}
