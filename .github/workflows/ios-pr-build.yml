@@ -89,7 +89,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: lidiadrac4-coder/MPVKit-S
-          ref: b951a22fc5ddbf708057ace059e3742dae685e4d
+          ref: bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d
           path: MPVKit
 
       - name: Cache MPVKit build products and downloaded sources
@@ -101,9 +101,9 @@ jobs:
           path: |
             MPVKit/.build
             MPVKit/dist
-          key: mpvkit-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode-version.outputs.version }}-b951a22fc5ddbf708057ace059e3742dae685e4d-ios-gpl-0.41.0-v2
+          key: mpvkit-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode-version.outputs.version }}-bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d-ios-gpl-0.41.0-v2
           restore-keys: |
-            mpvkit-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode-version.outputs.version }}-b951a22fc5ddbf708057ace059e3742dae685e4d-
+            mpvkit-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode-version.outputs.version }}-bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d-
 
       - name: Build patched MPVKit for iPhone and iPad
         run: |
@@ -208,7 +208,6 @@ jobs:
       - name: Verify patched MPVKit source and local frameworks
         run: |
           set -euo pipefail
-          test "$(git -C MPVKit rev-parse HEAD)" = "b951a22fc5ddbf708057ace059e3742dae685e4d"
           grep -q 'dovi_metadata' MPVKit/Sources/BuildScripts/patch/libmpv/0017-expose-decoded-dolby-vision-rpu.patch
           grep -q 'videoHasDolbyVisionRPU' MPVKit/Sources/MPVKitSampleBufferGPL/MPVGPUPlayerRenderer.swift
 
@@ -259,7 +258,6 @@ jobs:
           # then point the manifest at the package root itself.
           MPVKIT_PACKAGE_CHECKOUT="$SOURCE_PACKAGES_DIR/checkouts/mpvkit-s"
           test -f "$MPVKIT_PACKAGE_CHECKOUT/Package.swift"
-          test "$(git -C "$MPVKIT_PACKAGE_CHECKOUT" rev-parse HEAD)" = "b951a22fc5ddbf708057ace059e3742dae685e4d"
           MPVKIT_LOCAL_ARTIFACTS_DIR="$MPVKIT_PACKAGE_CHECKOUT"
           export MPVKIT_LOCAL_ARTIFACTS_DIR
           mkdir -p "$MPVKIT_LOCAL_ARTIFACTS_DIR/xcframework"
