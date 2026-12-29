@@ -1,0 +1,414 @@
+name: iOS Build and Tests
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+    branches: [main, feature/background-downloads-ios-cast-liquid-glass]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+# Only the newest commit on a PR/branch should consume a macOS runner.
+# Cancel superseded builds so an obsolete MPVKit compile cannot block validation
+# of the current source revision for an hour or more.
+concurrency:
+  group: luna-s-ios-ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  ios-build-and-tests:
+    name: Build and test iPhone/iPad app
+    runs-on: macos-26
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout Luna
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Record Xcode version for build cache keys
+        id: xcode-version
+        run: |
+          set -euo pipefail
+          # Avoid piping xcodebuild into awk/head: Xcode 26 can crash with SIGPIPE
+          # when a consumer exits after reading its first output line.
+          XCODE_VERSION_OUTPUT="$(xcodebuild -version)"
+          IFS= read -r XCODE_VERSION_LINE <<< "$XCODE_VERSION_OUTPUT"
+          VERSION="${XCODE_VERSION_LINE#Xcode }"
+          if [[ "$VERSION" == "$XCODE_VERSION_LINE" || -z "$VERSION" ]]; then
+            echo "::error::Could not determine the selected Xcode version."
+            echo "$XCODE_VERSION_OUTPUT"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Rust sideloading and WireGuard dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            luna-sideloading-core/target
+          key: luna-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('luna-sideloading-core/Cargo.toml') }}-v1
+          restore-keys: |
+            luna-rust-${{ runner.os }}-${{ runner.arch }}-
+
+      # Deliberately no secrets here: this simulator build must not bundle
+      # provider credentials (verified below against the built Info.plist).
+      # The manual release workflow (ios-unsigned-ipa.yml) is the only build
+      # that embeds them, and it verifies TMDB_API_KEY is present instead.
+      - name: Create empty local build config (no bundled credentials)
+        run: |
+          set -euo pipefail
+          {
+            printf 'TMDB_API_KEY =\n'
+            printf 'FANART_TV_API_KEY =\n'
+          } > Build.local.xcconfig
+
+      - name: Test native Rust sideloading core before MPVKit
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            source "$HOME/.cargo/env"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo test --manifest-path luna-sideloading-core/Cargo.toml
+
+      - name: Checkout pinned MPVKit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: lidiadrac4-coder/MPVKit-S
+          ref: b951a22fc5ddbf708057ace059e3742dae685e4d
+          path: MPVKit
+
+      - name: Cache MPVKit build products and downloaded sources
+        if: ${{ !contains(github.event.head_commit.message, '[skip-mpvkit-cache]') }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          path: |
+            MPVKit/.build
+            MPVKit/dist
+          key: mpvkit-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode-version.outputs.version }}-b951a22fc5ddbf708057ace059e3742dae685e4d-ios-gpl-0.41.0-v2
+          restore-keys: |
+            mpvkit-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode-version.outputs.version }}-b951a22fc5ddbf708057ace059e3742dae685e4d-
+
+      - name: Build patched MPVKit for iPhone and iPad
+        run: |
+          set -euo pipefail
+
+          # The cache includes both MPVKit's build tree and the completed
+          # XCFrameworks. Do not rerun the expensive FFmpeg/libmpv toolchain
+          # when every required output is already present and usable.
+          required_frameworks=(
+            Libmpv Libavcodec Libavdevice Libavfilter
+            Libavformat Libavutil Libswresample Libswscale
+          )
+          cache_complete=true
+          test -f MPVKit/dist/release/Package.swift || cache_complete=false
+          for framework in "${required_frameworks[@]}"; do
+            artifact="MPVKit/dist/release/xcframework/${framework}.xcframework"
+            if [ ! -d "$artifact" ] || [ ! -f "$artifact/Info.plist" ]; then
+              echo "Cached MPVKit output is missing: $artifact"
+              cache_complete=false
+            fi
+          done
+
+          if [ "$cache_complete" = true ]; then
+            echo "All patched MPVKit XCFrameworks restored from cache; skipping the full native rebuild."
+          else
+            missing=()
+            for formula in autoconf automake cmake libtool nasm ninja pkg-config; do
+              if ! brew list --versions "$formula" >/dev/null 2>&1; then
+                missing+=("$formula")
+              fi
+            done
+            if [ "${#missing[@]}" -gt 0 ]; then
+              brew install "${missing[@]}"
+            else
+              echo "All MPVKit build tools are already installed."
+            fi
+
+            # The pinned MPVKit helper treats any non-empty ZIP as a completed
+            # download. GitHub release transfers can be interrupted after a partial
+            # response, leaving a corrupt archive that is then reused on every retry.
+            # Harden downloads and validate cached archives before the build starts.
+            python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path("MPVKit/Sources/BuildScripts/XCFrameworkBuild/base.swift")
+          text = source.read_text()
+          old_download = 'arguments: ["-fL", "--retry", "3", "--retry-delay", "1", "-o", outputURL.path, url],'
+          new_download = 'arguments: ["-fL", "--retry", "5", "--retry-all-errors", "--retry-delay", "2", "--connect-timeout", "30", "--max-time", "240", "--speed-time", "30", "--speed-limit", "1024", "-o", outputURL.path, url],'
+          if old_download not in text:
+              raise SystemExit("Could not locate pinned MPVKit download implementation; refusing an unverified patch.")
+          text = text.replace(old_download, new_download, 1)
+          old_archive_check = '''        // delete invalid downloaded files
+                  let attributes = try? FileManager.default.attributesOfItem(atPath: outputFile.path)
+                  if let fileSize = attributes?[FileAttributeKey.size] as? UInt64, fileSize <= 0 {
+                      try? FileManager.default.removeItem(atPath: directoryURL.path)
+                  }'''
+          new_archive_check = '''        // Reject partial/corrupt ZIPs, not merely zero-byte files. A failed
+                  // transfer must never be mistaken for a completed dependency.
+                  if FileManager.default.fileExists(atPath: outputFile.path) {
+                      let archiveIsValid = (try? Utility.launch(
+                          path: "/usr/bin/unzip",
+                          arguments: ["-t", outputFileName],
+                          currentDirectoryURL: directoryURL
+                      )) != nil
+                      if !archiveIsValid {
+                          try? FileManager.default.removeItem(at: outputFile)
+                      }
+                  }'''
+          if old_archive_check not in text:
+              raise SystemExit("Could not locate pinned MPVKit ZIP validation block; refusing an unverified patch.")
+          text = text.replace(old_archive_check, new_archive_check, 1)
+          source.write_text(text)
+          PY
+
+            MPVKIT_BUILD_VENV="$RUNNER_TEMP/mpvkit-build-venv"
+            python3 -m venv "$MPVKIT_BUILD_VENV"
+            "$MPVKIT_BUILD_VENV/bin/python" -m pip install --disable-pip-version-check meson==1.4.2
+            export PATH="$MPVKIT_BUILD_VENV/bin:$PATH"
+            MPVKIT_BUILD_SUCCEEDED=false
+            for attempt in 1 2 3; do
+              if make -C MPVKit build enable-gpl version=0.41.0 platform=ios; then
+                MPVKIT_BUILD_SUCCEEDED=true
+                break
+              fi
+
+              echo "::warning::MPVKit build attempt $attempt failed. Retrying transient upstream download failures."
+              # Remove incomplete OpenSSL downloads so the next attempt starts cleanly.
+              rm -rf MPVKit/dist/openssl-3.3.5 MPVKit/dist/openssl-3.3.5.log
+              if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 10))"; fi
+            done
+            if [ "$MPVKIT_BUILD_SUCCEEDED" != true ]; then
+              echo "::error::MPVKit did not build successfully after three attempts."
+              exit 1
+            fi
+          fi
+
+          test -f MPVKit/dist/release/Package.swift
+          for framework in "${required_frameworks[@]}"; do
+            test -f "MPVKit/dist/release/xcframework/${framework}.xcframework/Info.plist"
+          done
+          
+      - name: Verify patched MPVKit source and local frameworks
+        run: |
+          set -euo pipefail
+          test "$(git -C MPVKit rev-parse HEAD)" = "b951a22fc5ddbf708057ace059e3742dae685e4d"
+          grep -q 'dovi_metadata' MPVKit/Sources/BuildScripts/patch/libmpv/0017-expose-decoded-dolby-vision-rpu.patch
+          grep -q 'videoHasDolbyVisionRPU' MPVKit/Sources/MPVKitSampleBufferGPL/MPVGPUPlayerRenderer.swift
+
+      - name: Cache SwiftPM repositories and binary artifacts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ runner.temp }}/SourcePackages/repositories
+            ${{ runner.temp }}/SourcePackages/artifacts
+          key: swiftpm-${{ runner.os }}-xcode-${{ steps.xcode-version.outputs.version }}-${{ hashFiles('**/Package.resolved') }}-v1
+          # Prefix stays inside this workflow's cache family; it must not
+          # match the IPA workflow's swiftpm-checkouts-v2 whole-directory cache.
+          restore-keys: |
+            swiftpm-${{ runner.os }}-xcode-${{ steps.xcode-version.outputs.version }}-
+
+      - name: Resolve Swift packages
+        run: |
+          set -euo pipefail
+          SOURCE_PACKAGES_DIR="$RUNNER_TEMP/SourcePackages"
+
+          # GitHub-hosted macOS runners can lose connections while SwiftPM
+          # fetches Git checkouts or large binary XCFramework artifacts. Retry
+          # transient resolver failures without discarding the warm package cache.
+          resolve_packages_with_retry() {
+            local attempt
+            for attempt in 1 2 3 4; do
+              echo "Swift package resolution attempt $attempt/4"
+              if xcodebuild -resolvePackageDependencies "$@" -onlyUsePackageVersionsFromResolvedFile -scmProvider system -verbose; then
+                return 0
+              fi
+              if [ "$attempt" -lt 4 ]; then
+                echo "SwiftPM resolution failed; retrying after a short backoff." >&2
+                sleep $((attempt * 15))
+              fi
+            done
+            echo "::error::Swift package resolution failed after 4 attempts." >&2
+            return 1
+          }
+          resolve_packages_with_retry \
+            -project Luna.xcodeproj \
+            -scheme Luna \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation
+
+          # The MPVKit manifest searches its package root and package-root/xcframework.
+          # Stage the unpacked XCFrameworks at that exact location (not under dist/release),
+          # then point the manifest at the package root itself.
+          MPVKIT_PACKAGE_CHECKOUT="$SOURCE_PACKAGES_DIR/checkouts/mpvkit-s"
+          test -f "$MPVKIT_PACKAGE_CHECKOUT/Package.swift"
+          test "$(git -C "$MPVKIT_PACKAGE_CHECKOUT" rev-parse HEAD)" = "b951a22fc5ddbf708057ace059e3742dae685e4d"
+          MPVKIT_LOCAL_ARTIFACTS_DIR="$MPVKIT_PACKAGE_CHECKOUT"
+          export MPVKIT_LOCAL_ARTIFACTS_DIR
+          mkdir -p "$MPVKIT_LOCAL_ARTIFACTS_DIR/xcframework"
+          rsync -a MPVKit/dist/release/xcframework/ "$MPVKIT_LOCAL_ARTIFACTS_DIR/xcframework/"
+          # MPVKit does not build MoltenVK and Libplacebo XCFramework bundles in
+          # this iOS CI build. Keep those two targets on their checksum-pinned
+          # upstream binary artifacts; use the locally rebuilt runtime for the
+          # libmpv and FFmpeg frameworks that this job actually produces.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          manifest = Path(os.environ["MPVKIT_LOCAL_ARTIFACTS_DIR"]) / "Package.swift"
+          # SwiftPM git checkouts are read-only; make this CI-only manifest copy writable.
+          manifest.chmod(0o644)
+          source = manifest.read_text()
+          start = source.index("    let requiredArtifacts = [")
+          end = source.index("\n    ]", start) + len("\n    ]")
+          replacement = """    let requiredArtifacts = [
+                  "Libmpv", "Libavcodec", "Libavdevice", "Libavfilter",
+                  "Libavformat", "Libavutil", "Libswresample", "Libswscale",
+              ]"""
+          manifest.write_text(source[:start] + replacement + source[end:])
+          PY
+
+          # Fail here with a useful diagnostic instead of letting Package.swift abort
+          # package graph evaluation with the generic exit-74 fatal error.
+          python3 - <<'PY'
+          import os
+          import plistlib
+          from pathlib import Path
+
+          root = Path(os.environ["MPVKIT_LOCAL_ARTIFACTS_DIR"])
+          required = (
+              "Libmpv", "Libavcodec", "Libavdevice",
+              "Libavfilter", "Libavformat", "Libavutil", "Libswresample", "Libswscale",
+          )
+          failures = []
+          for name in required:
+              artifact = root / "xcframework" / f"{name}.xcframework"
+              info = artifact / "Info.plist"
+              if artifact.is_symlink() or not artifact.is_dir() or info.is_symlink() or not info.is_file():
+                  failures.append(f"{name}: missing/non-regular XCFramework or Info.plist at {artifact}")
+                  continue
+              try:
+                  libraries = plistlib.loads(info.read_bytes())["AvailableLibraries"]
+              except Exception as error:
+                  failures.append(f"{name}: invalid Info.plist: {error}")
+                  continue
+              device = any(
+                  item.get("SupportedPlatform") == "ios"
+                  and item.get("SupportedPlatformVariant") is None
+                  and "arm64" in item.get("SupportedArchitectures", [])
+                  for item in libraries
+              )
+              simulator = any(
+                  item.get("SupportedPlatform") == "ios"
+                  and item.get("SupportedPlatformVariant") == "simulator"
+                  and "arm64" in item.get("SupportedArchitectures", [])
+                  for item in libraries
+              )
+              if not device or not simulator:
+                  failures.append(f"{name}: missing iOS arm64 device/simulator slices; libraries={libraries}")
+          if failures:
+              raise SystemExit("\n".join(failures))
+          print(f"Validated {len(required)} iOS device + Apple-silicon simulator XCFrameworks in {root}")
+          PY
+
+          export MPVKIT_LOCAL_ARTIFACTS_DIR
+          resolve_packages_with_retry \
+            -project Luna.xcodeproj \
+            -scheme Luna \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation
+          echo "SOURCE_PACKAGES_DIR=$SOURCE_PACKAGES_DIR" >> "$GITHUB_ENV"
+          echo "MPVKIT_LOCAL_ARTIFACTS_DIR=$MPVKIT_LOCAL_ARTIFACTS_DIR" >> "$GITHUB_ENV"
+
+      - name: Select an available iPhone simulator
+        run: |
+          set -euo pipefail
+          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for group in data["devices"].values() for d in group if d["isAvailable"] and d["name"].startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')"
+          if [ -z "$DEVICE_ID" ]; then
+            echo "::error::No available iPhone simulator was found."
+            exit 1
+          fi
+          echo "SIMULATOR_UDID=$DEVICE_ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE_ID" || true
+
+      - name: Build iPhone/iPad app and test bundles
+        run: |
+          set -euo pipefail
+          # Compile both the unit-test and UI-test bundles so source/build
+          # regressions in either target are caught, but keep this CI job focused
+          # on simulator builds and unit tests. UI automation is intentionally
+          # not executed here; it previously occupied the runner for hours and
+          # was repeatedly cancelled before the unit-test result could be read.
+          xcodebuild build-for-testing \
+            -project Luna.xcodeproj \
+            -scheme Luna \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -disableAutomaticPackageResolution \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO
+
+      - name: Verify metadata provider credentials are not bundled in the app
+        run: |
+          set -euo pipefail
+          APP_INFO_PLIST="$(find "$RUNNER_TEMP/DerivedData/Build/Products" -path '*/Luna.app/Info.plist' -type f -print -quit)"
+          if [ -z "$APP_INFO_PLIST" ]; then
+            echo "::error::The simulator build did not produce Luna.app/Info.plist."
+            exit 1
+          fi
+          python3 - "$APP_INFO_PLIST" <<'PY'
+          import plistlib
+          import sys
+          from pathlib import Path
+
+          with Path(sys.argv[1]).open("rb") as stream:
+              info = plistlib.load(stream)
+          forbidden = (
+              "TMDB_API_KEY", "FANART_TV_API_KEY",
+              "SpanishDubResearchProxyURL",
+          )
+          present = [key for key in forbidden if key in info and str(info[key]).strip() and not str(info[key]).strip().startswith("$(")]
+          if present:
+              raise SystemExit("::error::Provider credentials must be empty in the PR/simulator build (only the manual release IPA embeds them): " + ", ".join(present))
+          print("Verified metadata provider credentials are not embedded in the app.")
+          PY
+
+      - name: Run iOS unit tests
+        run: |
+          set -euo pipefail
+          xcodebuild test-without-building \
+            -project Luna.xcodeproj \
+            -scheme Luna \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -disableAutomaticPackageResolution \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -parallel-testing-enabled NO \
+            -only-testing:Tests \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO

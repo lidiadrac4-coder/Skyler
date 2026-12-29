@@ -1,0 +1,49 @@
+name: Backend checks
+
+# Single backend workflow (merged from ai-proxy-check.yml +
+# backend-typecheck.yml, which ran the identical typecheck).
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-typecheck.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-typecheck.yml"
+
+# Backend-only group: a backend push must not cancel an iOS build on the
+# same branch, and an iOS push must not cancel backend checks.
+concurrency:
+  group: luna-s-backend-ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # backend/package.json engines: node >=20; @types/node is 22.x.
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package.json
+      - name: Install dependencies
+        # No package-lock.json is committed, so install without writing one;
+        # --ignore-scripts keeps dependency install scripts from running.
+        run: npm install --package-lock=false --ignore-scripts --no-audit --no-fund
+      - name: Type-check Vercel functions
+        run: npm run typecheck

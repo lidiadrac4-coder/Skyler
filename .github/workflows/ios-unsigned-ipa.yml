@@ -1,0 +1,832 @@
+name: iOS Unsigned IPA
+
+# IPA packaging is intentionally manual-only. Simulator build/test CI is the
+# only automatic iOS workflow; never package an IPA on a push or pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: "Display name for this unsigned build. Empty uses IOS_APP_NAME repo variable, then Luna."
+        required: false
+        default: ""
+      bundle_identifier:
+        description: "Bundle ID for this unsigned build. Empty uses IOS_BUNDLE_IDENTIFIER repo variable, then app.Eclipse.Soupy."
+        required: false
+        default: ""
+      release_version:
+        description: "Exact version stamped everywhere (marketing, release, notes, feed), e.g. 2.3.1. Empty derives base MARKETING_VERSION + run number."
+        required: false
+        default: ""
+
+# Only one IPA build at a time: a new dispatch cancels the previous run.
+concurrency:
+  group: ios-unsigned-ipa
+  cancel-in-progress: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  build-unsigned-ipa:
+    name: Build unsigned iOS IPA
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - name: Validate default branch
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$RELEASE_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Unsigned IPA builds are allowed only from the default branch 'refs/heads/$DEFAULT_BRANCH'; received '$RELEASE_REF'."
+            exit 1
+          fi
+
+      - name: Checkout repository (omit design exports and documentation media)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The IPA uses the app sources and bundled runtime resources, not the
+          # standalone design exports or documentation videos/GIFs. Sparse
+          # checkout also enables Git's blob filtering so excluded large files
+          # are not downloaded just to be discarded from the working tree.
+          sparse-checkout: |
+            /*
+            !/designs/ultra-hd/
+            !/docs/media/
+          sparse-checkout-cone-mode: false
+
+      - name: Validate immutable MPVKit revision
+        env:
+          MPVKIT_SOURCE_REVISION: b951a22fc5ddbf708057ace059e3742dae685e4d
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$MPVKIT_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::MPVKIT_SOURCE_REVISION must be an explicitly reviewed lowercase 40-character commit SHA. Mutable MPVKit branches are not accepted."
+            exit 1
+          fi
+      - name: Checkout pinned MPVKit dependency
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: lidiadrac4-coder/MPVKit-S
+          ref: b951a22fc5ddbf708057ace059e3742dae685e4d
+          path: MPVKit
+      - name: Verify immutable MPVKit checkout
+        env:
+          MPVKIT_SOURCE_REVISION: b951a22fc5ddbf708057ace059e3742dae685e4d
+        run: test "$(git -C MPVKit rev-parse HEAD)" = "$MPVKIT_SOURCE_REVISION"
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Validate Apple SDK toolchain
+        id: apple-sdk
+        run: |
+          set -euo pipefail
+
+          echo "Selected developer directory: $(xcode-select -p)"
+          xcodebuild -version
+          for sdk in iphoneos iphonesimulator; do
+            sdk_path="$(xcrun --sdk "$sdk" --show-sdk-path)"
+            if [[ -z "$sdk_path" || ! -d "$sdk_path" ]]; then
+              echo "::error::The $sdk SDK is unavailable in the selected Xcode installation."
+              exit 1
+            fi
+            echo "$sdk SDK: $sdk_path"
+          done
+
+          # Capture all xcodebuild output before parsing; avoid closing its stdout pipe early.
+          xcode_version_output="$(xcodebuild -version)"
+          IFS= read -r xcode_version <<< "$xcode_version_output"
+          xcode_version="${xcode_version#Xcode }"
+          if [[ -z "$xcode_version" ]]; then
+            echo "::error::Unable to determine the selected Xcode version."
+            exit 1
+          fi
+          device_sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          simulator_sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          echo "cache-key=xcode-${xcode_version}-ios-${device_sdk}-sim-${simulator_sdk}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore patched MPVKit iOS framework cache
+        id: mpvkit-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: MPVKit/dist/release
+          key: mpvkit-ios-${{ runner.os }}-${{ runner.arch }}-${{ steps.apple-sdk.outputs.cache-key }}-b951a22fc5ddbf708057ace059e3742dae685e4d-${{ hashFiles('MPVKit/Makefile', 'MPVKit/Sources/BuildScripts/**/*.swift', 'MPVKit/Sources/BuildScripts/patch/**/*.patch') }}
+          restore-keys: |
+            mpvkit-ios-${{ runner.os }}-${{ runner.arch }}-${{ steps.apple-sdk.outputs.cache-key }}-b951a22fc5ddbf708057ace059e3742dae685e4d-
+
+      - name: Build patched MPVKit for iPhone and iPad
+        id: build-mpvkit
+        run: |
+          set -euo pipefail
+          REQUIRED_FRAMEWORKS=(Libmpv Libavcodec Libavdevice Libavfilter Libavformat Libavutil Libswresample Libswscale)
+          CACHE_VALID=true
+          if [[ ! -f MPVKit/dist/release/Package.swift ]]; then CACHE_VALID=false; fi
+          if [[ ! -d MPVKit/dist/release/xcframework ]]; then CACHE_VALID=false; fi
+
+          if [[ "$CACHE_VALID" == true ]]; then
+            if python3 - MPVKit/dist/release/xcframework "${REQUIRED_FRAMEWORKS[@]}" <<'PY'
+          import plistlib
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          required = sys.argv[2:]
+          errors = []
+          for name in required:
+              bundle = root / f"{name}.xcframework"
+              info = bundle / "Info.plist"
+              if bundle.is_symlink() or not bundle.is_dir() or info.is_symlink() or not info.is_file():
+                  errors.append(f"{name}: missing or invalid XCFramework bundle")
+                  continue
+              try:
+                  libraries = plistlib.loads(info.read_bytes())["AvailableLibraries"]
+              except Exception as error:
+                  errors.append(f"{name}: unreadable Info.plist ({error})")
+                  continue
+              device = False
+              simulator = False
+              for library in libraries:
+                  identifier = library.get("LibraryIdentifier", "")
+                  library_path = library.get("LibraryPath", "")
+                  binary = bundle / identifier / library_path
+                  if not identifier or not library_path or not binary.exists():
+                      errors.append(f"{name}: missing framework payload for {identifier or 'unknown slice'}")
+                      continue
+                  architectures = library.get("SupportedArchitectures", [])
+                  if library.get("SupportedPlatform") == "ios" and "arm64" in architectures:
+                      if library.get("SupportedPlatformVariant") is None:
+                          device = True
+                      elif library.get("SupportedPlatformVariant") == "simulator":
+                          simulator = True
+              if not device or not simulator:
+                  errors.append(f"{name}: requires iOS arm64 device and simulator slices")
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              raise SystemExit(1)
+          print(f"Validated {len(required)} cached iOS XCFrameworks (device + simulator).")
+          PY
+            then
+              :
+            else
+              CACHE_VALID=false
+            fi
+          fi
+
+          if [[ "$CACHE_VALID" == true ]]; then
+            echo "Using cached MPVKit frameworks for the selected Xcode SDKs."
+          else
+            echo "::notice::MPVKit cache is missing or invalid; rebuilding the pinned source."
+            rm -rf MPVKit/dist/release
+            brew install autoconf automake cmake libtool nasm ninja pkg-config
+            MPVKIT_BUILD_VENV="$RUNNER_TEMP/mpvkit-build-venv"
+            python3 -m venv "$MPVKIT_BUILD_VENV"
+            "$MPVKIT_BUILD_VENV/bin/python" -m pip install --disable-pip-version-check meson==1.4.2
+            export PATH="$MPVKIT_BUILD_VENV/bin:$PATH"
+            MPVKIT_BUILD_SUCCEEDED=false
+            for attempt in 1 2 3; do
+              if make -C MPVKit build enable-gpl version=0.41.0 platform=ios; then
+                MPVKIT_BUILD_SUCCEEDED=true
+                break
+              fi
+
+              echo "::warning::MPVKit build attempt $attempt failed."
+              rm -rf MPVKit/dist/openssl-3.3.5 MPVKit/dist/openssl-3.3.5.log
+              if [[ "$attempt" -lt 3 ]]; then sleep "$((attempt * 10))"; fi
+            done
+            if [[ "$MPVKIT_BUILD_SUCCEEDED" != true ]]; then
+              echo "::error::MPVKit did not build successfully after three attempts. See the first compiler/configure error above."
+              exit 1
+            fi
+          fi
+          test -f MPVKit/dist/release/Package.swift
+
+      # Save the expensive native frameworks immediately. A later Xcode archive
+      # failure must not discard a successful MPVKit build and force it next run.
+      - name: Save patched MPVKit iOS framework cache
+        if: always() && steps.build-mpvkit.outcome == 'success' && steps.apple-sdk.outputs.cache-key != '' && steps.mpvkit-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: MPVKit/dist/release
+          key: mpvkit-ios-${{ runner.os }}-${{ runner.arch }}-${{ steps.apple-sdk.outputs.cache-key }}-b951a22fc5ddbf708057ace059e3742dae685e4d-${{ hashFiles('MPVKit/Makefile', 'MPVKit/Sources/BuildScripts/**/*.swift', 'MPVKit/Sources/BuildScripts/patch/**/*.patch') }}
+
+      - name: Resolve unsigned build settings
+        env:
+          INPUT_APP_NAME: ${{ inputs.app_name }}
+          INPUT_BUNDLE_IDENTIFIER: ${{ inputs.bundle_identifier }}
+          INPUT_RELEASE_VERSION: ${{ inputs.release_version }}
+          VARIABLE_BUNDLE_IDENTIFIER: ${{ vars.IOS_BUNDLE_IDENTIFIER }}
+          VARIABLE_DEVELOPMENT_TEAM: ${{ vars.IOS_DEVELOPMENT_TEAM }}
+        run: |
+          set -euo pipefail
+
+          APP_NAME="${INPUT_APP_NAME:-Luna}"
+          BUNDLE_IDENTIFIER="${INPUT_BUNDLE_IDENTIFIER:-${VARIABLE_BUNDLE_IDENTIFIER:-app.Eclipse.Soupy}}"
+          DEVELOPMENT_TEAM="${VARIABLE_DEVELOPMENT_TEAM:-ANMK3Y568U}"
+          # One canonical version for this build, used identically as
+          # MARKETING_VERSION (CFBundleShortVersionString), LUNA_RELEASE_VERSION
+          # (LunaReleaseVersion), the release-notes "Version:" line, and the
+          # SideStore feed version. Divergent marketing/release versions made
+          # the in-app updater prompt forever for a build already installed.
+          # An explicit input is used exactly (caller must keep it increasing);
+          # otherwise base MARKETING_VERSION patch + run number, so every IPA
+          # is strictly newer than the previous one for SideStore/updater.
+          INPUT_VERSION="${INPUT_RELEASE_VERSION#v}"
+          if [ -n "$INPUT_VERSION" ]; then
+            if ! [[ "$INPUT_VERSION" =~ ^[0-9]+([.][0-9]+){1,2}$ ]]; then
+              echo "::error::Release version '$INPUT_RELEASE_VERSION' must be dotted numeric, e.g. 2.3.1 (it becomes MARKETING_VERSION)."
+              exit 1
+            fi
+            SIDESTORE_MARKETING_VERSION="$INPUT_VERSION"
+          else
+            BASE_MARKETING_VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION = \([^;]*\);.*/\1/p' Luna.xcodeproj/project.pbxproj | head -n 1 | tr -d '"' )"
+            SIDESTORE_MARKETING_VERSION="$(python3 - "$BASE_MARKETING_VERSION" "$GITHUB_RUN_NUMBER" <<'PY'
+          import re
+          import sys
+          base, run_number = sys.argv[1:]
+          if not re.fullmatch(r"\d+(\.\d+){0,2}", base):
+              raise SystemExit(f"Invalid base MARKETING_VERSION for SideStore build numbering: {base!r}")
+          parts = [int(part) for part in base.split(".")]
+          while len(parts) < 3:
+              parts.append(0)
+          parts[-1] += int(run_number)
+          print(".".join(map(str, parts)))
+          PY
+          )"
+          fi
+          RELEASE_VERSION="$SIDESTORE_MARKETING_VERSION"
+
+          if ! [[ "$BUNDLE_IDENTIFIER" =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$ ]]; then
+            echo "::error::Bundle identifier '$BUNDLE_IDENTIFIER' does not look valid. Example: com.yourname.luna"
+            exit 1
+          fi
+
+          {
+            echo "APP_NAME=$APP_NAME"
+            echo "BUNDLE_IDENTIFIER=$BUNDLE_IDENTIFIER"
+            echo "DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM"
+            echo "RELEASE_VERSION=$RELEASE_VERSION"
+            echo "SIDESTORE_MARKETING_VERSION=$SIDESTORE_MARKETING_VERSION"
+          } >> "$GITHUB_ENV"
+
+      - name: Create local build config
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          FANART_TV_API_KEY: ${{ secrets.FANART_TV_API_KEY || secrets.FANART_API_KEY || secrets.FANARTTV_API_KEY }}
+        run: |
+          set -euo pipefail
+
+          # TMDB is required for the on-device TV/anime catalogue importer.
+          # Do not publish an IPA that silently ships without its core metadata key.
+          if [ -z "${TMDB_API_KEY:-}" ]; then
+            echo "::error::TMDB_API_KEY is required. Configure it in the Skyler GitHub Actions secrets before building the iOS app."
+            exit 1
+          fi
+
+          # Fanart is optional artwork only: warn, never fail the IPA for it.
+          if [ -z "${FANART_TV_API_KEY:-}" ]; then
+            echo "::warning::FANART_API_KEY (or FANART_TV_API_KEY) is not configured in GitHub Actions secrets; Fanart artwork will be unavailable"
+          fi
+
+          # NOTE: do not override CODE_SIGN_ENTITLEMENTS here. Build.xcconfig
+          # points it at Luna/Luna.entitlements (increased-memory-limit);
+          # emptying it in CI dropped that entitlement from the archived app.
+          # LUNA_RELEASE_VERSION is always the canonical build version, equal
+          # to MARKETING_VERSION / notes / feed (see Resolve step).
+          {
+            printf 'APP_NAME = %s\n' "$APP_NAME"
+            printf 'BUNDLE_IDENTIFIER = %s\n' "$BUNDLE_IDENTIFIER"
+            printf 'DEVELOPMENT_TEAM = %s\n' "$DEVELOPMENT_TEAM"
+            printf 'LUNA_RELEASE_VERSION = %s\n' "$RELEASE_VERSION"
+            printf 'TMDB_API_KEY = %s\n' "${TMDB_API_KEY:-}"
+            printf 'FANART_TV_API_KEY = %s\n' "${FANART_TV_API_KEY:-}"
+          } > Build.local.xcconfig
+
+      - name: Restore Swift package repositories and binary artifacts
+        id: swiftpm-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          # Cache the complete Xcode package directory, including checkouts.
+          # Reusing checkouts avoids cloning every pinned repository again on each run.
+          # Restore prefix must stay inside this cache family: the old
+          # "swiftpm-<os>-" prefix also matched the PR workflow's differently
+          # shaped repositories/artifacts cache.
+          path: ${{ runner.temp }}/SourcePackages
+          key: swiftpm-checkouts-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('Luna.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            swiftpm-checkouts-v2-${{ runner.os }}-${{ runner.arch }}-
+            swiftpm-checkouts-v2-${{ runner.os }}-
+
+      - name: Resolve Swift packages
+        id: resolve-swift-packages
+        timeout-minutes: 65
+        env:
+          MPVKIT_SOURCE_REVISION: b951a22fc5ddbf708057ace059e3742dae685e4d
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+
+          # Avoid one transient GitHub/network interruption consuming the runner.
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 60
+          resolve_swift_packages() {
+            local attempt=1
+            while [[ "$attempt" -le 3 ]]; do
+              echo "::group::Swift package resolution attempt $attempt/3"
+              if xcodebuild "$@" 2>&1 | tee "$RUNNER_TEMP/swiftpm-resolve-$attempt.log"; then
+                echo "::endgroup::"
+                return 0
+              fi
+              echo "::endgroup::"
+              echo "::warning::Swift package resolution attempt $attempt failed; retrying."
+              if [[ "$attempt" -lt 3 ]]; then sleep "$((attempt * 15))"; fi
+              attempt=$((attempt + 1))
+            done
+            echo "::error::Swift package resolution failed after three attempts. See the per-attempt logs above."
+            return 1
+          }
+
+          SOURCE_PACKAGES_DIR="$RUNNER_TEMP/SourcePackages"
+          resolve_swift_packages -resolvePackageDependencies \
+            -project Luna.xcodeproj \
+            -scheme Luna \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation
+
+          # Stage rebuilt XCFrameworks inside the exact SwiftPM checkout. The
+          # MPVKit manifest rejects local artifact paths outside its package root.
+          MPVKIT_PACKAGE_CHECKOUT="$SOURCE_PACKAGES_DIR/checkouts/mpvkit-s"
+          export MPVKIT_PACKAGE_CHECKOUT
+          test -f "$MPVKIT_PACKAGE_CHECKOUT/Package.swift"
+          test "$(git -C "$MPVKIT_PACKAGE_CHECKOUT" rev-parse HEAD)" = "$MPVKIT_SOURCE_REVISION"
+          mkdir -p "$MPVKIT_PACKAGE_CHECKOUT/dist/release"
+          rsync -a --delete MPVKit/dist/release/ "$MPVKIT_PACKAGE_CHECKOUT/dist/release/"
+          # This job rebuilds libmpv and FFmpeg locally, but not MoltenVK or
+          # Libplacebo XCFramework bundles. Keep those on their checksum-pinned
+          # upstream binary artifacts rather than requiring nonexistent local files.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          manifest = Path(os.environ["MPVKIT_PACKAGE_CHECKOUT"]) / "Package.swift"
+          # SwiftPM git checkouts are read-only; make this CI-only manifest copy writable.
+          manifest.chmod(0o644)
+          source = manifest.read_text()
+          # MPVKit now declares the local artifact allow-list in the
+          # requiredArtifacts array inside mpvkitCompleteLocalRuntimeArtifacts.
+          # Keep only the two XCFrameworks rebuilt by this job; MoltenVK and
+          # Libplacebo remain checksum-pinned upstream downloads.
+          import re
+          start = source.find("private func mpvkitCompleteLocalRuntimeArtifacts")
+          if start < 0:
+              raise SystemExit("Could not locate MPVKit local artifact validation")
+          array_start = source.find("let requiredArtifacts = [", start)
+          if array_start < 0:
+              raise SystemExit("Could not locate MPVKit requiredArtifacts allow-list")
+          array_end = source.find("]", array_start)
+          if array_end < 0:
+              raise SystemExit("MPVKit requiredArtifacts allow-list is malformed")
+          array_end += 1
+          updated = (
+              source[:array_start]
+              + 'let requiredArtifacts = ["Libmpv", "Libavcodec"]'
+              + source[array_end:]
+          )
+          manifest.write_text(updated)
+          PY
+          MPVKIT_LOCAL_ARTIFACTS_DIR="$MPVKIT_PACKAGE_CHECKOUT/dist/release"
+          export MPVKIT_LOCAL_ARTIFACTS_DIR
+          resolve_swift_packages -resolvePackageDependencies \
+            -project Luna.xcodeproj \
+            -scheme Luna \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation
+
+          # Published MPVKit 0.41.1 binaries predate the Apple PiP ABI exports.
+          # The pinned MPVKit source supplies weak, safe fallback implementations and
+          # linker-visible symbol providers in its _MPVKit-GPL target. Validate that
+          # reviewed bridge source instead of incorrectly requiring the symbols inside
+          # the prebuilt Libmpv.xcframework itself.
+          BRIDGE_SOURCE="$MPVKIT_PACKAGE_CHECKOUT/Sources/_MPVKit-GPL/dummy.c"
+          BRIDGE_HEADER="$MPVKIT_PACKAGE_CHECKOUT/Sources/_MPVKit-GPL/include/dummy.h"
+          test -f "$BRIDGE_SOURCE"
+          test -f "$BRIDGE_HEADER"
+          python3 - "$BRIDGE_SOURCE" "$BRIDGE_HEADER" <<'PY'
+          import pathlib
+          import sys
+
+          source = pathlib.Path(sys.argv[1]).read_text()
+          header = pathlib.Path(sys.argv[2]).read_text()
+          symbols = [
+              "mpv_apple_pip_api_version",
+              "mpv_apple_pip_get_capabilities",
+              "mpv_apple_pip_set_callback",
+              "mpv_apple_pip_set_mode",
+              "mpv_apple_pip_submit_target",
+              "mpv_apple_pip_disable_and_drain",
+              "mpv_apple_audiounit_recovery_count",
+          ]
+          for symbol in symbols:
+              if f"MPVKIT_WEAK_FALLBACK" not in source or symbol not in source:
+                  raise SystemExit(f"Missing reviewed MPVKit weak fallback: {symbol}")
+              provider = f"mpvkit_{symbol.removeprefix('mpv_')}_symbol"
+              if provider not in source or provider not in header:
+                  raise SystemExit(f"Missing linker-visible MPVKit symbol provider: {provider}")
+          print("Reviewed MPVKit Apple PiP weak bridge validated.")
+          PY
+
+          echo "SOURCE_PACKAGES_DIR=$SOURCE_PACKAGES_DIR" >> "$GITHUB_ENV"
+          echo "MPVKIT_LOCAL_ARTIFACTS_DIR=$MPVKIT_LOCAL_ARTIFACTS_DIR" >> "$GITHUB_ENV"
+          echo "Using local MPVKit checkout: $(git -C MPVKit rev-parse HEAD)"
+
+      # Persist package checkouts before compilation. This also survives a later
+      # archive failure, so dependency downloads are not repeated on every retry.
+      - name: Save Swift package repositories and binary artifacts
+        if: always() && steps.resolve-swift-packages.outcome == 'success' && steps.swiftpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: swiftpm-checkouts-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('Luna.xcodeproj/project.pbxproj') }}
+
+
+      # Rust sideloading core: cache cargo registry + target so the Xcode
+      # build phase (device-only, see LUNA_SIDELOADING_DEVICE_ONLY) is a
+      # no-op incremental check instead of a full 3-target release build.
+      - name: Restore Rust sideloading core cache
+        id: rust-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            luna-sideloading-core/target
+          key: luna-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('luna-sideloading-core/Cargo.toml', 'luna-sideloading-core/Cargo.lock', 'luna-sideloading-core/src/**/*.rs') }}-v2
+          restore-keys: |
+            luna-rust-${{ runner.os }}-${{ runner.arch }}-
+
+      # Restore Xcode intermediates so unchanged Swift files and package
+      # modules do not need a full Release recompilation on every IPA request.
+      - name: Restore Xcode archive build intermediates
+        id: deriveddata-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          # v2: v1 caches may contain the TMDB/Fanart keys inside processed
+          # Info.plist intermediates and must never be restored again; the
+          # scrub step below keeps v2 caches secret-free. Key is content
+          # based (no github.sha, which changed every commit and made exact
+          # hits impossible); restore-keys fall back to the newest cache for
+          # the same SDK/packages/project, then same SDK/packages.
+          path: |
+            ${{ runner.temp }}/DerivedData/Build/Intermediates.noindex
+            ${{ runner.temp }}/DerivedData/ModuleCache.noindex
+          key: xcode-derived-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apple-sdk.outputs.cache-key }}-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('Luna.xcodeproj/project.pbxproj') }}-${{ hashFiles('Luna/**/*.swift', 'Luna/Info.plist', 'Luna/Luna.entitlements', 'Build.xcconfig') }}
+          restore-keys: |
+            xcode-derived-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apple-sdk.outputs.cache-key }}-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('Luna.xcodeproj/project.pbxproj') }}-
+            xcode-derived-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apple-sdk.outputs.cache-key }}-${{ hashFiles('**/Package.resolved') }}-
+
+      - name: Remove white corner wedges from Luna icon
+        run: |
+          set -euo pipefail
+          swift scripts/prepare-luna-icon.swift \
+            "Luna/Assets.xcassets/AppIcon.appiconset" \
+            "Luna/Assets.xcassets/AppIcon.appiconset/Default.png" \
+            "app-icon.jpeg"
+
+      - name: Build unsigned archive
+        id: build-unsigned-archive
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+
+          ARCHIVE_PATH="$RUNNER_TEMP/$APP_NAME.xcarchive"
+          DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData"
+          MPVKIT_SOURCE_REVISION="$(git -C "$GITHUB_WORKSPACE/MPVKit" rev-parse HEAD)"
+
+          rm -rf "$ARCHIVE_PATH"
+          mkdir -p "$DERIVED_DATA_PATH"
+
+          xcodebuild archive \
+            -project Luna.xcodeproj \
+            -scheme Luna \
+            -configuration Release \
+            -archivePath "$ARCHIVE_PATH" \
+            -destination "generic/platform=iOS" \
+            -sdk iphoneos \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -disableAutomaticPackageResolution \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            LUNA_SOURCE_REVISION="$GITHUB_SHA" \
+            LUNA_MPVKIT_SOURCE_REVISION="$MPVKIT_SOURCE_REVISION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            MARKETING_VERSION="$SIDESTORE_MARKETING_VERSION" \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) LUNA_UNSIGNED_BUILD' \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            SWIFT_COMPILATION_MODE=incremental \
+            SWIFT_OPTIMIZATION_LEVEL=-Osize \
+            GCC_OPTIMIZATION_LEVEL=s \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            LUNA_SIDELOADING_DEVICE_ONLY=1 \
+            APP_NAME="$APP_NAME" \
+            BUNDLE_IDENTIFIER="$BUNDLE_IDENTIFIER"
+
+          APP_PATH="$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
+            echo "::error::The archive completed but contains no top-level iOS .app bundle."
+            find "$ARCHIVE_PATH" -maxdepth 4 -print 2>/dev/null | head -n 100 || true
+            exit 1
+          fi
+
+          # CFBundleName is an internal bundle label and may intentionally differ
+          # from the user-visible display name. Validate the display name only.
+          check_plist_value() {
+            local key="$1" expected="$2" actual
+            if ! actual="$(/usr/libexec/PlistBuddy -c "Print $key" "$APP_PATH/Info.plist" 2>/dev/null)"; then
+              echo "::error::Archived Info.plist is missing required key '$key'."
+              exit 1
+            fi
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::Archived Info.plist key '$key' is '$actual'; expected '$expected'."
+              exit 1
+            fi
+          }
+
+          # Home-screen expiry widget must be embedded in the app.
+          if [[ ! -d "$APP_PATH/PlugIns/LunaExpiryWidget.appex" ]]; then
+            echo "::error::LunaExpiryWidget.appex is missing from the archived app PlugIns."
+            exit 1
+          fi
+          check_plist_value CFBundleIdentifier "$BUNDLE_IDENTIFIER"
+          check_plist_value CFBundleDisplayName "$APP_NAME"
+          check_plist_value CFBundleShortVersionString "$SIDESTORE_MARKETING_VERSION"
+          # Release version must equal marketing version in the IPA, or the
+          # updater's two compare paths disagree and prompt perpetually.
+          check_plist_value LunaReleaseVersion "$SIDESTORE_MARKETING_VERSION"
+          check_plist_value CFBundleVersion "$BUILD_NUMBER"
+          # Entitlements: source file must carry increased-memory-limit, and
+          # any processed .xcent Xcode produced must carry it too. (Unsigned
+          # archive has no code signature to read entitlements back from;
+          # the package step embeds Luna.entitlements in the .app for the
+          # re-signing tools.)
+          if ! grep -q 'com.apple.developer.kernel.increased-memory-limit' Luna/Luna.entitlements; then
+            echo "::error::Luna/Luna.entitlements is missing com.apple.developer.kernel.increased-memory-limit."
+            exit 1
+          fi
+          while IFS= read -r xcent; do
+            # The LunaExpiryWidget extension has its own entitlements
+            # (App Group only); increased-memory-limit is app-only.
+            case "$xcent" in *LunaExpiryWidget*) continue ;; esac
+            if ! grep -q 'com.apple.developer.kernel.increased-memory-limit' "$xcent"; then
+              echo "::error::Processed entitlements $xcent lost increased-memory-limit; check CODE_SIGN_ENTITLEMENTS is not overridden empty."
+              exit 1
+            fi
+          done < <(find "$DERIVED_DATA_PATH/Build/Intermediates.noindex" -name '*.xcent' -type f 2>/dev/null)
+          BUILT_TMDB_API_KEY="$(/usr/libexec/PlistBuddy -c 'Print TMDB_API_KEY' "$APP_PATH/Info.plist" 2>/dev/null || true)"
+          if [[ -z "$BUILT_TMDB_API_KEY" || "$BUILT_TMDB_API_KEY" == '$(TMDB_API_KEY)' ]]; then
+            echo "::error::TMDB_API_KEY was not embedded in the archived app. Check Build.local.xcconfig inclusion and the TMDB_API_KEY secret."
+            exit 1
+          fi
+          unset BUILT_TMDB_API_KEY
+          test -f "$APP_PATH/OpenSourceLicenses/THIRD-PARTY-NOTICES.txt" || {
+            echo "::error::Third-party license notices are missing from the archived app."
+            exit 1
+          }
+          check_plist_value LunaSourceRevision "$GITHUB_SHA"
+          check_plist_value LunaMPVKitSourceRevision "$MPVKIT_SOURCE_REVISION"
+
+          MANIFEST_PATH="$APP_PATH/PrivacyInfo.xcprivacy"
+          if [[ ! -f "$MANIFEST_PATH" ]]; then
+            echo "::error::PrivacyInfo.xcprivacy is missing from the iOS app bundle."
+            exit 1
+          fi
+          plutil -lint "$MANIFEST_PATH" >/dev/null
+
+          python3 - "$MANIFEST_PATH" <<'PY'
+          import plistlib
+          import sys
+
+          manifest_path = sys.argv[1]
+          with open(manifest_path, "rb") as handle:
+              manifest = plistlib.load(handle)
+
+          if manifest.get("NSPrivacyTracking") is not False:
+              raise SystemExit("error: iOS privacy manifest must declare NSPrivacyTracking=false.")
+
+          if manifest.get("NSPrivacyCollectedDataTypes") != []:
+              raise SystemExit("error: iOS privacy manifest must contain an empty NSPrivacyCollectedDataTypes array.")
+
+          required = {
+              "NSPrivacyAccessedAPICategoryUserDefaults": {"CA92.1"},
+              "NSPrivacyAccessedAPICategoryFileTimestamp": {"C617.1"},
+              "NSPrivacyAccessedAPICategoryDiskSpace": {"85F4.1", "E174.1"},
+              "NSPrivacyAccessedAPICategorySystemBootTime": {"35F9.1"},
+          }
+          declared = {
+              entry.get("NSPrivacyAccessedAPIType"): set(entry.get("NSPrivacyAccessedAPITypeReasons", []))
+              for entry in manifest.get("NSPrivacyAccessedAPITypes", [])
+              if isinstance(entry, dict)
+          }
+
+          for category, reasons in required.items():
+              missing = reasons - declared.get(category, set())
+              if missing:
+                  raise SystemExit(
+                      f"error: iOS privacy manifest is missing {category} reason(s) {', '.join(sorted(missing))}."
+                  )
+          PY
+
+          echo "iOS privacy manifest validation passed"
+
+      # The TMDB/Fanart keys live in Build.local.xcconfig and in processed
+      # Info.plist intermediates. Neither may persist in the Actions cache:
+      # delete the local config and every cached intermediate file that
+      # contains a secret value, before the cache save below. The save step
+      # requires this scrub to have succeeded. (Products/ and the archive,
+      # which legitimately contain the keys in the app Info.plist, are not
+      # cached.)
+      - name: Scrub secrets from build intermediates before caching
+        id: scrub-secrets
+        if: always() && steps.build-unsigned-archive.outcome != 'skipped'
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          FANART_TV_API_KEY: ${{ secrets.FANART_TV_API_KEY || secrets.FANART_API_KEY || secrets.FANARTTV_API_KEY }}
+        run: |
+          set -euo pipefail
+          rm -f Build.local.xcconfig
+          python3 - "$RUNNER_TEMP/DerivedData/Build/Intermediates.noindex" "$RUNNER_TEMP/DerivedData/ModuleCache.noindex" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          secrets = [
+              value.encode()
+              for value in (os.environ.get("TMDB_API_KEY", ""), os.environ.get("FANART_TV_API_KEY", ""))
+              if value
+          ]
+          removed = 0
+          for root_name in sys.argv[1:]:
+              root = Path(root_name)
+              if not root.is_dir():
+                  continue
+              for path in root.rglob("*"):
+                  if path.is_symlink() or not path.is_file():
+                      continue
+                  try:
+                      data = path.read_bytes()
+                  except OSError:
+                      continue
+                  if any(secret in data for secret in secrets):
+                      path.unlink()
+                      removed += 1
+          print(f"Scrubbed {removed} intermediate file(s) containing a build secret.")
+          PY
+
+      # Keep the compiler outputs even when packaging fails later. The next
+      # run restores these intermediates and recompiles only changed inputs.
+      - name: Save Xcode archive build intermediates
+        if: always() && steps.scrub-secrets.outcome == 'success' && steps.deriveddata-cache.outputs.cache-hit != 'true' && hashFiles('Luna.xcodeproj/project.pbxproj') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ runner.temp }}/DerivedData/Build/Intermediates.noindex
+            ${{ runner.temp }}/DerivedData/ModuleCache.noindex
+          key: xcode-derived-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apple-sdk.outputs.cache-key }}-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('Luna.xcodeproj/project.pbxproj') }}-${{ hashFiles('Luna/**/*.swift', 'Luna/Info.plist', 'Luna/Luna.entitlements', 'Build.xcconfig') }}
+
+      - name: Save Rust sideloading core cache
+        if: always() && steps.build-unsigned-archive.outcome != 'skipped' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            luna-sideloading-core/target
+          key: luna-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('luna-sideloading-core/Cargo.toml', 'luna-sideloading-core/Cargo.lock', 'luna-sideloading-core/src/**/*.rs') }}-v2
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+
+          ARCHIVE_PATH="$RUNNER_TEMP/$APP_NAME.xcarchive"
+          PACKAGE_ROOT="$RUNNER_TEMP/unsigned-ipa"
+          OUTPUT_DIR="$GITHUB_WORKSPACE/build"
+          # Exact published asset name from the start, so the artifact, the
+          # release asset, the checksum sidecar, the sideload URL and the
+          # SideStore feed all name the same file.
+          IPA_PATH="$OUTPUT_DIR/Luna-latest-unsigned.ipa"
+
+          APP_PATH="$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 1 -type d -name '*.app' | head -n 1)"
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "::error::No .app bundle found in archive."
+            find "$ARCHIVE_PATH" -type d -name '*.app' 2>/dev/null || true
+            exit 1
+          fi
+
+          rm -rf "$PACKAGE_ROOT" "$OUTPUT_DIR"
+          mkdir -p "$PACKAGE_ROOT/Payload" "$OUTPUT_DIR"
+          cp -R "$APP_PATH" "$PACKAGE_ROOT/Payload/$APP_NAME.app"
+
+          rm -rf "$PACKAGE_ROOT/Payload/$APP_NAME.app/_CodeSignature"
+          rm -f "$PACKAGE_ROOT/Payload/$APP_NAME.app/embedded.mobileprovision"
+
+          if [ -f "$PACKAGE_ROOT/Payload/$APP_NAME.app/Luna" ]; then
+            strip "$PACKAGE_ROOT/Payload/$APP_NAME.app/Luna" 2>/dev/null || true
+          fi
+
+          # Unsigned IPA has no code signature for re-signing tools to read
+          # entitlements from, so embed the entitlements file in the .app
+          # (after stripping, which must not be able to drop it) and fail
+          # packaging if increased-memory-limit is not inside the IPA.
+          cp Luna/Luna.entitlements "$PACKAGE_ROOT/Payload/$APP_NAME.app/Luna.entitlements"
+          if ! grep -q 'com.apple.developer.kernel.increased-memory-limit' "$PACKAGE_ROOT/Payload/$APP_NAME.app/Luna.entitlements"; then
+            echo "::error::Packaged Luna.entitlements lost increased-memory-limit."
+            exit 1
+          fi
+
+          (
+            cd "$PACKAGE_ROOT"
+            zip -qr -1 -y "$IPA_PATH" Payload
+          )
+          if ! unzip -l "$IPA_PATH" | grep -Fq "Payload/$APP_NAME.app/Luna.entitlements"; then
+            echo "::error::Luna.entitlements is missing from the packaged IPA."
+            exit 1
+          fi
+
+          echo "IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Luna-iOS-unsigned-${{ github.run_number }}
+          path: ${{ env.IPA_PATH }}
+          if-no-files-found: error
+          retention-days: 14
+
+      # Stable public asset for installing Luna before Luna is already present.
+      - name: Publish latest unsigned IPA for siboot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="luna-sideload-latest"
+          ASSET_NAME="Luna-latest-unsigned.ipa"
+          # Copy to the exact asset names and upload the plain paths. Do not
+          # use gh's "path#label" syntax: the label is only a display label,
+          # the uploaded asset keeps the file's basename, which broke the
+          # stable download URL / checksum name.
+          PUBLISH_DIR="$RUNNER_TEMP/publish"
+          rm -rf "$PUBLISH_DIR"
+          mkdir -p "$PUBLISH_DIR"
+          cp "$IPA_PATH" "$PUBLISH_DIR/$ASSET_NAME"
+          PUBLISH_IPA="$PUBLISH_DIR/$ASSET_NAME"
+          CHECKSUM_PATH="$PUBLISH_DIR/$ASSET_NAME.sha256"
+          shasum -a 256 "$PUBLISH_IPA" | awk -v name="$ASSET_NAME" '{ print $1 "  " name }' > "$CHECKSUM_PATH"
+
+          IPA_SHA256="$(awk '{ print $1 }' "$CHECKSUM_PATH")"
+          NOTES="Version: $SIDESTORE_MARKETING_VERSION
+          Commit: $GITHUB_SHA
+          SHA256: $IPA_SHA256
+          Latest successful unsigned iOS IPA. Install through official siboot in a-Shell mini; siboot signs the IPA locally with your Apple Account. Luna's in-app update checker reads the Version line above."
+          # Upload assets BEFORE stamping the new Version into the
+          # notes: the in-app checker prompts from the notes, so the
+          # version must never advertise an IPA that is not there yet
+          # (or whose checksum sidecar still belongs to the old build).
+          # First creation therefore starts from placeholder notes with no
+          # Version line, then assets, then the stamped notes.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$PUBLISH_IPA" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luna — Latest Sideload Build" --notes "Publishing the latest unsigned Luna IPA. Assets are uploaded before the version is stamped here." --prerelease
+            gh release upload "$TAG" "$PUBLISH_IPA" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+          # Verify both exact asset names are on the release before the
+          # Version stamp makes the updater advertise this build.
+          ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          for expected in "$ASSET_NAME" "$ASSET_NAME.sha256"; do
+            if ! grep -Fxq "$expected" <<< "$ASSETS"; then
+              echo "::error::Release $TAG is missing asset $expected after upload; not stamping version notes."
+              echo "Assets present: $ASSETS"
+              exit 1
+            fi
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES" --prerelease
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET_NAME"
+          cat "$CHECKSUM_PATH"

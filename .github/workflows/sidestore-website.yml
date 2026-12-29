@@ -1,0 +1,207 @@
+name: SideStore Website
+
+# Deploys the Skyler GitHub Pages site and SideStore/AltStore source feeds.
+# The feeds point at the stable Skyler release asset
+# (luna-sideload-latest / Luna-latest-unsigned.ipa); this workflow fills the
+# version/build/date/size/minOS fields from the latest successful IPA build
+# artifact. It never hosts an IPA on Pages and never touches Luna-S.
+on:
+  workflow_dispatch:
+    inputs:
+      upload_last_successful_ipa:
+        description: "Fill feed version fields from the latest successful iOS IPA build"
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: sidestore-website-pages
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy-sidestore-website:
+    name: Deploy SideStore website
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout website files
+        uses: actions/checkout@v4
+
+      - name: Find latest successful IPA build
+        id: latest-ipa
+        if: inputs.upload_last_successful_ipa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ios-unsigned-ipa.yml/runs?status=success&per_page=50" --jq "[.workflow_runs[] | select(.conclusion == \"success\" and .head_branch == \"$DEFAULT_BRANCH\")] | sort_by(.run_number) | last")"
+          run_id="$(jq -r '.id // empty' <<< "$run_json")"
+          run_number="$(jq -r '.run_number // empty' <<< "$run_json")"
+          created_at="$(jq -r '.created_at // empty' <<< "$run_json")"
+          if [[ -z "$run_id" || -z "$run_number" ]]; then
+            echo "::error::No successful iOS IPA build was found on $DEFAULT_BRANCH. Run the iOS Unsigned IPA workflow first."
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "run_number=$run_number" >> "$GITHUB_OUTPUT"
+          echo "created_at=$created_at" >> "$GITHUB_OUTPUT"
+          echo "Selected successful iOS build #$run_number (run $run_id)."
+
+      - name: Download IPA from the selected successful build
+        if: inputs.upload_last_successful_ipa
+        uses: actions/download-artifact@v4
+        with:
+          name: Luna-iOS-unsigned-${{ steps.latest-ipa.outputs.run_number }}
+          path: incoming-ipa
+          run-id: ${{ steps.latest-ipa.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare standalone website and feeds
+        env:
+          BUILD_RUN_NUMBER: ${{ steps.latest-ipa.outputs.run_number }}
+          BUILD_CREATED_AT: ${{ steps.latest-ipa.outputs.created_at }}
+          FILL_VERSION: ${{ inputs.upload_last_successful_ipa }}
+          PAGES_BASE_URL: https://lidiadrac4-coder.github.io/Skyler
+          IPA_DOWNLOAD_URL: https://github.com/lidiadrac4-coder/Skyler/releases/download/luna-sideload-latest/Luna-latest-unsigned.ipa
+        run: |
+          set -euo pipefail
+          mkdir -p _site/side-store
+          if [ -d docs/side-store-site ]; then
+            cp -R docs/side-store-site/. _site/
+          fi
+          # Binary icon is not stored in Skyler; fetch it read-only from Luna-S
+          # (same as the iOS workflows) if the checkout has no copy.
+          if [ -f app-icon.jpeg ]; then
+            cp app-icon.jpeg _site/app-icon.jpeg
+          else
+            curl -fsSL "https://raw.githubusercontent.com/lidiadrac4-coder/Luna-S/main/app-icon.jpeg" -o _site/app-icon.jpeg
+          fi
+          # Feed templates from this repo; version fields are filled below.
+          cp source.json _site/source.json
+          cp side-store/alt-source.json _site/side-store/alt-source.json
+          cp side-store/alt-source.json _site/alt-source.json
+
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import pathlib
+          import plistlib
+          import zipfile
+
+          pages_base = os.environ["PAGES_BASE_URL"].rstrip("/")
+          download_url = os.environ["IPA_DOWNLOAD_URL"]
+          fill = os.environ.get("FILL_VERSION") == "true"
+          run_number = os.environ.get("BUILD_RUN_NUMBER", "")
+          created_at = os.environ.get("BUILD_CREATED_AT", "")
+
+          version_entry = None
+          if fill:
+              incoming = pathlib.Path("incoming-ipa")
+              ipa_files = sorted(incoming.rglob("*.ipa"))
+              if len(ipa_files) != 1:
+                  raise SystemExit(f"Expected exactly one IPA from the successful build artifact; found {len(ipa_files)}")
+              ipa = ipa_files[0]
+              if ipa.name != "Luna-latest-unsigned.ipa":
+                  print(f"::warning::Artifact IPA is named {ipa.name}, not Luna-latest-unsigned.ipa; the feed still points at the stable release asset name. Re-run the IPA workflow with the fixed publish step.")
+              with zipfile.ZipFile(ipa) as archive:
+                  plist_names = [name for name in archive.namelist() if name.startswith("Payload/") and name.endswith(".app/Info.plist")]
+                  if len(plist_names) != 1:
+                      raise SystemExit(f"Expected one app Info.plist in IPA; found {len(plist_names)}")
+                  info = plistlib.loads(archive.read(plist_names[0]))
+                  entitlements_names = [name for name in archive.namelist() if name.endswith(".app/Luna.entitlements")]
+                  if not entitlements_names or b"com.apple.developer.kernel.increased-memory-limit" not in archive.read(entitlements_names[0]):
+                      print("::warning::IPA does not embed Luna.entitlements with increased-memory-limit; re-run the IPA workflow with the fixed packaging step.")
+              bundle_id = info.get("CFBundleIdentifier")
+              version = info.get("CFBundleShortVersionString")
+              release_version = info.get("LunaReleaseVersion")
+              build = str(info.get("CFBundleVersion", run_number))
+              minimum_os = info.get("MinimumOSVersion", "16.0")
+              if bundle_id != "app.Eclipse.Soupy":
+                  raise SystemExit(f"Built IPA bundle identifier is {bundle_id!r}, expected app.Eclipse.Soupy.")
+              if not version:
+                  raise SystemExit("Built IPA is missing its marketing version.")
+              if release_version and release_version != version:
+                  print(f"::warning::IPA LunaReleaseVersion {release_version} != marketing version {version}; feed uses the marketing version.")
+              try:
+                  version_date = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+              except Exception:
+                  version_date = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+              version_entry = {
+                  "version": version,
+                  "buildVersion": build,
+                  "date": version_date,
+                  "localizedDescription": f"Automatically published from successful GitHub Actions build {run_number}.",
+                  "downloadURL": download_url,
+                  "size": ipa.stat().st_size,
+                  "minOSVersion": minimum_os,
+              }
+              print(f"Feed version from IPA: {version} ({build}), {ipa.stat().st_size} bytes, minOS {minimum_os}")
+          else:
+              print("::warning::Website-only deploy: feed version fields keep the repo template values. Re-run with upload_last_successful_ipa=true after an IPA build to fill them.")
+
+          feeds = {
+              pathlib.Path("_site/source.json"): f"{pages_base}/source.json",
+              pathlib.Path("_site/alt-source.json"): f"{pages_base}/alt-source.json",
+              pathlib.Path("_site/side-store/alt-source.json"): f"{pages_base}/side-store/alt-source.json",
+          }
+          for feed_path, source_url in feeds.items():
+              feed = json.loads(feed_path.read_text())
+              feed["name"] = "Luna"
+              feed["identifier"] = "app.Eclipse.Soupy.source"
+              feed["sourceURL"] = source_url
+              feed["iconURL"] = f"{pages_base}/app-icon.jpeg"
+              feed["website"] = "https://github.com/lidiadrac4-coder/Skyler"
+              apps = feed.get("apps") or []
+              if len(apps) != 1:
+                  raise SystemExit(f"{feed_path} must contain exactly one app entry; found {len(apps)}")
+              app = apps[0]
+              app["name"] = "Luna"
+              app["bundleIdentifier"] = "app.Eclipse.Soupy"
+              app["developerName"] = "lidiadrac4-coder"
+              app["iconURL"] = f"{pages_base}/app-icon.jpeg"
+              permissions = app.setdefault("appPermissions", {})
+              permissions["entitlements"] = ["com.apple.developer.kernel.increased-memory-limit"]
+              if version_entry is not None:
+                  app["versions"] = [version_entry]
+              else:
+                  for entry in app.get("versions", []):
+                      entry["downloadURL"] = download_url
+              feed_path.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
+              # Parse the exact bytes that will be published, failing if invalid.
+              parsed = json.loads(feed_path.read_text())
+              entry = parsed["apps"][0]["versions"][0]
+              if entry["downloadURL"] != download_url:
+                  raise SystemExit(f"{feed_path} downloadURL is {entry['downloadURL']!r}, expected {download_url!r}")
+              print(f"Validated {feed_path}: version {entry['version']} build {entry['buildVersion']}")
+          PY
+
+          test -s _site/index.html
+          test -s _site/app-icon.jpeg
+          test -s _site/source.json
+          test -s _site/alt-source.json
+          test -s _site/side-store/alt-source.json
+
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          name: sidestore-pages
+          path: _site
+
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: sidestore-pages
