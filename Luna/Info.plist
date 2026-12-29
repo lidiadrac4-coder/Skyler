@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LunaDistributionChannel</key>
+	<string>$(LUNA_DISTRIBUTION_CHANNEL)</string>
+	<key>LunaReleaseVersion</key>
+	<string>$(LUNA_RELEASE_VERSION)</string>
+	<key>LunaSourceRevision</key>
+	<string>$(LUNA_SOURCE_REVISION)</string>
+	<key>LunaMPVKitSourceRevision</key>
+	<string>$(LUNA_MPVKIT_SOURCE_REVISION)</string>
+	<key>TMDB_API_KEY</key>
+	<string>$(TMDB_API_KEY)</string>
+	<key>FANART_TV_API_KEY</key>
+	<string>$(FANART_TV_API_KEY)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.Eclipse.Soupy.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>luna</string>
+				<string>msauth.app.Eclipse.Soupy</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tracy</string>
+		<string>open-vidhub</string>
+		<string>outplayer</string>
+		<string>infuse</string>
+		<string>vlc</string>
+		<string>nplayer-https</string>
+		<string>senplayer</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Luna connects to services on your local network and advertises a secure, user-approved pairing host when you create an on-device pairing file.</string>
+	<key>LunaCastReceiverApplicationID</key>
+	<string>$(LUNA_CAST_RECEIVER_APPLICATION_ID)</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_googlecast._tcp</string>
+		<string>_$(LUNA_CAST_RECEIVER_APPLICATION_ID)._googlecast._tcp</string>
+		<string>_eclipsync._tcp</string>
+		<string>_remotepairing-pairable-host._tcp</string>
+		<string>_luna-pairing-probe._tcp</string>
+	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Luna can save media stills you choose from a movie, show, or anime detail page to your photo library.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Luna uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Luna never receives or stores your biometric data.</string>
+	<key>SpanishDubResearchProxyURL</key>
+	<string>$(SPANISH_DUB_RESEARCH_PROXY_URL)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).hls-download.*</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).tmdb-notification-refresh</string>
+	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+</dict>
+</plist>
