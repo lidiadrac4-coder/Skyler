@@ -1,4 +1,4 @@
-#if os(tvOS)
+#if os(tvOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER
 import AVFoundation
 import AVKit
 import CoreMedia
@@ -1112,4 +1112,9 @@ private final class MPVTVAudioSession {
         }
     }
 }
+#else
+import Foundation
+#if os(tvOS)
+enum MPVTVRenderer { static var isAvailable: Bool { false } }
+#endif
 #endif

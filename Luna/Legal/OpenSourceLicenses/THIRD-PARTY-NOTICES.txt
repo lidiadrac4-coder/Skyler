@@ -57,10 +57,10 @@ MPVKIT-GPL PLAYBACK STACK
 Luna links the MPVKit-GPL product. The framework and the resulting Luna
 binary are distributed under GNU GPL version 3. The MPVKit source revision for
 an official build is linked from Settings > Legal & Source. MPVKit build scripts
-and upstream source locations are available at https://github.com/Soupy-dev/MPVKit.
+and upstream source locations are available at https://github.com/mpvkit/MPVKit.
 
 MPVKit
-  Project: https://github.com/Soupy-dev/MPVKit
+  Project: https://github.com/mpvkit/MPVKit
   License: LGPLv3 source; GPLv3 when built as MPVKit-GPL
   Files: MPVKit-LGPL-3.0.txt, GPL-3.0.txt, LGPL-3.0.txt
 

@@ -50,7 +50,7 @@ extension Bundle {
 
     var mpvKitSourceURL: URL {
         sourceURL(
-            repository: "https://github.com/Soupy-dev/MPVKit",
+            repository: "https://github.com/mpvkit/MPVKit",
             revision: mpvKitSourceRevision
         )
     }

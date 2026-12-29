@@ -65,9 +65,9 @@
       }
     },
     {
-      "identity": "mpvkit-s",
+      "identity": "mpvkit",
       "kind": "remoteSourceControl",
-      "location": "https://github.com/lidiadrac4-coder/MPVKit-S.git",
+      "location": "https://github.com/mpvkit/MPVKit.git",
       "state": {
         "revision": "bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d"
       }

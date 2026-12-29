@@ -1172,7 +1172,7 @@
 			mainGroup = 13F072522E4B2D3300EF90EB;
 			packageReferences = (
 				13A46CFE2EF5944C00423BC6 /* XCRemoteSwiftPackageReference "Kingfisher" */,
-				136C25C42EFE950300E37A6E /* XCRemoteSwiftPackageReference "MPVKit-S" */,
+				136C25C42EFE950300E37A6E /* XCRemoteSwiftPackageReference "MPVKit" */,
 				C0A5A0032FD1000000C0A503 /* XCRemoteSwiftPackageReference "plcrashreporter" */,
 				AD0000212FD9000000AD0021 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 				AD0000412FDB000000AD0041 /* XCRemoteSwiftPackageReference "Texture" */,
@@ -1785,7 +1785,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE LUNA_MPVKIT_METAL_LIVE_QUALITY_RECONFIGURE";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1852,7 +1852,7 @@
 				PROVISIONING_PROFILE_SPECIFIER = "$(LUNA_IOS_PROVISIONING_PROFILE_SPECIFIER)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE LUNA_MPVKIT_METAL_LIVE_QUALITY_RECONFIGURE";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1964,9 +1964,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		136C25C42EFE950300E37A6E /* XCRemoteSwiftPackageReference "MPVKit-S" */ = {
+		136C25C42EFE950300E37A6E /* XCRemoteSwiftPackageReference "MPVKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/lidiadrac4-coder/MPVKit-S.git";
+			repositoryURL = "https://github.com/mpvkit/MPVKit.git";
 			requirement = {
 				kind = revision;
 				revision = "bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d";
@@ -2036,7 +2036,7 @@
 /* Begin XCSwiftPackageProductDependency section */
 		136C25C52EFE950300E37A6E /* MPVKit-GPL */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 136C25C42EFE950300E37A6E /* XCRemoteSwiftPackageReference "MPVKit-S" */;
+			package = 136C25C42EFE950300E37A6E /* XCRemoteSwiftPackageReference "MPVKit" */;
 			productName = "MPVKit-GPL";
 		};
 		13A46CFF2EF5944C00423BC6 /* Kingfisher */ = {

@@ -1068,11 +1068,11 @@ enum MPVHDRMode: String, CaseIterable, Identifiable {
 }
 
 struct MPVRenderBackendSupport {
-    static let bundledMPVKitVersion = "luna-mpv-metal"
+    static let bundledMPVKitVersion = "upstream-mpvkit"
 
-    static let bundledMPVKitRevision = "local override"
-    static let bundledMPVKitSupportsMoltenVKInlineRendering = true
-    static let metalRendererEnabled = true
+    static let bundledMPVKitRevision = "bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d"
+    static let bundledMPVKitSupportsMoltenVKInlineRendering = false
+    static let metalRendererEnabled = false
 
     #if LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER
     static let moltenVKInlineRendererAvailable = true
