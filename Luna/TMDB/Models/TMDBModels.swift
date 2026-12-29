@@ -45,9 +45,9 @@ enum TMDBImageRequestPolicy {
         // Normal mode requests a display-sized rendition, except the
         // detail hero backdrop: banners must always be Full HD and
         // preferably Ultra HD, so they request the original asset
-        // (TMDB originals are commonly 1920px or 3840px wide). Speed is
-        // kept by showing a w780 preview first (see heroPreviewURLString)
-        // and swapping in the original once decoded. Data Saver still
+        // (TMDB originals are commonly 1920px or 3840px wide). No
+        // low-resolution preview is shown first: placeholder until the
+        // Full/Ultra HD original is decoded. Data Saver still
         // caps backdrops at w780 via reducedSize.
         var standardSize: String {
             switch self {
@@ -76,19 +76,11 @@ enum TMDBImageRequestPolicy {
 
     /// Detail hero banner URL: original (Full/Ultra HD) for TMDB
     /// artwork, unchanged for Fanart/other providers (already selected
-    /// at >=1920px, 4K preferred). Data Saver caps it at w780.
+    /// at >=1920px, 4K preferred). Always Full/Ultra HD, even in
+    /// Data Saver: hero banners are never capped or previewed low-res.
     static func heroURLString(for url: String?) -> String? {
         guard let url, !url.isEmpty else { return nil }
-        return urlString(for: url, kind: .backdrop)
-    }
-
-    /// Fast w780 preview shown while the original hero downloads;
-    /// nil when it would be the same URL as the hero (non-TMDB art or
-    /// Data Saver already at w780).
-    static func heroPreviewURLString(for url: String?) -> String? {
-        guard let url, !url.isEmpty else { return nil }
-        let preview = urlString(for: url, kind: .backdrop, dataSaverEnabled: true)
-        return preview == heroURLString(for: url) ? nil : preview
+        return urlString(for: url, kind: .backdrop, dataSaverEnabled: false)
     }
 
     static func urlString(

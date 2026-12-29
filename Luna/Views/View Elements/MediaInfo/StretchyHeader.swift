@@ -122,9 +122,6 @@ struct ResilientArtworkImage<Placeholder: View>: View {
 
 struct StretchyHeaderView: View {
     let backdropURL: String?
-    /// Fast low-resolution preview (w780) rendered under the hero
-    /// while the Full/Ultra HD original downloads, then covered by it.
-    var previewBackdropURL: String? = nil
     let isMovie: Bool
     let headerHeight: CGFloat
     let minHeaderHeight: CGFloat
@@ -347,34 +344,12 @@ struct StretchyHeaderView: View {
 #endif
     }
 
-    /// Sharp hero artwork, top-anchored and full-bleed. The w780
-    /// preview sits under the Full/Ultra HD original in the exact
-    /// same frame; no ambient/blur layer is drawn over the top.
+    /// Sharp hero artwork, top-anchored and full-bleed. Only the
+    /// Full/Ultra HD original is rendered; placeholder until decoded,
+    /// no low-resolution preview/upscale swap.
     @ViewBuilder
     private func sharpArtwork(width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            if let previewBackdropURL,
-               previewBackdropURL != resolvedBackdropURL,
-               let previewURL = URL(string: previewBackdropURL) {
-                KFImage(previewURL)
-                    .setProcessor(DownsamplingImageProcessor(size: resolvedImageDecodeSize))
-                    .onSuccess { result in
-#if canImport(UIKit)
-                        if blurredBackdrop == nil {
-                            prepareBlurredBackdrop(from: result.image, url: previewBackdropURL)
-                        }
-#endif
-                    }
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: width, height: height, alignment: .top)
-                    .scaleEffect(
-                        x: max(0.5, min(2.0, artworkScaleX)),
-                        y: max(0.5, min(2.0, artworkScaleY)),
-                        anchor: .top
-                    )
-                    .allowsHitTesting(false)
-            }
             if let imageURL = resolvedBackdropURL {
                 KFImage(URL(string: imageURL))
                     .setProcessor(DownsamplingImageProcessor(size: resolvedImageDecodeSize))
@@ -385,10 +360,6 @@ struct StretchyHeaderView: View {
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
                                 .frame(width: width, height: height, alignment: .top)
-                        } else if previewBackdropURL != nil {
-                            // Preview underneath stays visible
-                            // until the original is decoded.
-                            Color.clear
                         } else {
                             Rectangle().fill(placeholderColor)
                         }
@@ -416,7 +387,7 @@ struct StretchyHeaderView: View {
                         y: max(0.5, min(2.0, artworkScaleY)),
                         anchor: .top
                     )
-            } else if previewBackdropURL == nil {
+            } else {
                 Rectangle().fill(placeholderColor)
                     .frame(width: width, height: height)
             }
@@ -443,9 +414,7 @@ struct StretchyHeaderView: View {
             guard let blurred = StretchyHeaderBlurCache.blurredImage(from: image) else { return }
             StretchyHeaderBlurCache.values.setObject(blurred, forKey: url as NSString)
             DispatchQueue.main.async {
-                // Accept the preview's blur while the original loads;
-                // the original replaces it with its own when decoded.
-                if resolvedBackdropURL == url || previewBackdropURL == url {
+                if resolvedBackdropURL == url {
                     blurredBackdrop = blurred
                 }
             }

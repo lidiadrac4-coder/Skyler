@@ -2650,7 +2650,6 @@ struct MediaDetailContentView: View {
         ZStack(alignment: .bottom) {
             let image = StretchyHeaderView(
                 backdropURL: detailHeroImageURL,
-                previewBackdropURL: TMDBImageRequestPolicy.heroPreviewURLString(for: detailHeroImageURL),
                 isMovie: searchResult.isMovie,
                 headerHeight: heroSectionHeight,
                 minHeaderHeight: ExperimentalFeatureState.isEnabledAtLaunch
@@ -2919,7 +2918,7 @@ struct MediaDetailContentView: View {
         // Never fall back to a portrait poster for anime.
         // Always Full HD, preferably Ultra HD: TMDB artwork is
         // upgraded to the original asset; Fanart candidates are
-        // already >=1920px with 4K preferred. Data Saver caps w780.
+        // already >=1920px with 4K preferred, no low-res preview.
         return TMDBImageRequestPolicy.heroURLString(for: resolvedHeroBackdropURL)
             ?? TMDBImageRequestPolicy.heroURLString(for: detailBackdrop)
             ?? TMDBImageRequestPolicy.heroURLString(for: searchResult.fullBackdropURL)
