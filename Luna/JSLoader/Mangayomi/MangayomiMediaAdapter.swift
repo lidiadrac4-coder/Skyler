@@ -100,23 +100,23 @@ enum MangayomiMediaAdapter {
         guard let rows = streamRows(from: decoded) else {
             throw MangayomiMediaError.invalidData
         }
-        let sources = rows.prefix(1_200).compactMap { row -> [String: Any]? in
-            let rawURL = (row["url"] as? String)
-                ?? (row["streamUrl"] as? String)
-                ?? (row["videoUrl"] as? String)
-                ?? (row["video_url"] as? String)
-                ?? (row["stream_url"] as? String)
-                ?? (row["fileUrl"] as? String)
-                ?? (row["file_url"] as? String)
-                ?? (row["file"] as? String)
-                ?? (row["src"] as? String)
-                ?? (row["link"] as? String)
+        let sources: [[String: Any]] = rows.prefix(1_200).compactMap { row -> [String: Any]? in
+            let urlKeys: [String] = ["url", "streamUrl", "videoUrl", "video_url", "stream_url", "fileUrl", "file_url", "file", "src", "link"]; let rawURL: String? = urlKeys.compactMap { row[$0] as? String }.first
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
             guard let rawURL,
                   let streamURL = resolvedHTTPURL(rawURL, relativeTo: baseURL),
                   NuvioPluginSupport.isDirectHTTPURL(streamURL.absoluteString) else { return nil }
-            let value = streamURL.absoluteString
-            let quality = (row["quality"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Auto"
-            let label = key.audio.map { $0.isEmpty ? quality : quality + " · " + $0 } ?? quality
+            let value: String = streamURL.absoluteString
+            let quality: String = (row["quality"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Auto"
+            let label: String = key.audio.map { $0.isEmpty ? quality : quality + " · " + $0 } ?? quality
             var result: [String: Any] = [
                 "streamUrl": value,
                 "quality": quality,
@@ -126,7 +126,7 @@ enum MangayomiMediaAdapter {
             if let headers = stringHeaders(row["headers"]) { result["headers"] = headers }
             if let rawAudio = row["audios"], !(rawAudio is NSNull) {
                 guard let tracks = rawAudio as? [[String: Any]], tracks.count <= 32 else { return nil }
-                let audioTracks = tracks.compactMap { track -> [String: Any]? in
+                let audioTracks: [[String: Any]] = tracks.compactMap { track -> [String: Any]? in
                     guard let file = (track["file"] as? String) ?? (track["url"] as? String),
                           let url = URL(string: file, relativeTo: URL(string: value))?.absoluteURL,
                           NuvioPluginSupport.isDirectHTTPURL(url.absoluteString) else { return nil }
@@ -138,9 +138,9 @@ enum MangayomiMediaAdapter {
                 }
                 guard audioTracks.count == tracks.count else { return nil }
                 result["externalAudioTracks"] = audioTracks
-                result["audioLanguages"] = audioTracks.compactMap { $0["label"] as? String }
+                let audioLanguages: [String] = audioTracks.compactMap { $0["label"] as? String }; result["audioLanguages"] = audioLanguages
             }
-            let subtitles = (row["subtitles"] as? [[String: Any]] ?? []).prefix(256).compactMap { track -> [String: Any]? in
+            let subtitles: [[String: Any]] = (row["subtitles"] as? [[String: Any]] ?? []).prefix(256).compactMap { track -> [String: Any]? in
                 guard let file = (track["file"] as? String) ?? (track["url"] as? String),
                       let url = URL(string: file, relativeTo: URL(string: value))?.absoluteURL,
                       NuvioPluginSupport.isDirectHTTPURL(url.absoluteString) else { return nil }
@@ -155,7 +155,7 @@ enum MangayomiMediaAdapter {
             if let languages = row["languages"] as? [String] { result["languages"] = languages }
             return result
         }
-        let bounded = try JSONSerialization.data(withJSONObject: ["streams": sources])
+        let payload: [String: Any] = ["streams": sources]; let bounded = try JSONSerialization.data(withJSONObject: payload)
         return try JSController.boundedStreamExtractionResult(from: bounded)
     }
 
