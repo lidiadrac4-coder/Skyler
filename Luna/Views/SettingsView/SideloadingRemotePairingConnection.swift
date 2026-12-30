@@ -470,7 +470,7 @@ private enum RSDConnectionError: LocalizedError {
         case .loopbackCheckFailed(let code):
             switch code {
             case 1:
-                return "The Loopback tunnel is enabled, but traffic to 10.7.0.1 did not return to this iPhone. Recovery: 1) Join Wi-Fi (WireGuard Loopback does not work on cellular or in Airplane Mode). 2) In WireGuard, turn the Loopback tunnel off and on again; if it is an old Luna-Loopback tunnel, delete it and re-import the current profile from Luna\u2019s Loopback VPN section. 3) Close other sideloading apps that may answer Loopback, return to Luna, then tap Test authenticated RSD connection."
+                return "The Loopback tunnel is enabled, but traffic to 10.7.0.1 did not return to this iPhone. Recovery: 1) Join Wi-Fi (WireGuard Loopback does not work on cellular or in Airplane Mode). 2) In WireGuard, turn the Loopback tunnel off and on again; if it is an old Luna-Loopback tunnel, delete it and re-import the current profile from Luna\u{2019}s Loopback VPN section. 3) Close other sideloading apps that may answer Loopback, return to Luna, then tap Test authenticated RSD connection."
             case 2:
                 return "Luna could not test the Loopback route. Check the VPN connection and try again."
             default:
