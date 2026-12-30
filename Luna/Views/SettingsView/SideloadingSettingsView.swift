@@ -1810,7 +1810,7 @@ struct SideloadingSettingsView: View {
                                 .foregroundStyle(.red)
                         }
 
-                        requirement("WireGuard import", detail: "In WireGuard, choose Add a tunnel → Create from file or archive, import Luna-Loopback.conf, and enable the tunnel. Return to Luna after enabling the tunnel; its Loopback responder starts automatically and stays active during native sideloading operations.")
+                        requirement("WireGuard import", detail: "Join Wi-Fi first (WireGuard Loopback does not work on cellular or in Airplane Mode). In WireGuard, delete any old Luna-Loopback tunnel, choose Add a tunnel → Create from file or archive, import the current Luna-Loopback.conf, and enable it. An existing standard Loopback/SideStore tunnel also works. Return to Luna; its responder starts automatically during sideloading. If traffic does not return, toggle the tunnel off/on in WireGuard, close other sideloading apps, then tap Test authenticated RSD connection.")
                         requirement("LocalDevVPN alternative", detail: "If LocalDevVPN is already enabled, Luna detects its 10.7.1.1 utun interface and does not need its own WireGuard server.")
                     }
                     .padding(.vertical, 6)

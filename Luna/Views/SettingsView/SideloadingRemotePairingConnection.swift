@@ -104,9 +104,6 @@ final class SideloadingRemotePairingConnection: ObservableObject {
             guard route != .none else {
                 throw RSDConnectionError.loopbackRequired
             }
-            if route == .wireGuard, SideloadingWireGuardServer.shared.statusCode != 1 {
-                throw RSDConnectionError.wireGuardServerNotReady
-            }
             try await verifyLoopbackRoute()
             if let pairing = try await SideloadingPairingVault.shared.loadRemotePairingRecord() {
                 statusText = "Authenticating the saved RemotePairing identity and opening the RSD tunnel…"
@@ -178,10 +175,6 @@ final class SideloadingRemotePairingConnection: ObservableObject {
             guard SideloadingLoopbackVPNStatus.detect() != .none else {
                 throw RSDConnectionError.loopbackRequired
             }
-            if SideloadingLoopbackVPNStatus.detect() == .wireGuard,
-               SideloadingWireGuardServer.shared.statusCode != 1 {
-                throw RSDConnectionError.wireGuardServerNotReady
-            }
             try await verifyLoopbackRoute()
             let result: String
             if let pairing = try await SideloadingPairingVault.shared.loadRemotePairingRecord() {
@@ -215,9 +208,6 @@ final class SideloadingRemotePairingConnection: ObservableObject {
         do {
             let route = SideloadingLoopbackVPNStatus.detect()
             guard route != .none else { throw RSDConnectionError.loopbackRequired }
-            if route == .wireGuard, SideloadingWireGuardServer.shared.statusCode != 1 {
-                throw RSDConnectionError.wireGuardServerNotReady
-            }
             try await verifyLoopbackRoute()
             let json: String
             if let pairing = try await SideloadingPairingVault.shared.loadRemotePairingRecord() {
@@ -242,16 +232,34 @@ final class SideloadingRemotePairingConnection: ObservableObject {
     }
 
     private func verifyLoopbackRoute() async throws {
-        let address = deviceAddress
-        let result = await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let code = address.withCString { lunaLoopbackCheck($0, 1_500) }
-                continuation.resume(returning: code)
+        // The WireGuard handshake can need a moment after Luna returns to
+        // the foreground or the responder (re)starts, and an old imported
+        // Luna-Loopback tunnel uses different keys from the standard
+        // Loopback tunnel. Try the standard identity first, then the
+        // legacy Luna identity, with retries, before giving up.
+        let server = SideloadingWireGuardServer.shared
+        var lastResult: Int32 = 1
+        for legacy in [false, true] {
+            guard await server.activateResponder(legacy: legacy) else { continue }
+            _ = await server.waitUntilReady()
+            for attempt in 0..<3 {
+                if attempt > 0 {
+                    try? await Task.sleep(for: .milliseconds(700))
+                }
+                let address = deviceAddress
+                let result = await withCheckedContinuation { continuation in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let code = address.withCString { lunaLoopbackCheck($0, 2_500) }
+                        continuation.resume(returning: code)
+                    }
+                }
+                lastResult = result
+                if result == 0 { return }
             }
         }
-        guard result == 0 else {
-            throw RSDConnectionError.loopbackCheckFailed(result)
-        }
+        // Leave the standard responder running for the next attempt.
+        _ = await server.activateResponder(legacy: false)
+        throw RSDConnectionError.loopbackCheckFailed(lastResult)
     }
 
     private func decodeApps(_ rawApps: [[String: Any]]) -> [SideloadingInstalledApp] {
@@ -462,7 +470,7 @@ private enum RSDConnectionError: LocalizedError {
         case .loopbackCheckFailed(let code):
             switch code {
             case 1:
-                return "The Loopback tunnel is enabled, but traffic to 10.7.0.1 did not return to this iPhone. Check that the Luna Loopback profile is active."
+                return "The Loopback tunnel is enabled, but traffic to 10.7.0.1 did not return to this iPhone. Recovery: 1) Join Wi-Fi (WireGuard Loopback does not work on cellular or in Airplane Mode). 2) In WireGuard, turn the Loopback tunnel off and on again; if it is an old Luna-Loopback tunnel, delete it and re-import the current profile from Luna\u2019s Loopback VPN section. 3) Close other sideloading apps that may answer Loopback, return to Luna, then tap Test authenticated RSD connection."
             case 2:
                 return "Luna could not test the Loopback route. Check the VPN connection and try again."
             default:
