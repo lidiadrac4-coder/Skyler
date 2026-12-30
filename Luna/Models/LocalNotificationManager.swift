@@ -663,6 +663,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
     nonisolated static let seasonLeadTimeKey = "localNotificationSeasonLeadTime"
     nonisolated static let includeAnimeSpecialsKey = "localNotificationIncludeAnimeSpecials"
     nonisolated private static let futureMetadataRefreshDatesStorageKey = "localNotificationFutureMetadataRefreshDates"
+    nonisolated private static let animeScheduleUnavailableUntilStorageKey = "localNotificationAnimeScheduleUnavailableUntil"
 
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
     @Published private(set) var subscriptions: [LocalMediaNotificationSubscription] = []
@@ -685,6 +686,15 @@ final class LocalNotificationManager: NSObject, ObservableObject {
     private var futureMetadataLastAttemptDates: [String: Date] = [:]
     private var futureMetadataRefreshesInFlight = Set<String>()
     private var futureMetadataPendingBaselineRefreshes = Set<String>()
+    /// Negative cache: subscription ID -> retry-after date for anime whose
+    /// AniMap/TMDB episode data was unavailable. Prevents a failing lookup
+    /// (and its error log) on every schedule refresh.
+    private var animeScheduleUnavailableUntil: [String: Date] = [:]
+    private let animeScheduleUnavailableTTL: TimeInterval = 6 * 60 * 60
+
+    /// Silent sentinel for "no usable episode data right now": the caller
+    /// keeps existing scheduled notifications and does not log an error.
+    private struct AnimeScheduleDataUnavailable: Error {}
     private var pendingScheduleRefresh = false
     private var pendingForcedScheduleRefresh = false
     private var isConfigured = false
@@ -723,6 +733,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         super.init()
         loadPersistedState()
         loadFutureMetadataRefreshDates()
+        loadAnimeScheduleUnavailableCache()
     }
 
     var authorizationDisplayName: String {
@@ -1458,12 +1469,27 @@ final class LocalNotificationManager: NSObject, ObservableObject {
     /// graph used by the anime detail page. Each season keeps its own AniList
     /// identity while its episode dates/coordinates come from the mapped TMDB
     /// season inventory.
+    ///
+    /// Outcomes:
+    /// - entries, or `[]` when dated episode data exists but nothing airs in
+    ///   the window (finished / not-yet-announced season): a known-empty
+    ///   success, not an error;
+    /// - TMDB episode dates as a fallback when the AniMap graph is missing
+    ///   or carries no dates;
+    /// - `AnimeScheduleDataUnavailable` (silent, negative-cached for the TTL)
+    ///   when no source has usable data, so existing scheduled notifications
+    ///   are preserved and the failure is not re-logged on every refresh.
     private func animeNotificationScheduleEntries(
         for subscription: LocalMediaNotificationSubscription,
         start: Date,
         end: Date,
         dayCount: Int
     ) async throws -> [NotificationEntry] {
+        if let retryAfter = animeScheduleUnavailableUntil[subscription.id],
+           retryAfter > Date() {
+            throw AnimeScheduleDataUnavailable()
+        }
+
         var providerIDs = subscription.animeMediaIDs
         if !providerIDs.contains(where: { $0 > 0 && $0 <= 1_000_000_000 }),
            let identity = await AniListService.shared.searchAnimeIdentity(title: subscription.title),
@@ -1474,68 +1500,183 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             .filter { $0 > 0 && $0 <= 1_000_000_000 }
             .sorted()
             .first
-        var detailFailure: Error?
 
-        if let tmdbShowID = await resolvedAnimeTMDBShowID(for: subscription) {
-            do {
-                let anime = try await AniListService.shared.fetchAnimeDetailsWithEpisodes(
-                    title: subscription.title,
-                    tmdbShowId: tmdbShowID,
-                    tmdbService: TMDBService.shared,
-                    tmdbShowPoster: nil,
-                    seedAniListId: seedAniListID,
-                    hydrationPolicy: .complete
-                )
-                var mappedEntries: [NotificationEntry] = []
-                for season in anime.seasons {
-                    // The subscription stores the actual AniList season IDs
-                    // from the detail graph, so keep that same identity here.
-                    let mediaID = season.anilistId
-                    guard mediaID > 0 else { continue }
-                    for episode in season.episodes {
-                        guard let rawDate = episode.airDate,
-                              let date = localDateAtNineAM(rawDate),
-                              date >= start, date <= end else { continue }
-                        let airingEntry = AniListAiringNotificationEntry(
-                            id: episode.number,
-                            mediaId: mediaID,
-                            title: anime.title,
-                            airingAt: date,
-                            episode: episode.number,
-                            coverImage: season.posterUrl,
-                            englishTitle: season.englishTitle,
-                            romajiTitle: season.romajiTitle,
-                            nativeTitle: season.nativeTitle,
-                            format: anime.format,
-                            hasKnownAiringTime: false,
-                            malID: season.malId,
-                            mappedSeasonNumber: season.seasonNumber
-                        )
-                        mappedEntries.append(NotificationEntry(animeEntry: airingEntry))
-                    }
-                }
-                if !mappedEntries.isEmpty { return mappedEntries }
-            } catch {
-                detailFailure = error
-                Logger.shared.log(
-                    "AniMap notification detail lookup failed for \(subscription.title): \(error.localizedDescription); trying AniList airing schedule",
-                    type: "Notifications"
-                )
-            }
+        guard let tmdbShowID = await resolvedAnimeTMDBShowID(for: subscription) else {
+            recordAnimeScheduleUnavailable(subscription.id)
+            throw AnimeScheduleDataUnavailable()
         }
 
-        // Notification schedules are intentionally independent of AniList airing
-        // timetables and all dub/catalogue providers. TMDB supplies the episode
-        // inventory and release dates; AniMap supplies the AniList season identity.
-        // If either source is unavailable, preserve the existing scheduled state
-        // and retry later rather than silently switching to another schedule source.
-        if let detailFailure { throw detailFailure }
-        throw NSError(
-            domain: "Luna.AnimeNotifications",
-            code: 1,
-            userInfo: [NSLocalizedDescriptionKey:
-                "TMDB/AniMap episode data is unavailable for this anime notification."]
-        )
+        do {
+            let anime = try await AniListService.shared.fetchAnimeDetailsWithEpisodes(
+                title: subscription.title,
+                tmdbShowId: tmdbShowID,
+                tmdbService: TMDBService.shared,
+                tmdbShowPoster: nil,
+                seedAniListId: seedAniListID,
+                hydrationPolicy: .complete
+            )
+            var mappedEntries: [NotificationEntry] = []
+            var sawDatedEpisode = false
+            for season in anime.seasons {
+                // The subscription stores the actual AniList season IDs
+                // from the detail graph, so keep that same identity here.
+                let mediaID = season.anilistId
+                guard mediaID > 0 else { continue }
+                for episode in season.episodes {
+                    guard let rawDate = episode.airDate,
+                          let date = localDateAtNineAM(rawDate) else { continue }
+                    sawDatedEpisode = true
+                    guard date >= start, date <= end else { continue }
+                    let airingEntry = AniListAiringNotificationEntry(
+                        id: episode.number,
+                        mediaId: mediaID,
+                        title: anime.title,
+                        airingAt: date,
+                        episode: episode.number,
+                        coverImage: season.posterUrl,
+                        englishTitle: season.englishTitle,
+                        romajiTitle: season.romajiTitle,
+                        nativeTitle: season.nativeTitle,
+                        format: anime.format,
+                        hasKnownAiringTime: false,
+                        malID: season.malId,
+                        mappedSeasonNumber: season.seasonNumber
+                    )
+                    mappedEntries.append(NotificationEntry(animeEntry: airingEntry))
+                }
+            }
+            if !mappedEntries.isEmpty || sawDatedEpisode {
+                // Dated inventory with nothing in the window is a
+                // known-empty schedule (e.g. a finished season), not
+                // unavailable data.
+                clearAnimeScheduleUnavailable(subscription.id)
+                return mappedEntries
+            }
+            // Graph resolved but carries no episode dates: fall through to
+            // TMDB dates below.
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            // AniMap/AniList graph unavailable: fall through to TMDB dates
+            // silently instead of logging an error per refresh.
+        }
+
+        if let tmdbEntries = try await tmdbAnimeNotificationScheduleEntries(
+            for: subscription,
+            tmdbShowID: tmdbShowID,
+            seedAniListID: seedAniListID,
+            start: start,
+            end: end
+        ) {
+            clearAnimeScheduleUnavailable(subscription.id)
+            return tmdbEntries
+        }
+
+        recordAnimeScheduleUnavailable(subscription.id)
+        throw AnimeScheduleDataUnavailable()
+    }
+
+    /// TMDB-only fallback for anime notifications when the AniMap graph has
+    /// no usable dates. Returns nil when TMDB has no dated episode inventory
+    /// either; `[]` means dated inventory exists with nothing in the window.
+    private func tmdbAnimeNotificationScheduleEntries(
+        for subscription: LocalMediaNotificationSubscription,
+        tmdbShowID: Int,
+        seedAniListID: Int?,
+        start: Date,
+        end: Date
+    ) async throws -> [NotificationEntry]? {
+        guard let seedAniListID else { return nil }
+        do {
+            let show = try await TMDBService.shared.getTVShowWithSeasons(
+                id: tmdbShowID,
+                forEpisodeRecovery: true, forceRefresh: true
+            )
+            var entries: [NotificationEntry] = []
+            var sawDatedEpisode = false
+            for season in show.seasons where season.seasonNumber > 0 {
+                try Task.checkCancellation()
+                let seasonDetail = try await TMDBService.shared.getSeasonDetails(
+                    tvShowId: tmdbShowID,
+                    seasonNumber: season.seasonNumber,
+                    forEpisodeRecovery: true,
+                    forceRefresh: true
+                )
+                for episode in seasonDetail.episodes {
+                    guard let rawDate = episode.airDate,
+                          let date = localDateAtNineAM(rawDate) else { continue }
+                    sawDatedEpisode = true
+                    guard date >= start, date <= end else { continue }
+                    var airingEntry = AniListAiringNotificationEntry(
+                        id: episode.episodeNumber,
+                        mediaId: seedAniListID,
+                        title: subscription.title,
+                        airingAt: date,
+                        episode: episode.episodeNumber,
+                        coverImage: show.fullPosterURL,
+                        englishTitle: show.name,
+                        romajiTitle: show.originalName,
+                        nativeTitle: nil,
+                        format: nil,
+                        hasKnownAiringTime: false,
+                        mappedSeasonNumber: episode.seasonNumber
+                    )
+                    airingEntry.notificationProvider = .tmdb
+                    entries.append(NotificationEntry(animeEntry: airingEntry))
+                }
+            }
+            return sawDatedEpisode ? entries : nil
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            return nil
+        }
+    }
+
+    private func recordAnimeScheduleUnavailable(_ subscriptionID: String) {
+        animeScheduleUnavailableUntil[subscriptionID] = Date()
+            .addingTimeInterval(animeScheduleUnavailableTTL)
+        persistAnimeScheduleUnavailableCache()
+    }
+
+    private func clearAnimeScheduleUnavailable(_ subscriptionID: String) {
+        guard animeScheduleUnavailableUntil.removeValue(forKey: subscriptionID) != nil else {
+            return
+        }
+        persistAnimeScheduleUnavailableCache()
+    }
+
+    private func loadAnimeScheduleUnavailableCache() {
+        let stored = decodeStored(
+            [String: Date].self,
+            key: Self.animeScheduleUnavailableUntilStorageKey
+        ) ?? [:]
+        let validSubscriptionIDs = Set(subscriptions.map(\.id))
+        let now = Date()
+        animeScheduleUnavailableUntil = stored.filter { subscriptionID, retryAfter in
+            validSubscriptionIDs.contains(subscriptionID) && retryAfter > now
+        }
+        if animeScheduleUnavailableUntil != stored {
+            persistAnimeScheduleUnavailableCache()
+        }
+    }
+
+    private func persistAnimeScheduleUnavailableCache() {
+        persistAnimeScheduleUnavailableCache(into: settingsStore)
+    }
+
+    private func persistAnimeScheduleUnavailableCache(into store: UserDefaults) {
+        if animeScheduleUnavailableUntil.isEmpty {
+            store.removeObject(forKey: Self.animeScheduleUnavailableUntilStorageKey)
+        } else {
+            encodeStored(
+                animeScheduleUnavailableUntil,
+                key: Self.animeScheduleUnavailableUntilStorageKey,
+                into: store
+            )
+        }
     }
 
     private func tmdbNotificationScheduleSnapshot(dayCount: Int) async -> NotificationScheduleSnapshot {
@@ -1562,10 +1703,16 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                         entries: entries, dayCount: dayCount,
                         successfulSources: successfulSources, authoritativeSources: []
                     )
+                } catch is AnimeScheduleDataUnavailable {
+                    // No usable AniMap/TMDB episode data right now (already
+                    // negative-cached). Keep existing scheduled
+                    // notifications: marking the source failed blocks the
+                    // authoritative wipe, and nothing is logged per refresh.
+                    failedSources.insert(.anime)
                 } catch {
                     failedSources.insert(.anime)
                     Logger.shared.log(
-                        "AniMap anime notification refresh failed for \(subscription.title): \(error.localizedDescription)",
+                        "Anime notification refresh failed for \(subscription.title): \(error.localizedDescription)",
                         type: "Notifications"
                     )
                 }
@@ -2925,6 +3072,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
 
         loadPersistedState(writeCanonicalizedState: false)
         loadFutureMetadataRefreshDates()
+        loadAnimeScheduleUnavailableCache()
         futureMetadataLastAttemptDates.removeAll()
         futureMetadataPendingBaselineRefreshes.removeAll()
         lastScheduleEntries = []
@@ -2950,6 +3098,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             guard self.settingsProfileID == outgoing else { return }
             self.persistState(into: store)
             self.persistFutureMetadataRefreshDates(into: store)
+            self.persistAnimeScheduleUnavailableCache(into: store)
         }
     }
 
@@ -2958,6 +3107,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         store.removeObject(forKey: Self.subscriptionsStorageKey)
         store.removeObject(forKey: Self.episodeRemindersStorageKey)
         store.removeObject(forKey: Self.futureMetadataRefreshDatesStorageKey)
+        store.removeObject(forKey: Self.animeScheduleUnavailableUntilStorageKey)
         store.removeObject(forKey: Self.scheduledOccurrencesStorageKey)
     }
 

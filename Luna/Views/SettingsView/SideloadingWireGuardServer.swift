@@ -192,10 +192,15 @@ enum SideloadingLoopbackVPNStatus {
             var addressCopy = address
             var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             guard inet_ntop(AF_INET, &addressCopy, &buffer, socklen_t(buffer.count)) != nil else { continue }
-            switch String(cString: buffer) {
-            case "10.7.1.1": foundLocalDevVPN = true
-            case "10.7.0.10": foundWireGuard = true
-            default: break
+            // The standard profile uses 10.7.0.10 and LocalDevVPN uses
+            // 10.7.1.1, but accept any address in either /24 (except the
+            // 10.7.0.1 device address itself) so a profile variant is
+            // not reported as "no tunnel" while it is up.
+            let addressText = String(cString: buffer)
+            if addressText.hasPrefix("10.7.1.") {
+                foundLocalDevVPN = true
+            } else if addressText.hasPrefix("10.7.0."), addressText != "10.7.0.1" {
+                foundWireGuard = true
             }
         }
         if foundLocalDevVPN { return .localDevVPN }
@@ -223,6 +228,16 @@ final class SideloadingWireGuardServer: ObservableObject {
     private var lifecycleGeneration = 0
     private var lastRestartAttempt = Date.distantPast
     private(set) var usingLegacyIdentity = false
+    /// Which identity the running responder was started with, if any.
+    /// Restarting a responder that is already answering with the wanted
+    /// identity destroys its WireGuard session, and the WireGuard app
+    /// then encrypts with a session Luna no longer has until it
+    /// re-handshakes — the route check must not do that to itself.
+    private var activeResponderLegacy: Bool?
+    /// Identity that last passed the route check, tried first next time
+    /// so a legacy-tunnel user is not churned through the standard
+    /// identity (and a broken session) on every operation.
+    private(set) var lastVerifiedLegacy: Bool?
 
     private init() {}
 
@@ -297,22 +312,47 @@ final class SideloadingWireGuardServer: ObservableObject {
         await updateServerLifecycle()
     }
 
-    /// (Re)starts the responder with the standard identity, or with the
-    /// legacy Luna-only identity when `legacy` is true and one exists.
-    /// Returns false when no legacy identity is available.
+    /// Makes the responder answer with the standard identity, or with
+    /// the legacy Luna-only identity when `legacy` is true and one
+    /// exists. Returns false only when no legacy identity is available;
+    /// a start failure still returns true so the route check can probe
+    /// (another app's responder may already be answering the standard
+    /// tunnel on 51820, which is a working route).
+    ///
+    /// A responder already running with the wanted identity is left
+    /// untouched: force-restarting it on every check invalidated the
+    /// WireGuard session the check was about to probe.
     @discardableResult
     func activateResponder(legacy: Bool) async -> Bool {
         detectedVPN = SideloadingLoopbackVPNStatus.detect()
         if detectedVPN == .localDevVPN { return true }
         let identity: SideloadingWireGuardIdentity
         if legacy {
-            guard let existing = try? await SideloadingWireGuardVault.shared.loadExisting() else { return false }
+            let existing: SideloadingWireGuardIdentity?
+            do {
+                existing = try await SideloadingWireGuardVault.shared.loadExisting()
+            } catch {
+                return false
+            }
+            guard let existing else { return false }
             identity = existing
         } else {
             identity = .standard
         }
+        // A background/foreground stop may still be draining; starting
+        // into it used to silently no-op and the probe then failed
+        // against a responder that was never restarted.
+        let drainDeadline = Date().addingTimeInterval(3)
+        while (isStopping || isStarting), Date() < drainDeadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        refreshStatus()
+        if statusCode == 1, activeResponderLegacy == legacy {
+            usingLegacyIdentity = legacy
+            return true
+        }
         do {
-            try await startNativeServer(identity: identity, forceRestart: true)
+            try await startNativeServer(identity: identity, legacy: legacy, forceRestart: true)
             usingLegacyIdentity = legacy
             if legacy {
                 statusText = "Loopback is answering with the old Luna-Loopback profile. It works, but re-importing the current profile in WireGuard is recommended."
@@ -320,8 +360,13 @@ final class SideloadingWireGuardServer: ObservableObject {
             return true
         } catch {
             statusText = error.localizedDescription
-            return false
+            return true
         }
+    }
+
+    func markRouteVerified(legacy: Bool) {
+        lastVerifiedLegacy = legacy
+        usingLegacyIdentity = legacy
     }
 
     func waitUntilReady(timeout: TimeInterval = 3) async -> Bool {
@@ -372,11 +417,12 @@ final class SideloadingWireGuardServer: ObservableObject {
 
     private func startNativeServerIfNeeded() async throws {
         guard statusCode != 1 else { return }
-        try await startNativeServer(identity: .standard, forceRestart: false)
+        try await startNativeServer(identity: .standard, legacy: false, forceRestart: false)
     }
 
     private func startNativeServer(
         identity: SideloadingWireGuardIdentity,
+        legacy: Bool,
         forceRestart: Bool
     ) async throws {
         guard !isStarting, !isStopping else { return }
@@ -409,9 +455,12 @@ final class SideloadingWireGuardServer: ObservableObject {
             // A stop/restart raced this start; do not resurrect the server.
             lunaWireGuardStop()
             statusCode = 0
+            activeResponderLegacy = nil
             return
         }
         statusCode = 1
+        activeResponderLegacy = legacy
+        usingLegacyIdentity = legacy
         statusText = "WireGuard Loopback server is ready at 127.0.0.1:51820. Turn on the Loopback tunnel in WireGuard (Wi-Fi must be on)."
         startStatusPolling()
     }
@@ -430,6 +479,7 @@ final class SideloadingWireGuardServer: ObservableObject {
         lifecycleGeneration += 1
         statusTask?.cancel()
         statusTask = nil
+        activeResponderLegacy = nil
         guard !isStopping, statusCode != 0 || isStarting else { return }
         isStopping = true
 
@@ -482,7 +532,10 @@ final class SideloadingWireGuardServer: ObservableObject {
         case 3:
             statusText = detail ?? "WireGuard Loopback failed to start."
         default:
-            if shouldRun && !isStarting && !isStopping,
+            // Never auto-restart underneath a running sideloading
+            // operation: the operation's route check owns the responder
+            // identity, and a lifecycle restart would break its session.
+            if shouldRun && operationCount == 0 && !isStarting && !isStopping,
                Date().timeIntervalSince(lastRestartAttempt) > 3 {
                 lastRestartAttempt = Date()
                 Task { await updateServerLifecycle() }
@@ -490,7 +543,7 @@ final class SideloadingWireGuardServer: ObservableObject {
                 statusText = "Loopback server stopped."
             }
         }
-        if statusCode == 2 || statusCode == 3, shouldRun,
+        if statusCode == 2 || statusCode == 3, shouldRun, operationCount == 0,
            !isStarting, !isStopping,
            Date().timeIntervalSince(lastRestartAttempt) > 5 {
             // Worker died or the port was taken and later freed: retry

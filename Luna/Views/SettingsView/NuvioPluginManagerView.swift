@@ -53,7 +53,7 @@ struct NuvioPluginManagerView: View {
             .lunaDarkToolbar()
 #if !os(tvOS)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { presentationMode.wrappedValue.dismiss() }
                         .buttonStyle(.lunaLiquidGlassProminent)
                 }

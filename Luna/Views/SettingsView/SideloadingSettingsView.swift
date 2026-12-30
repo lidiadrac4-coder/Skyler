@@ -30,6 +30,16 @@ final class SideloadingAppleAccountService: ObservableObject {
     @Published private(set) var authenticatedSession: AuthSession?
     @Published var signingStatus = "No signing certificate or provisioning profile created."
     @Published var isUpdatingLuna = false
+    /// Which in-place install is running, so the Update and Refresh App
+    /// buttons can each show their own progress state. Both share the
+    /// download -> verify -> sign -> install pipeline; refresh
+    /// additionally forces fresh provisioning profiles so the signing
+    /// expiry actually moves.
+    enum LunaInstallMode: Equatable {
+        case update
+        case refresh
+    }
+    @Published private(set) var activeInstallMode: LunaInstallMode?
     @Published private(set) var updateDownloadProgress: Double?
     @Published private(set) var signingExpiryStatus = "No signing certificate or provisioning profile stored yet."
     @Published private(set) var savedAccounts: [SavedAppleDeveloperAccount] = []
@@ -204,11 +214,11 @@ final class SideloadingAppleAccountService: ObservableObject {
         LunaExpiryShared.recordExpiry(earliest)
         let days = Calendar.current.dateComponents([.day], from: Date(), to: earliest).day ?? 0
         if earliest <= Date() {
-            signingExpiryStatus = "Signing expired on \(earliest.formatted(date: .abbreviated, time: .omitted)). Renew the signing identity, then update Luna to refresh it."
+            signingExpiryStatus = "Signing expired on \(earliest.formatted(date: .abbreviated, time: .omitted)). Renew the signing identity, then tap Refresh App to extend it."
         } else if days <= 2 {
-            signingExpiryStatus = "Signing expires in \(max(days, 0)) day(s), on \(earliest.formatted(date: .abbreviated, time: .omitted)). Update Luna now to refresh it before it stops opening."
+            signingExpiryStatus = "Signing expires in \(max(days, 0)) day(s), on \(earliest.formatted(date: .abbreviated, time: .omitted)). Tap Refresh App now to extend it before Luna stops opening."
         } else {
-            signingExpiryStatus = "Signing valid until \(earliest.formatted(date: .abbreviated, time: .omitted)) (\(days) days left). Update Luna before then to refresh."
+            signingExpiryStatus = "Signing valid until \(earliest.formatted(date: .abbreviated, time: .omitted)) (\(days) days left). Tap Refresh App before then to extend it."
         }
         scheduleSigningExpiryReminder(expiry: earliest)
     }
@@ -222,7 +232,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         guard expiry > Date() else { return }
         let content = UNMutableNotificationContent()
         content.title = "Luna signing expires soon"
-        content.body = "Open Luna → Settings → Sideloading and tap Update Luna to refresh signing before \(expiry.formatted(date: .abbreviated, time: .omitted)), or Luna may stop opening."
+        content.body = "Open Luna → Settings → Sideloading and tap Refresh App to extend signing before \(expiry.formatted(date: .abbreviated, time: .omitted)), or Luna may stop opening."
         content.sound = .default
         let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
         let request = UNNotificationRequest(
@@ -633,7 +643,15 @@ final class SideloadingAppleAccountService: ObservableObject {
         manualUDIDStatus = "Manual UDID removed."
     }
 
-    func createOrRenewSigningIdentity(deviceUDID: String) async {
+    /// - Parameter forceNewProvisioningProfiles: create fresh profiles
+    ///   instead of reusing still-valid ones. Reinstalling under the
+    ///   same profile does not move its expiry, so Refresh App (and an
+    ///   update meant to extend signing) must force new profiles; the
+    ///   certificate and App IDs are still reused.
+    func createOrRenewSigningIdentity(
+        deviceUDID: String,
+        forceNewProvisioningProfiles: Bool = false
+    ) async {
         guard self.authenticatedSession != nil, self.selectedTeam != nil else {
             signingStatus = "Sign in and select a developer team first."
             return
@@ -705,7 +723,8 @@ final class SideloadingAppleAccountService: ObservableObject {
             let certificateID = keyStore.certificate.identifier ?? keyStore.certificate.serialNumber
             let deviceID = device.deviceID ?? device.identifier
             let profile: ProvisioningProfile
-            if let existing = try? await portal.downloadProvisioningProfile(
+            if !forceNewProvisioningProfiles,
+               let existing = try? await portal.downloadProvisioningProfile(
                 for: appID,
                 isTeamProfile: false,
                 subPlatform: nil,
@@ -718,7 +737,11 @@ final class SideloadingAppleAccountService: ObservableObject {
                 profile = existing
             } else {
                 profile = try await portal.createProvisioningProfile(
-                    name: "Luna iOS Development",
+                    // Unique name when forcing: Apple rejects creating a
+                    // second profile with an existing profile's name.
+                    name: forceNewProvisioningProfiles
+                        ? "Luna iOS Development \(Int(Date().timeIntervalSince1970))"
+                        : "Luna iOS Development",
                     appID: appID,
                     certificateIDs: [certificateID],
                     deviceIDs: [deviceID],
@@ -741,7 +764,8 @@ final class SideloadingAppleAccountService: ObservableObject {
                         )
                     }
                     let extensionProfile: ProvisioningProfile
-                    if let existing = try? await portal.downloadProvisioningProfile(
+                    if !forceNewProvisioningProfiles,
+                       let existing = try? await portal.downloadProvisioningProfile(
                         for: extensionAppID,
                         isTeamProfile: false,
                         subPlatform: nil,
@@ -754,7 +778,9 @@ final class SideloadingAppleAccountService: ObservableObject {
                         extensionProfile = existing
                     } else {
                         extensionProfile = try await portal.createProvisioningProfile(
-                            name: "Luna Extension Development",
+                            name: forceNewProvisioningProfiles
+                                ? "Luna Extension Development \(Int(Date().timeIntervalSince1970))"
+                                : "Luna Extension Development",
                             appID: extensionAppID,
                             certificateIDs: [certificateID],
                             deviceIDs: [deviceID],
@@ -906,15 +932,54 @@ final class SideloadingAppleAccountService: ObservableObject {
     }
 
     func updateLunaFromLatestBuild() async {
+        await installLatestLuna(mode: .update)
+    }
+
+    /// Refresh App: re-sign and reinstall Luna in place to extend the
+    /// signing expiry, without needing a newer build. Reuses the update
+    /// pipeline (download current release -> checksum -> fresh
+    /// provisioning profiles -> sign -> authenticated install over
+    /// Loopback); if a newer build exists it is installed too. The
+    /// installed bundle cannot be re-signed in place, so the current
+    /// release IPA is the source, exactly as for an update.
+    func refreshApp() async {
+        await installLatestLuna(mode: .refresh)
+    }
+
+    private func installLatestLuna(mode: LunaInstallMode) async {
         guard !isUpdatingLuna else { return }
+        if mode == .refresh {
+            // Refresh is meaningless without the full install chain, so
+            // fail fast with the exact missing piece instead of after a
+            // several-hundred-MB download. (Update keeps its
+            // download-first behaviour below.)
+            guard authenticatedSession != nil, selectedTeam != nil else {
+                signingStatus = "Refresh App needs your Apple Account: sign in above and select your team first."
+                return
+            }
+            let hasPairing = ((try? await SideloadingPairingVault.shared.loadRemotePairingRecord()) ?? nil) != nil
+                || ((try? await SideloadingPairingVault.shared.loadRecord()) ?? nil) != nil
+            guard hasPairing else {
+                signingStatus = "Refresh App needs pairing: create the on-device pairing file or import a Lockdown pairing file in Pairing and connection below first."
+                return
+            }
+            guard SideloadingLoopbackVPNStatus.detect() != .none else {
+                signingStatus = "Refresh App needs the Loopback tunnel: enable the Loopback tunnel in WireGuard (on Wi-Fi) or LocalDevVPN, then return to Luna and tap Refresh App again."
+                return
+            }
+        }
         // Downloading/verifying the update must not require sign-in:
         // only signing/installing does. Refusing up front looked like
         // Luna rejecting its own version and blocked the download.
         isUpdatingLuna = true
+        activeInstallMode = mode
         updateDownloadProgress = nil
-        signingStatus = "Checking the latest official Luna build…"
+        signingStatus = mode == .refresh
+            ? "Refreshing Luna: checking the current official Luna build to re-sign and reinstall…"
+            : "Checking the latest official Luna build…"
         defer {
             isUpdatingLuna = false
+            activeInstallMode = nil
             updateDownloadProgress = nil
         }
         let downloadDelegate = LunaUpdateDownloadDelegate { [weak self] fraction in
@@ -947,7 +1012,9 @@ final class SideloadingAppleAccountService: ObservableObject {
             let outcome = await GitHubReleaseChecker.checkForUpdates(force: true)
             switch outcome {
             case .updateAvailable(let version):
-                signingStatus = "Luna \(version) is available (installed: \(Bundle.main.appVersion)). Downloading…"
+                signingStatus = mode == .refresh
+                    ? "Luna \(version) is available (installed: \(Bundle.main.appVersion)); refresh will install it and extend signing. Downloading…"
+                    : "Luna \(version) is available (installed: \(Bundle.main.appVersion)). Downloading…"
             case .upToDate(let version):
                 signingStatus = "Installed Luna \(version) is current; reinstalling the latest build to refresh signing…"
             case .failed, .skipped:
@@ -967,10 +1034,10 @@ final class SideloadingAppleAccountService: ObservableObject {
                 throw NSError(domain: "LunaSelfUpdate", code: 23,
                               userInfo: [NSLocalizedDescriptionKey: "Luna IPA checksum verification failed, so nothing was installed. This can happen while a new build is publishing; try again in a few minutes."])
             }
-            signingStatus = "Checksum verified. Refreshing or reusing the existing Apple App IDs and signing profiles…"
+            signingStatus = "Checksum verified. Creating fresh signing profiles so the expiry extends…"
             guard authenticatedSession != nil, selectedTeam != nil else {
                 throw NSError(domain: "LunaSelfUpdate", code: 26,
-                              userInfo: [NSLocalizedDescriptionKey: "The latest Luna build downloaded and verified successfully. Sign in to your Apple Account and select your team above, then tap Update again to sign and install it."])
+                              userInfo: [NSLocalizedDescriptionKey: "The latest Luna build downloaded and verified successfully. Sign in to your Apple Account and select your team above, then tap \(mode == .refresh ? "Refresh App" : "Update") again to sign and install it."])
             }
             let connection = SideloadingRemotePairingConnection.shared
             await connection.listInstalledApps()
@@ -980,9 +1047,17 @@ final class SideloadingAppleAccountService: ObservableObject {
                               userInfo: [NSLocalizedDescriptionKey: "Luna could not verify the existing installation through the saved pairing. Check the Loopback tunnel and pairing connection, then retry. Details: \(connection.statusText)"])
             }
             let signingUDID = effectiveDeviceUDID(connectionUDID: connection.deviceUDID)
+            var reusedStoredProfiles = false
             if !signingUDID.isEmpty {
-                await createOrRenewSigningIdentity(deviceUDID: signingUDID)
+                // Fresh profiles on every in-place install: reinstalling
+                // under the existing profile keeps its old expiry, so a
+                // "refresh" that reused it would not extend anything.
+                await createOrRenewSigningIdentity(
+                    deviceUDID: signingUDID,
+                    forceNewProvisioningProfiles: true
+                )
             } else {
+                reusedStoredProfiles = true
                 // RemotePairing inventory does not expose the device UDID
                 // and no manual UDID is saved. Reuse a still-valid locally
                 // stored signing identity if one exists;
@@ -991,18 +1066,28 @@ final class SideloadingAppleAccountService: ObservableObject {
             }
             guard let signedData = try await signedIPAIfConfigured(data: ipaData) else {
                 throw NSError(domain: "LunaSelfUpdate", code: 24,
-                              userInfo: [NSLocalizedDescriptionKey: "A valid Apple signing identity is required to update Luna."])
+                              userInfo: [NSLocalizedDescriptionKey: "A valid Apple signing identity is required to \(mode == .refresh ? "refresh" : "update") Luna."])
             }
-            signingStatus = "Installing the verified update. iOS will validate the signature before replacing Luna…"
+            signingStatus = mode == .refresh
+                ? "Reinstalling Luna with the fresh signing profiles. iOS will validate the signature before replacing Luna…"
+                : "Installing the verified update. iOS will validate the signature before replacing Luna…"
             let installed = await SideloadingRemotePairingConnection.shared.installIPA(data: signedData)
             if installed {
                 refreshSigningExpiryStatus()
-                signingStatus = "Luna updated in place. iOS upgraded the existing bundle without uninstalling it, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. Reopen Luna if iOS closed it during replacement."
+                if mode == .refresh {
+                    signingStatus = reusedStoredProfiles
+                        ? "Luna was reinstalled in place, but no device UDID was available, so the stored signing profiles were reused and the expiry may not have extended. \(signingExpiryStatus) Paste your UDID in Pairing and connection, then tap Refresh App again. Your data is preserved; reopen Luna if iOS closed it during replacement."
+                        : "App refreshed: Luna was re-signed with fresh provisioning profiles and reinstalled in place, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Luna if iOS closed it during replacement."
+                } else {
+                    signingStatus = "Luna updated in place. iOS upgraded the existing bundle without uninstalling it, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Luna if iOS closed it during replacement."
+                }
             } else {
                 signingStatus = SideloadingRemotePairingConnection.shared.installStatus
             }
         } catch {
-            signingStatus = "Luna update stopped safely: \(Self.userFacingAppleMessage(for: error))"
+            signingStatus = mode == .refresh
+                ? "Refresh App stopped safely: \(Self.userFacingAppleMessage(for: error))"
+                : "Luna update stopped safely: \(Self.userFacingAppleMessage(for: error))"
         }
     }
 
@@ -1378,6 +1463,22 @@ struct SideloadingSettingsView: View {
     @AppStorage("lunaUpdatesAllowCellular", store: .standard)
     private var allowCellularUpdates = true
 
+    /// Why Refresh App cannot run right now, shown under its button.
+    /// The service re-checks the same conditions before downloading.
+    private var refreshDisabledReasons: [String] {
+        var reasons: [String] = []
+        if appleAccount.authenticatedSession == nil || appleAccount.selectedTeam == nil {
+            reasons.append("sign in to your Apple Account and select your team above")
+        }
+        if !pairingHost.hasStoredPairingFile && !hasStoredPairingRecord {
+            reasons.append("pairing is missing (create the on-device pairing file or import a Lockdown pairing file below)")
+        }
+        if loopback.detectedVPN == .none {
+            reasons.append("the Loopback tunnel is off (enable it in WireGuard on Wi-Fi, or LocalDevVPN)")
+        }
+        return reasons
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -1504,12 +1605,27 @@ struct SideloadingSettingsView: View {
                         Button {
                             Task { await appleAccount.updateLunaFromLatestBuild() }
                         } label: {
-                            Label(appleAccount.isUpdatingLuna ? "Updating Luna…" : "Update Luna to latest build",
-                                  systemImage: appleAccount.isUpdatingLuna ? "hourglass" : "arrow.down.app")
+                            Label(appleAccount.activeInstallMode == .update ? "Updating Luna…" : "Update Luna to latest build",
+                                  systemImage: appleAccount.activeInstallMode == .update ? "hourglass" : "arrow.down.app")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.lunaLiquidGlassProminent)
                         .disabled(appleAccount.isUpdatingLuna)
+
+                        Button {
+                            Task { await appleAccount.refreshApp() }
+                        } label: {
+                            Label(appleAccount.activeInstallMode == .refresh ? "Refreshing app…" : "Refresh App (extend signing expiry)",
+                                  systemImage: appleAccount.activeInstallMode == .refresh ? "hourglass" : "clock.arrow.circlepath")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.lunaLiquidGlassProminent)
+                        .disabled(appleAccount.isUpdatingLuna || !refreshDisabledReasons.isEmpty)
+                        Text(refreshDisabledReasons.isEmpty
+                             ? "Refresh App re-signs Luna with fresh provisioning profiles and reinstalls it in place over the Loopback tunnel, extending the signing expiry (free teams: 7 days) without uninstalling or losing data. If a newer build exists, it is installed too."
+                             : "Refresh App is unavailable: \(refreshDisabledReasons.joined(separator: "; ")).")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                         if !appleAccount.savedAccounts.isEmpty {
                             Divider()
                             HStack {
@@ -1734,7 +1850,7 @@ struct SideloadingSettingsView: View {
 
                         requirement("Wi-Fi and Local Network permission", detail: "Allow Luna to access the local network when iOS asks. This is required to advertise the pairing host.")
                         requirement("Developer Mode", detail: "Enable Developer Mode in Settings → Privacy & Security before pairing. On iOS 27+, select Pair with Luna in the Developer Mode section.")
-                        requirement("Loopback transport", detail: "Luna can now generate a WireGuard Loopback profile and run its own BoringTun responder. Authenticated RSD service discovery and installed-app inventory are implemented. Luna can install pre-signed IPAs over RSD on iOS 27+ and classic Lockdown on iOS 17–26; both paths still need physical-device validation. Apple Account authentication, signing and automatic refresh remain unfinished.")
+                        requirement("Loopback transport", detail: "Luna can now generate a WireGuard Loopback profile and run its own BoringTun responder. Authenticated RSD service discovery and installed-app inventory are implemented. Luna can install pre-signed IPAs over RSD on iOS 27+ and classic Lockdown on iOS 17–26; both paths still need physical-device validation. Apple Account authentication and signing are implemented; Refresh App re-signs and reinstalls Luna in place to extend signing expiry. Automatic (background) refresh is not implemented.")
                         requirement("iOS 17–26 pairing file", detail: "Import a computer-created Lockdown pairing file. This legacy pairing route is separate from the iOS 27 on-device RemotePairing file.")
                     }
                     .padding(.vertical, 6)
@@ -1810,7 +1926,7 @@ struct SideloadingSettingsView: View {
                                 .foregroundStyle(.red)
                         }
 
-                        requirement("WireGuard import", detail: "Join Wi-Fi first (WireGuard Loopback does not work on cellular or in Airplane Mode). In WireGuard, delete any old Luna-Loopback tunnel, choose Add a tunnel → Create from file or archive, import the current Luna-Loopback.conf, and enable it. An existing standard Loopback/SideStore tunnel also works. Return to Luna; its responder starts automatically during sideloading. If traffic does not return, toggle the tunnel off/on in WireGuard, close other sideloading apps, then tap Test authenticated RSD connection.")
+                        requirement("WireGuard import", detail: "Join Wi-Fi first (WireGuard Loopback does not work on cellular or in Airplane Mode). In WireGuard, delete any old Luna-Loopback tunnel, choose Add a tunnel → Create from file or archive, import the current Luna-Loopback.conf, and enable it. An existing standard Loopback/SideStore tunnel also works. Return to Luna; its responder starts automatically during sideloading and re-establishes the WireGuard session by itself, which can take a few seconds. If traffic still does not return, toggle the tunnel off/on in WireGuard, close other sideloading apps, allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network, then tap Test authenticated RSD connection.")
                         requirement("LocalDevVPN alternative", detail: "If LocalDevVPN is already enabled, Luna detects its 10.7.1.1 utun interface and does not need its own WireGuard server.")
                     }
                     .padding(.vertical, 6)
@@ -1818,7 +1934,7 @@ struct SideloadingSettingsView: View {
 
                 GlassSection(header: "Native device connection") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Enable Loopback, then Update Luna signs and installs locally.")
+                        Text("Enable Loopback, then Update Luna or Refresh App signs and installs locally.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 

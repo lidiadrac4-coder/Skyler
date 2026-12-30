@@ -473,7 +473,7 @@ final class AnimeStructurePolicyTests: XCTestCase {
         XCTAssertTrue(ImageDataSaverSettings.isEnabled(defaults: defaults))
     }
 
-    func testAniListExplicitShutdown403UsesMALFallback() {
+    func testAniListExplicitShutdown403ClassifiesAsUnavailable() {
         let error = NSError(
             domain: "AniList",
             code: 403,
@@ -485,7 +485,6 @@ final class AnimeStructurePolicyTests: XCTestCase {
         let reason = AnimeProviderHealthCenter.shared.classifyAniListFailure(error)
 
         XCTAssertEqual(reason.rawValue, AnimeProviderFailureReason.anilistUnavailable.rawValue)
-        XCTAssertTrue(AnimeProviderHealthCenter.shared.shouldUseMALFallback(for: reason))
     }
 
     func testAniListGeneric403DoesNotMasqueradeAsServiceOutage() {
@@ -498,7 +497,6 @@ final class AnimeStructurePolicyTests: XCTestCase {
         let reason = AnimeProviderHealthCenter.shared.classifyAniListFailure(error)
 
         XCTAssertEqual(reason.rawValue, AnimeProviderFailureReason.unknown.rawValue)
-        XCTAssertFalse(AnimeProviderHealthCenter.shared.shouldUseMALFallback(for: reason))
     }
 
     func testAniListOutageAdmissionBlocksThenRequestsRecoveryProbe() {
@@ -524,7 +522,7 @@ final class AnimeStructurePolicyTests: XCTestCase {
        )
     }
 
-    func testAniListReadGatePreservesMutationsAndFallbackClassification() throws {
+    func testAniListReadGatePreservesMutationsAndOutageClassification() throws {
         XCTAssertTrue(AniListGraphQLDocumentPolicy.isReadOnly("query { Viewer { id } }"))
         XCTAssertTrue(AniListGraphQLDocumentPolicy.isReadOnly("{ Viewer { id } }"))
         XCTAssertFalse(AniListGraphQLDocumentPolicy.isReadOnly("  mutation { SaveMediaListEntry { id } }"))
@@ -545,7 +543,6 @@ final class AnimeStructurePolicyTests: XCTestCase {
             AniListReadGateError.cooldown
        )
         XCTAssertEqual(reason, .anilistUnavailable)
-        XCTAssertTrue(AnimeProviderHealthCenter.shared.shouldUseMALFallback(for: reason))
     }
 
     func testAniListDetailSearchRetainsProviderSignificantTitleVariants() {
@@ -956,36 +953,6 @@ final class AnimeStructurePolicyTests: XCTestCase {
             selectedMediaID: 190327,
             mediaFormat: "ONA"
        ))
-    }
-
-    func testMALFallbackTraversesLinkClickContinuationAndMappedBridonArc() {
-        XCTAssertTrue(AnimeMALFallbackRelationPolicy.traversesRegular(
-            relationType: "sequel",
-            isMappedRegular: false
-       ))
-        XCTAssertTrue(AnimeMALFallbackRelationPolicy.traversesRegular(
-            relationType: "side_story",
-            isMappedRegular: true
-       ))
-        XCTAssertFalse(AnimeMALFallbackRelationPolicy.discoversDetachedSpecial(
-            relationType: "sequel",
-            isMappedDetachedSpecial: false
-       ))
-        XCTAssertTrue(AnimeMALFallbackRelationPolicy.discoversDetachedSpecial(
-            relationType: "side_story",
-            isMappedDetachedSpecial: false
-       ))
-    }
-
-    func testMALFallbackStatusTracksAiringContinuationInsteadOfFinishedRoot() {
-        XCTAssertEqual(AnimeFallbackStatusPolicy.aggregateStatus(
-            statuses: ["finished_airing", "currently_airing"],
-            rootStatus: "finished_airing"
-       ), "RELEASING")
-        XCTAssertEqual(AnimeFallbackStatusPolicy.aggregateStatus(
-            statuses: ["finished_airing", "not_yet_aired"],
-            rootStatus: "finished_airing"
-       ), "NOT_YET_RELEASED")
     }
 
     func testDetachedONASideStoryAndOVAStaySpecialCandidates() {
@@ -1660,7 +1627,7 @@ final class AnimeStructurePolicyTests: XCTestCase {
         XCTAssertFalse(AnimeEpisodeIdentityPolicy.isSameEpisode(lhs, rhs))
     }
 
-    func testMALFallbackGraphSatisfiesPositiveLaterCourSeed() {
+    func testLegacyNegativeGraphSatisfiesPositiveLaterCourSeed() {
         let graph = animeGraph(
             id: -1,
             rootMALID: 1,
@@ -3108,167 +3075,6 @@ final class SpecialEpisodeVisibilityRegressionTests: XCTestCase {
 
 final class AnimeEpisodeMetadataRegressionTests: XCTestCase {
 #if DEBUG
-    func testLiveNativeMALTransportProbe() async throws {
-        guard ProcessInfo.processInfo.environment["LUNA_LIVE_MAL_TRANSPORT"] == "1" else {
-            throw XCTSkip("Set LUNA_LIVE_MAL_TRANSPORT=1 for the native transport diagnostic.")
-        }
-        let clientID = (Bundle.main.object(forInfoDictionaryKey: "MALClientID") as? String ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clientID.isEmpty, !clientID.contains("$(") else {
-            XCTFail("The native transport diagnostic requires a configured MAL client ID.")
-            return
-        }
-        let fields = ["id", "title", "main_picture", "alternative_titles", "start_date", "end_date",
-            "synopsis", "mean", "rank", "popularity", "num_list_users", "media_type",
-            "status", "genres", "num_episodes", "start_season", "broadcast", "source",
-            "average_episode_duration", "rating", "related_anime"].joined(separator: ",")
-        var receipts: [[String: Any]] = []
-        for id in [9181, 56538] {
-            for mode in ["default-bytes", "fetch-delegate"] {
-                let start = ProcessInfo.processInfo.systemUptime
-                let state = MALTransportProbeState(startedAt: start)
-                let configuration = URLSessionConfiguration.ephemeral
-                configuration.urlCache = nil
-                configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-                let delegate = mode == "fetch-delegate" ? MALTransportProbeDelegate(state: state) : nil
-                let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-                defer { session.invalidateAndCancel() }
-                var receipt: [String: Any] = ["id": id, "mode": mode, "latencyBenchmarkEligible": false]
-                do {
-                    let base = try XCTUnwrap(URL(string: "https://api.myanimelist.net/v2/anime/\(id)"))
-                    var components = try XCTUnwrap(URLComponents(url: base, resolvingAgainstBaseURL: false))
-                    components.queryItems = [URLQueryItem(name: "fields", value: fields)]
-                    var request = URLRequest(url: try XCTUnwrap(components.url), timeoutInterval: 8)
-                    request.cachePolicy = .reloadIgnoringLocalCacheData
-                    request.setValue(clientID, forHTTPHeaderField: "X-MAL-CLIENT-ID")
-                    let payload = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
-                        group.addTask {
-                            if let delegate {
-                                return try await delegate.fetchDelegate.boundedData(in: session, for: request,
-                                    maximumResponseBytes: 2 * 1024 * 1024, allowRedirects: true)
-                            }
-                            let (bytes, response) = try await session.bytes(for: request)
-                            state.recordResponse(response)
-                            var buffer = try BoundedResponseBuffer(maximumBytes: 2 * 1024 * 1024,
-                                expectedContentLength: response.expectedContentLength)
-                            do {
-                                for try await byte in bytes {
-                                    try Task.checkCancellation()
-                                    try buffer.append(byte)
-                                }
-                            } catch {
-                                state.setBodyBytes(buffer.data.count)
-                                bytes.task.cancel()
-                                throw error
-                            }
-                            state.setBodyBytes(buffer.data.count)
-                            return (buffer.data, response)
-                        }
-                        group.addTask {
-                            try await Task.sleep(nanoseconds: 8_000_000_000)
-                            state.recordWallTimeout()
-                            session.invalidateAndCancel()
-                            throw URLError(.timedOut)
-                        }
-                        defer { group.cancelAll() }
-                        guard let first = try await group.next() else { throw URLError(.unknown) }
-                        return first
-                    }
-                    let status = (payload.1 as? HTTPURLResponse)?.statusCode ?? -1
-                    receipt["status"] = status
-                    receipt["bodyBytes"] = payload.0.count
-                    XCTAssertEqual(status, 200, "MAL transport \(id) \(mode)")
-                    let object = try JSONSerialization.jsonObject(with: payload.0) as? [String: Any]
-                    let returnedID = object?["id"] as? Int
-                    receipt["returnedID"] = returnedID
-                    XCTAssertEqual(returnedID, id, "MAL transport \(id) \(mode)")
-                } catch {
-                    let failure = error as NSError
-                    receipt["errorDomain"] = failure.domain
-                    receipt["errorCode"] = failure.code
-                    XCTFail("MAL transport \(id) \(mode) failed with \(failure.domain) code \(failure.code).")
-                }
-                receipt.merge(state.snapshot(), uniquingKeysWith: { current, _ in current })
-                receipt["durationSeconds"] = ProcessInfo.processInfo.systemUptime - start
-                receipts.append(receipt)
-                printLiveAuditReceipt(receipt, prefix: "MALTransportProbeAudit")
-            }
-        }
-        attachLiveAudit(receipts, name: "Native MAL transport diagnostic")
-    }
-
-    private final class MALTransportProbeState: @unchecked Sendable {
-        private let lock = NSLock()
-        private let startedAt: Double
-        private var status: Int?
-        private var firstResponseSeconds: Double?
-        private var bodyBytes = 0
-        private var wallTimeout = false
-
-        init(startedAt: Double) { self.startedAt = startedAt }
-
-        func recordResponse(_ response: URLResponse) {
-            lock.lock()
-            status = (response as? HTTPURLResponse)?.statusCode
-            if firstResponseSeconds == nil { firstResponseSeconds = ProcessInfo.processInfo.systemUptime - startedAt }
-            lock.unlock()
-        }
-
-        func setBodyBytes(_ count: Int) {
-            lock.lock()
-            bodyBytes = count
-            lock.unlock()
-        }
-
-        func appendBodyBytes(_ count: Int) {
-            lock.lock()
-            bodyBytes = min(2 * 1024 * 1024 + 1, bodyBytes + min(count, 2 * 1024 * 1024 + 1))
-            lock.unlock()
-        }
-
-        func recordWallTimeout() {
-            lock.lock()
-            wallTimeout = true
-            lock.unlock()
-        }
-
-        func snapshot() -> [String: Any] {
-            lock.lock()
-            defer { lock.unlock() }
-            return ["status": status.map { $0 as Any } ?? NSNull(),
-                "firstResponseSeconds": firstResponseSeconds.map { $0 as Any } ?? NSNull(),
-                "bodyBytes": bodyBytes, "wallTimeout": wallTimeout]
-        }
-    }
-
-    private final class MALTransportProbeDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-        let fetchDelegate = FetchDelegate(allowRedirects: true)
-        private let state: MALTransportProbeState
-
-        init(state: MALTransportProbeState) { self.state = state }
-
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-            state.recordResponse(response)
-            fetchDelegate.urlSession(session, dataTask: dataTask, didReceive: response, completionHandler: completionHandler)
-        }
-
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            state.appendBodyBytes(data.count)
-            fetchDelegate.urlSession(session, dataTask: dataTask, didReceive: data)
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            fetchDelegate.urlSession(session, task: task, didCompleteWithError: error)
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-            fetchDelegate.urlSession(session, task: task, willPerformHTTPRedirection: response,
-                newRequest: request, completionHandler: completionHandler)
-        }
-    }
-
     func testUnmappedRemakeRelationsRespectTargetInventoryWithoutDiscardingUpcomingOrOlderCours() {
         for count in [291, 69, 131] {
             XCTAssertFalse(AnimeRelationRolePolicy.fitsRegularTMDBInventory(
@@ -3291,20 +3097,6 @@ final class AnimeEpisodeMetadataRegressionTests: XCTestCase {
             XCTAssertTrue(AnimeRelationRolePolicy.fitsRegularTMDBInventory(
                 isMappedRegular: false, episodeCount: nil, status: status, tmdbEpisodeCount: 12
            ), status)
-        }
-    }
-
-    func testMALGraphBoundsAdmitLongSameShowRostersAndRemainFinite() {
-        XCTAssertEqual(AnimeMALFallbackRelationPolicy.regularGraphEntryLimit(
-            tmdbSeasonEpisodeCounts: [1: 19], mappedRegularEntryCount: 0), 12)
-        let seasons = Dictionary(uniqueKeysWithValues: (1...21).map { ($0, 51) })
-        XCTAssertEqual(AnimeMALFallbackRelationPolicy.regularGraphEntryLimit(
-            tmdbSeasonEpisodeCounts: seasons, mappedRegularEntryCount: 12), 34)
-        XCTAssertEqual(AnimeMALFallbackRelationPolicy.regularGraphEntryLimit(
-            tmdbSeasonEpisodeCounts: seasons, mappedRegularEntryCount: Int.max), 64)
-        for counts in [nil, [:], [0: 12], [1: -1], [Int.max: 1]] as [[Int: Int]?] {
-            XCTAssertEqual(AnimeMALFallbackRelationPolicy.regularGraphEntryLimit(
-                tmdbSeasonEpisodeCounts: counts, mappedRegularEntryCount: 12), 12)
         }
     }
 
@@ -3581,7 +3373,7 @@ final class AnimeEpisodeMetadataRegressionTests: XCTestCase {
                                 XCTAssertGreaterThan(requests["AniMap", default: 0], 0, title)
                                 XCTAssertGreaterThan(requests["TMDB", default: 0], 0, title)
                                 XCTAssertGreaterThan(requests["AniList", default: 0], 0, "\(title) must exercise the primary provider")
-                                XCTAssertTrue(details.seasons.allSatisfy { $0.anilistId > 0 }, "\(title) silently used the MAL fallback")
+                                XCTAssertTrue(details.seasons.allSatisfy { $0.anilistId > 0 }, "\(title) produced a non-AniList season identity")
                                 XCTAssertTrue(details.seasons.contains { $0.canonicalAniListId == expectedID },
                                     "\(title) lost independently verified season identity \(expectedID)")
                                 var allowedIDs = Set((fixture["ordinaryMappedAnime"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int })
@@ -4343,73 +4135,6 @@ final class AnimeEpisodeMetadataRegressionTests: XCTestCase {
         attachLiveAudit(receipts, name: "MAL missing AniMap verified inventory")
     }
 
-    @MainActor
-    func testLiveDirectMALAnimeMetadata() async throws {
-        guard ProcessInfo.processInfo.environment["LUNA_LIVE_MAL_METADATA"] == "1" else {
-            throw XCTSkip("Set LUNA_LIVE_MAL_METADATA=1 to validate the direct MAL metadata path.")
-        }
-        let fixtures: [(Int, String, [Int], [Int])] = [
-            (1429, "Attack on Titan", [16498, 25777, 35760, 38524, 40028, 48583], [25, 12, 12, 10, 16, 12]),
-            (37854, "One Piece", [21], []),
-            (220542, "The Apothecary Diaries", [54492, 58514, 61987, 62841], [24, 24, 12, 0]),
-            (123542, "LINK CLICK", [44074, 49413, 56752, 61607], [11, 12, 6, 12])
-        ]
-        for (id, title, expectedIDs, declaredCounts) in fixtures {
-            let raw = try await TMDBService.shared.getTVShowWithSeasons(id: id)
-            let summaries = raw.seasons.filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
-                .sorted { $0.seasonNumber < $1.seasonNumber }
-            var coordinates: [String] = []
-            var sourceEpisodes: [String: TMDBEpisode] = [:]
-            for summary in summaries {
-                let detail = try await TMDBService.shared.getSeasonDetails(tvShowId: id, seasonNumber: summary.seasonNumber)
-                XCTAssertEqual(detail.episodes.count, summary.episodeCount, "\(title) source inventory")
-                for episode in detail.episodes.sorted(by: { $0.episodeNumber < $1.episodeNumber }) {
-                    let coordinate = "\(episode.seasonNumber):\(episode.episodeNumber)"
-                    coordinates.append(coordinate)
-                    sourceEpisodes[coordinate] = episode
-                }
-            }
-            let expectedCounts = declaredCounts.isEmpty ? [coordinates.count] : declaredCounts
-            for hydration in [AnimeEpisodeHydrationPolicy.initiallyVisible, .complete] {
-                let details = try await AnimeMALMetadataValidation.details(
-                    title: title, tmdbShowId: id, hydrationPolicy: hydration, tmdbShowDetail: raw
-               )
-                let context = "\(title) direct MAL \(hydration)"
-                XCTAssertEqual(details.seasons.compactMap(\.malId), expectedIDs, context)
-                XCTAssertEqual(details.seasons.map { $0.episodes.count }, expectedCounts, context)
-                XCTAssertTrue(details.seasons.allSatisfy { $0.anilistId < 0 }, context)
-                XCTAssertEqual(details.totalEpisodes, expectedCounts.reduce(0, +), context)
-                let episodes = details.seasons.flatMap(\.episodes)
-                let resolved = episodes.compactMap { episode -> String? in
-                    guard let season = episode.tmdbSeasonNumber, let number = episode.tmdbEpisodeNumber else { return nil }
-                    return "\(season):\(number)"
-                }
-                XCTAssertEqual(resolved, coordinates, context)
-                var compared = 0
-                for (absolute, episode) in episodes.enumerated() {
-                    guard hydration == .complete || absolute < 100,
-                          coordinates.indices.contains(absolute),
-                          let source = sourceEpisodes[coordinates[absolute]] else { continue }
-                    XCTAssertEqual(episode.title, source.name, context)
-                    if let value = source.overview { XCTAssertEqual(episode.description, value, context) }
-                    if let value = source.stillPath { XCTAssertEqual(episode.stillPath, value, context) }
-                    if let value = source.airDate { XCTAssertEqual(episode.airDate, value, context) }
-                    if let value = source.runtime { XCTAssertEqual(episode.runtime, value, context) }
-                    compared += 1
-                }
-                XCTAssertEqual(compared, hydration == .complete ? episodes.count : min(100, episodes.count), context)
-                let receipt: [String: Any] = ["tmdbID": id, "title": title, "route": "direct MAL, provider detail cache bypassed",
-                    "hydration": hydration.rawValue, "malIDs": details.seasons.compactMap(\.malId),
-                    "episodeCounts": details.seasons.map { $0.episodes.count }, "comparedEpisodes": compared]
-                let data = try JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys])
-                print("MALAnimeSweep \(String(decoding: data, as: UTF8.self))")
-                let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
-                attachment.name = context
-                attachment.lifetime = .keepAlways
-                add(attachment)
-            }
-        }
-    }
 #endif
 
     func testUpcomingRegularSeasonHydrationKeepsTheSelectedSeasonEmpty() async throws {
@@ -5935,188 +5660,6 @@ final class AnimeUnitUpNextCacheKeyTests: XCTestCase {
             animeAbsoluteEpisodeNumber: number, animeSeasonEpisodeCount: 24, isSpecial: false,
             titleOnlySearch: false, unitProjection: .init(edition: .compilation,
                 canonicalAniListEpisodeRange: range, canonicalMALEpisodeRange: range))
-    }
-}
-
-final class AnimeMALSpecialBridgePolicyTests: XCTestCase {
-    func testUnmappedOngoingTVChainRetainsOnlyActualPhysicalPrefix() throws {
-        let source = ongoingSource()
-        XCTAssertEqual(ongoingCounts(source: source), [2, 2, 2, 3])
-        let episodesByAbsolute = Dictionary(uniqueKeysWithValues: source.enumerated().map { ($0.offset + 1, $0.element) })
-        let coordinates = episodesByAbsolute.mapValues {
-            AnimeStructureTMDBCoordinate(seasonNumber: $0.seasonNumber, episodeNumber: $0.episodeNumber)
-        }
-        let episodes = AnimeSeasonEpisodeHydrationPolicy.episodes(count: 3, displaySeasonNumber: 4,
-            startingAt: 7, tmdbEpisodes: episodesByAbsolute, tmdbCoordinates: coordinates, allowsTMDBCoordinates: true)
-        XCTAssertEqual(episodes.map(\.tmdbEpisodeNumber), [7, 8, nil])
-        XCTAssertEqual(episodes.map(\.number), [1, 2, 3])
-        XCTAssertNil(episodes.last?.airDate)
-        var future = source
-        future[7] = sourceEpisode(8, season: 1, number: 8, date: "2026-10-17")
-        XCTAssertEqual(ongoingCounts(source: future), [2, 2, 2, 3])
-    }
-
-    func testUnmappedOngoingProofRejectsForeignUnitsAndBrokenOwnershipChain() {
-        let source = ongoingSource()
-        XCTAssertNil(ongoingCounts(source: source, exactRoot: false))
-        XCTAssertNil(ongoingCounts(source: source, complete: false))
-        XCTAssertNil(ongoingCounts(source: source, competing: true))
-        for format in ["ONA", "TV_SHORT", "SPECIAL", nil] {
-            var entries = ongoingEntries()
-            entries[1] = entry(2, format: format, count: 2, start: "2023-01-08", end: "2023-01-15", prequels: [1], sequels: [3])
-            XCTAssertNil(ongoingCounts(source: source, entries: entries))
-        }
-        let rejected = [
-            entry(2, count: 2, start: "2023-01-08", end: "2023-01-15", prequels: [], sequels: [3]),
-            entry(2, count: 2, start: "2023-01-08", end: "2023-01-15", prequels: [1], sequels: [3, 5]),
-            entry(2, count: 2, status: "currently_airing", start: "2023-01-08", end: "2023-01-15", prequels: [1], sequels: [3]),
-            entry(2, count: nil, start: "2023-01-08", end: "2023-01-15", prequels: [1], sequels: [3]),
-            entry(2, count: 2, start: "2023-01-08", end: "2023-01-15", prequels: [1], sequels: [3], foreign: true)
-        ]
-        for candidate in rejected {
-            var entries = ongoingEntries()
-            entries[1] = candidate
-            XCTAssertNil(ongoingCounts(source: source, entries: entries))
-        }
-        var unknownLast = ongoingEntries()
-        unknownLast[3] = entry(4, count: nil, status: "currently_airing", start: "2026-10-03", prequels: [3])
-        XCTAssertNil(ongoingCounts(source: source, entries: unknownLast))
-    }
-
-    func testUnmappedOngoingProofRejectsDatePaddingAndIncompleteActualInventory() {
-        let source = ongoingSource()
-        for candidate in [
-            entry(2, count: 2, start: "2023-01-09", end: "2023-01-15", prequels: [1], sequels: [3]),
-            entry(2, count: 2, start: "2023-01-08", end: "2023-01-16", prequels: [1], sequels: [3]),
-            entry(2, count: 2, start: "2023-02-30", end: "2023-01-15", prequels: [1], sequels: [3])
-        ] {
-            var entries = ongoingEntries()
-            entries[1] = candidate
-            XCTAssertNil(ongoingCounts(source: source, entries: entries))
-        }
-        XCTAssertNil(ongoingCounts(source: Array(source.dropLast())))
-        var duplicate = source
-        duplicate[7] = duplicate[6]
-        XCTAssertNil(ongoingCounts(source: duplicate))
-        var skipped = source
-        skipped[7] = sourceEpisode(8, season: 1, number: 9, date: "2026-10-10")
-        XCTAssertNil(ongoingCounts(source: skipped))
-        var malformed = source
-        malformed[7] = sourceEpisode(8, season: 1, number: 8, date: "2026-02-30")
-        XCTAssertNil(ongoingCounts(source: malformed))
-        var reversed = source
-        reversed[7] = sourceEpisode(8, season: 1, number: 8, date: "2026-10-02")
-        XCTAssertNil(ongoingCounts(source: reversed))
-        XCTAssertNil(ongoingCounts(source: source, today: "2026-10-02"))
-    }
-
-    private func ongoingEntries() -> [AnimeMALFallbackRelationPolicy.BridgeEntry] {
-        [entry(1, count: 2, start: "2021-01-11", end: "2021-01-18", sequels: [2]),
-            entry(2, count: 2, start: "2023-01-08", end: "2023-01-15", prequels: [1], sequels: [3]),
-            entry(3, count: 2, start: "2023-10-04", end: "2023-10-11", prequels: [2], sequels: [4]),
-            entry(4, count: 3, status: "currently_airing", start: "2026-10-03", end: "2026-10-24", prequels: [3])]
-    }
-
-    private func ongoingSource() -> [TMDBEpisode] {
-        ["2021-01-11", "2021-01-18", "2023-01-08", "2023-01-15", "2023-10-04", "2023-10-11", "2026-10-03", "2026-10-10"]
-            .enumerated().map { sourceEpisode($0.offset + 1, season: 1, number: $0.offset + 1, date: $0.element) }
-    }
-
-    private func ongoingCounts(source: [TMDBEpisode], entries: [AnimeMALFallbackRelationPolicy.BridgeEntry]? = nil,
-        exactRoot: Bool = true, complete: Bool = true, competing: Bool = false, today: String = "2026-10-12") -> [Int]? {
-        AnimeMALFallbackRelationPolicy.verifiedUnmappedOngoingEpisodeCounts(hasExactRootIdentity: exactRoot,
-            graphIsComplete: complete, hasCompetingOwner: competing, entries: entries ?? ongoingEntries(),
-            tmdbSeasonEpisodeCounts: [1: 8], sourceEpisodes: source, today: today)
-    }
-
-    func testReciprocalSingleEpisodeSpecialRestoresOrdinaryReachabilityWithoutAddingItsCount() throws {
-        let bridge = entry(55818, format: "SPECIAL", count: 1, start: "2023-07-03", end: "2023-07-03", prequels: [45576], sequels: [51179])
-        let prior = entry(45576, count: 12, start: "2021-10-04", end: "2021-12-20", sequels: [55818])
-        let next = entry(51179, count: 12, start: "2023-07-10", end: "2023-09-25", prequels: [55818])
-        XCTAssertEqual(AnimeMALFallbackRelationPolicy.specialBridgeOppositeID(bridge, current: next), 45576)
-        let constraint = try XCTUnwrap(AnimeMALFallbackRelationPolicy.verifiedSpecialBridge(bridge, prequel: prior, sequel: next))
-        XCTAssertEqual(constraint.beforeID, 45576)
-        XCTAssertEqual(constraint.afterID, 51179)
-        XCTAssertEqual(AnimeStructurePolicy.ordinaryConnectedIDs(rootID: 51179, candidateIDs: [39535, 45576, 51179],
-            constraints: [constraint, .init(beforeID: 39535, afterID: 45576)]), [39535, 45576, 51179])
-    }
-
-    func testForeignPilotAmbiguousAndOneSidedBridgesCannotJoinOrdinaryOwners() {
-        let prior = entry(45576, count: 12, start: "2021-10-04", end: "2021-12-20", sequels: [55818])
-        let next = entry(51179, count: 12, start: "2023-07-10", end: "2023-09-25", prequels: [55818])
-        let rejected = [
-            entry(55818, format: "MOVIE", count: 1, prequels: [45576], sequels: [51179]),
-            entry(55818, format: nil, count: 1, prequels: [45576], sequels: [51179]),
-            entry(55818, format: "SPECIAL", count: nil, prequels: [45576], sequels: [51179]),
-            entry(55818, format: "SPECIAL", count: 2, prequels: [45576], sequels: [51179]),
-            entry(55818, format: "SPECIAL", count: 1, prequels: [45576, 39535], sequels: [51179]),
-            entry(55818, format: "SPECIAL", count: 1, prequels: [45576], sequels: [51179, 55888]),
-            entry(55818, format: "SPECIAL", count: 1, prequels: [], sequels: [51179]),
-            entry(55818, format: "SPECIAL", count: 1, prequels: [55818], sequels: [51179]),
-            entry(55818, format: "SPECIAL", count: 1, start: "2023-02-30", prequels: [45576], sequels: [51179]),
-            entry(55818, format: "SPECIAL", count: 1, prequels: [45576], sequels: [51179], foreign: true),
-            entry(55818, format: "SPECIAL", count: 1, status: "currently_airing", prequels: [45576], sequels: [51179])
-        ]
-        for bridge in rejected {
-            XCTAssertNil(AnimeMALFallbackRelationPolicy.verifiedSpecialBridge(bridge, prequel: prior, sequel: next))
-            XCTAssertNil(AnimeMALFallbackRelationPolicy.specialBridgeOppositeID(bridge, current: next))
-        }
-        let bridge = entry(55818, format: "SPECIAL", count: 1, prequels: [45576], sequels: [51179])
-        XCTAssertNil(AnimeMALFallbackRelationPolicy.verifiedSpecialBridge(bridge,
-            prequel: entry(45576, count: 12, start: "2021-10-04", end: "2021-12-20"), sequel: next))
-        XCTAssertNil(AnimeMALFallbackRelationPolicy.verifiedSpecialBridge(bridge, prequel: prior,
-            sequel: entry(51179, format: "ONA", count: nil, start: "2023-07-10", prequels: [55818])))
-        XCTAssertNil(AnimeMALFallbackRelationPolicy.verifiedSpecialBridge(bridge, prequel: prior,
-            sequel: entry(51179, count: 12, start: "2023-07-10", prequels: [55818], foreign: true)))
-    }
-
-    func testNewBridgeGrantRequiresClosedTVGraphAndWholeActualInventory() {
-        let source = [sourceEpisode(1, season: 1, number: 1, date: "2021-01-11"),
-            sourceEpisode(2, season: 1, number: 2, date: "2021-01-18"),
-            sourceEpisode(3, season: 2, number: 1, date: "2023-07-10"),
-            sourceEpisode(4, season: 2, number: 2, date: "2023-07-17")]
-        XCTAssertTrue(allows(source: source))
-        XCTAssertFalse(allows(source: source, exactRoot: false))
-        XCTAssertFalse(allows(source: source, complete: false))
-        XCTAssertFalse(allows(source: source, closed: false))
-        XCTAssertFalse(allows(source: source, rootStart: "2021-01-12"))
-        XCTAssertFalse(allows(source: source, starts: ["2021-01-11", nil, "2023-07-10", nil]))
-        XCTAssertFalse(allows(source: source, starts: ["2021-01-11", "2024-01-18", "2023-07-10", nil]))
-        XCTAssertFalse(allows(source: source, counts: [1, nil, 2, nil]))
-        XCTAssertFalse(allows(source: source, counts: [1, 1, 3, nil]))
-        XCTAssertFalse(allows(source: source, formats: ["TV_SHORT", "TV", "TV", "TV"]))
-        XCTAssertFalse(allows(source: source, formats: ["TV", "TV", "ONA", "TV"]))
-        XCTAssertFalse(allows(source: source, statuses: ["finished_airing", "currently_airing", "finished_airing", "not_yet_aired"]))
-        XCTAssertFalse(allows(source: source, statuses: ["finished_airing", "not_yet_aired", "finished_airing", "not_yet_aired"]))
-        XCTAssertFalse(allows(source: Array(source.prefix(3))))
-        XCTAssertFalse(allows(source: [source[0], source[1], source[2], source[2]]))
-        var malformed = source
-        malformed[3] = sourceEpisode(4, season: 2, number: 3, date: "2023-07-17")
-        XCTAssertFalse(allows(source: malformed))
-    }
-
-    private func entry(_ id: Int, format: String? = "TV", count: Int? = 12,
-        status: String = "finished_airing", start: String = "2023-07-03", end: String = "2023-07-03",
-        prequels: [Int] = [], sequels: [Int] = [], foreign: Bool = false) -> AnimeMALFallbackRelationPolicy.BridgeEntry {
-        .init(id: id, format: format, status: status, episodeCount: count, startDate: start, endDate: end,
-            prequelIDs: prequels, sequelIDs: sequels, hasForeignMapping: foreign)
-    }
-
-    private func sourceEpisode(_ id: Int, season: Int, number: Int, date: String) -> TMDBEpisode {
-        .init(id: id, name: "Source episode", overview: nil, stillPath: nil, episodeNumber: number,
-            seasonNumber: season, airDate: date, runtime: 24, voteAverage: 0, voteCount: 0)
-    }
-
-    private func allows(source: [TMDBEpisode], exactRoot: Bool = true, complete: Bool = true, closed: Bool = true,
-        rootStart: String = "2021-01-11", counts: [Int?] = [1, 1, 2, nil],
-        starts: [String?] = ["2021-01-11", "2021-01-18", "2023-07-10", nil],
-        statuses: [String?] = ["finished_airing", "finished_airing", "finished_airing", "not_yet_aired"],
-        formats: [String?] = ["TV", "TV", "TV", "TV"]) -> Bool {
-        AnimeMALFallbackRelationPolicy.allowsVerifiedBridgeLinearInventory(hasExactRootIdentity: exactRoot,
-            graphIsComplete: complete, hasClosedReciprocalChain: closed, providerStartDate: rootStart,
-            providerStartDates: starts,
-            episodeCounts: counts, statuses: statuses, mediaFormats: formats,
-            tmdbSeasonEpisodeCounts: [1: 2, 2: 2], sourceEpisodes: source)
     }
 }
 

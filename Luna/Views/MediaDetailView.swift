@@ -1295,21 +1295,6 @@ struct MediaDetailContentView: View {
             handleMediaDetailLayoutPreferenceChange()
         }
 
-        .onReceive(NotificationCenter.default.publisher(for: .animeMetadataDidEnrichFromSecondaryProvider)) { notification in
-            guard let tmdbShowId = notification.userInfo?["tmdbShowId"] as? Int,
-                  tmdbShowId == searchResult.id,
-                  let enriched = notification.object as? AniListAnimeWithSeasons,
-                  let current = animeMetadata,
-                  current.id == enriched.id || current.malId == enriched.malId else {
-                return
-            }
-            // The first provider remains the primary result. This notification
-            // only supplies fields that were absent from that first response.
-            animeMetadata = enriched
-            if animeRating == nil, let rating = enriched.rating {
-                animeRating = rating
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             similarTitles = []
             similarTitlesLoadFailed = false
@@ -3423,9 +3408,8 @@ struct MediaDetailContentView: View {
                 anilistID = resolvedID
             } else if (resolvedMALID ?? 0) > 0 {
                 // DubFinder may supply a verified MAL identity before an
-                // AniList crosswalk is available. Query Jikan directly with
-                // that MAL ID instead of incorrectly showing
-                // "Not rated" merely because AniList did not match.
+                // AniList crosswalk is available. The MAL ID is only an
+                // identifier; age certification still comes from TMDB.
                 anilistID = nil
             } else {
                 // Keep the title-based lookup available when neither provider
@@ -6669,8 +6653,8 @@ struct MediaDetailContentView: View {
             targetEpisodeNumber: initialEpisodeNumberForHydration
         )
         let rating = await ratingTask
-        // A MAL special graph is supplemental to the main anime record. MAL
-        // can return a partial graph (or fail while hydrating one related
+        // The AniList special graph is supplemental to the main anime
+        // record. It can be partial (or fail while hydrating one related
         // special); that must not turn a valid anime detail route into a full
         // page error. Keep the primary anime/season usable and show the normal
         // safe fallback notice when the requested special cannot be resolved.
@@ -6682,7 +6666,7 @@ struct MediaDetailContentView: View {
         } catch {
             try Task.checkCancellation()
             Logger.shared.log(
-                "MediaDetailView: MAL/AniList special graph hydration failed for tmdbId=\(detail.id); retaining primary anime detail: \(error.localizedDescription)",
+                "MediaDetailView: AniList special graph hydration failed for tmdbId=\(detail.id); retaining primary anime detail: \(error.localizedDescription)",
                 type: "AniList"
             )
             specials = []
@@ -6871,7 +6855,7 @@ struct MediaDetailContentView: View {
               let candidate = metadata.anime,
               let primary = self.animeMetadata else { return }
 
-        // Revalidation may race AniList and MAL again, but the detail page's
+        // Revalidation may race the first AniList load, but the detail page's
         // original winner remains authoritative. Never replace its ID, season
         // graph, episode numbering, or episode list with a later response.
         let sameAniListIdentity = primary.id > 0 && candidate.id == primary.id

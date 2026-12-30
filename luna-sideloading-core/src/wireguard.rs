@@ -30,6 +30,18 @@ const CHECK_INVALID: i32 = -1;
 
 /// Confirm that traffic to the device's Loopback address returns to this
 /// iPhone, rather than merely checking that a VPN interface exists.
+///
+/// The SYN to `device:listener_port` is reflected by the Loopback
+/// responder back into the tunnel interface as a new inbound connection
+/// from `device`, which this listener accepts. The connecting socket and
+/// the listener must be polled concurrently: the old implementation
+/// blocked in `connect_timeout` first and only accepted afterwards, so a
+/// reflected SYN sitting in the accept queue was never seen whenever the
+/// connect side timed out or was reset (which happens while the
+/// WireGuard session is being re-handshaked) — a false "traffic does not
+/// return to this iPhone" even though it demonstrably had. Success is
+/// still strict: only an accepted connection whose peer is exactly the
+/// device Loopback address counts, never a bare connect success.
 fn check_loopback(device: Ipv4Addr, wait: Duration) -> i32 {
     let listener = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)) {
         Ok(value) => value,
@@ -45,13 +57,14 @@ fn check_loopback(device: Ipv4Addr, wait: Duration) -> i32 {
 
     let deadline = Instant::now() + wait;
     let target = SocketAddr::V4(SocketAddrV4::new(device, port));
-    match TcpStream::connect_timeout(&target, wait) {
-        Ok(_connection) => {}
-        Err(problem) if problem.kind() == std::io::ErrorKind::TimedOut => {
-            return CHECK_NOTHING_BACK;
-        }
-        Err(_) => return CHECK_FAILED,
-    }
+    // Detached on purpose: dropping the listener at the deadline resets
+    // any half-open probe connection, which ends this thread. Its result
+    // is deliberately ignored — the accept side is the verdict.
+    let _probe = thread::Builder::new()
+        .name("luna-loopback-probe".into())
+        .spawn(move || {
+            let _ = TcpStream::connect_timeout(&target, wait);
+        });
 
     loop {
         match listener.accept() {
@@ -81,7 +94,7 @@ pub unsafe extern "C" fn luna_loopback_check(device_ip: *const c_char, wait_ms: 
         Ok(value) => value,
         Err(_) => return CHECK_INVALID,
     };
-    let wait = Duration::from_millis(wait_ms.clamp(1, 5_000) as u64);
+    let wait = Duration::from_millis(wait_ms.clamp(1, 20_000) as u64);
     catch_unwind(AssertUnwindSafe(|| check_loopback(device, wait)))
         .unwrap_or(CHECK_FAILED)
 }
@@ -113,7 +126,18 @@ fn reflect_ipv4_packet(packet: &mut [u8]) -> bool {
     if header_len < 20 || packet.len() < header_len {
         return false;
     }
-    if packet[12..16] != LOOPBACK_CLIENT || packet[16..20] != LOOPBACK_DEVICE {
+    // The standard profile assigns the tunnel interface 10.7.0.10, but
+    // accept any client address inside 10.7.0.0/24 (other than the
+    // device address itself) so a profile variant does not silently
+    // black-hole every packet. The destination must still be exactly
+    // the device Loopback address; swapping source/destination leaves
+    // both the IPv4 header checksum and the TCP/UDP pseudo-header sum
+    // unchanged, so no checksum fix-up is needed.
+    let source = &packet[12..16];
+    if source[0..3] != LOOPBACK_CLIENT[0..3]
+        || source[3] == LOOPBACK_DEVICE[3]
+        || packet[16..20] != LOOPBACK_DEVICE
+    {
         return false;
     }
     let (source, destination) = packet[12..20].split_at_mut(4);
@@ -121,13 +145,19 @@ fn reflect_ipv4_packet(packet: &mut [u8]) -> bool {
     true
 }
 
-fn send_network_result(
-    result: TunnResult<'_>,
+/// Reflect one decapsulated tunnel packet back to the client, if it is
+/// addressed to the device Loopback address.
+fn reflect_tunnel_packet(
+    packet: &mut [u8],
+    tunnel: &mut Tunn,
     socket: &UdpSocket,
     peer: SocketAddr,
+    response: &mut [u8],
 ) {
-    if let TunnResult::WriteToNetwork(packet) = result {
-        let _ = socket.send_to(packet, peer);
+    if reflect_ipv4_packet(packet) {
+        if let TunnResult::WriteToNetwork(packet) = tunnel.encapsulate(packet, response) {
+            let _ = socket.send_to(packet, peer);
+        }
     }
 }
 
@@ -170,11 +200,32 @@ fn run_wireguard(
         let mut plaintext = vec![0u8; 65_535];
         let mut response = vec![0u8; 65_535];
         let mut last_peer: Option<SocketAddr> = None;
+        // Session-recovery bookkeeping. Whenever this responder
+        // (re)starts — app foregrounding, identity switch, background
+        // pause — it has no WireGuard session, while the WireGuard app
+        // still encrypts with the previous session and will not start a
+        // new handshake until its rekey timers fire (up to ~2 minutes).
+        // Every probe packet was therefore undecryptable and dropped,
+        // which read as "traffic does not return to this iPhone". The
+        // responder knows the client's public key, so it can initiate
+        // the handshake itself the moment undecryptable transport data
+        // arrives; the client answers and a fresh session exists within
+        // a round trip.
+        let mut last_decapsulated: Option<Instant> = None;
+        let mut last_handshake_prod: Option<Instant> = None;
 
         while !stop.load(Ordering::Acquire) {
             match socket.recv_from(&mut encrypted) {
                 Ok((length, peer)) => {
                     last_peer = Some(peer);
+                    // Transport data (type 4) that fails to decapsulate
+                    // means the client is using a session this responder
+                    // no longer has. A handshake initiation (type 1)
+                    // failing instead means key mismatch (wrong tunnel
+                    // identity), where prodding cannot help.
+                    let is_transport_data = length >= 4
+                        && encrypted[0] == 4
+                        && encrypted[1..4] == [0, 0, 0];
                     let result = tunnel.decapsulate(
                         Some(peer.ip()),
                         &encrypted[..length],
@@ -182,29 +233,62 @@ fn run_wireguard(
                     );
                     match result {
                         TunnResult::WriteToNetwork(packet) => {
+                            last_decapsulated = Some(Instant::now());
                             let _ = socket.send_to(packet, peer);
                         }
                         TunnResult::WriteToTunnelV4(packet, _) => {
-                            if reflect_ipv4_packet(packet) {
-                                if let TunnResult::WriteToNetwork(packet) =
-                                    tunnel.encapsulate(packet, &mut response)
+                            last_decapsulated = Some(Instant::now());
+                            reflect_tunnel_packet(
+                                packet,
+                                &mut tunnel,
+                                &socket,
+                                peer,
+                                &mut response,
+                            );
+                        }
+                        TunnResult::Err(_) if is_transport_data => {
+                            let session_stale = last_decapsulated
+                                .map(|at| at.elapsed() > Duration::from_secs(3))
+                                .unwrap_or(true);
+                            let prod_due = last_handshake_prod
+                                .map(|at| at.elapsed() > Duration::from_secs(2))
+                                .unwrap_or(true);
+                            if session_stale && prod_due {
+                                last_handshake_prod = Some(Instant::now());
+                                if let TunnResult::WriteToNetwork(packet) = tunnel
+                                    .format_handshake_initiation(&mut response, true)
                                 {
                                     let _ = socket.send_to(packet, peer);
                                 }
                             }
                         }
-                        TunnResult::WriteToTunnelV6(_, _) | TunnResult::Done | TunnResult::Err(_) => {}
+                        TunnResult::WriteToTunnelV6(_, _)
+                        | TunnResult::Done
+                        | TunnResult::Err(_) => {}
                     }
 
-                    // BoringTun can queue more than one network response for a
-                    // received datagram; drain those before reading another.
+                    // BoringTun can queue more than one packet for a
+                    // received datagram (e.g. tunnel packets queued while
+                    // a handshake completed); drain all of them instead
+                    // of dropping queued tunnel traffic.
                     loop {
                         match tunnel.decapsulate(None, &[], &mut plaintext) {
                             TunnResult::WriteToNetwork(packet) => {
+                                last_decapsulated = Some(Instant::now());
                                 let _ = socket.send_to(packet, peer);
                             }
+                            TunnResult::WriteToTunnelV4(packet, _) => {
+                                last_decapsulated = Some(Instant::now());
+                                reflect_tunnel_packet(
+                                    packet,
+                                    &mut tunnel,
+                                    &socket,
+                                    peer,
+                                    &mut response,
+                                );
+                            }
+                            TunnResult::WriteToTunnelV6(_, _) => {}
                             TunnResult::Done | TunnResult::Err(_) => break,
-                            TunnResult::WriteToTunnelV4(_, _) | TunnResult::WriteToTunnelV6(_, _) => break,
                         }
                     }
                 }
@@ -383,8 +467,27 @@ mod tests {
 
         let mut other_route = vec![0u8; 40];
         other_route[0] = 0x45;
-        other_route[12..16].copy_from_slice(&[10, 7, 0, 11]);
+        other_route[12..16].copy_from_slice(&[10, 7, 1, 11]);
         other_route[16..20].copy_from_slice(&LOOPBACK_DEVICE);
         assert!(!reflect_ipv4_packet(&mut other_route));
+
+        // A packet already claiming to come from the device address is
+        // not reflected back onto itself.
+        let mut from_device = vec![0u8; 40];
+        from_device[0] = 0x45;
+        from_device[12..16].copy_from_slice(&LOOPBACK_DEVICE);
+        from_device[16..20].copy_from_slice(&LOOPBACK_DEVICE);
+        assert!(!reflect_ipv4_packet(&mut from_device));
+    }
+
+    #[test]
+    fn reflection_accepts_other_client_addresses_in_the_loopback_subnet() {
+        let mut packet = vec![0u8; 40];
+        packet[0] = 0x45;
+        packet[12..16].copy_from_slice(&[10, 7, 0, 11]);
+        packet[16..20].copy_from_slice(&LOOPBACK_DEVICE);
+        assert!(reflect_ipv4_packet(&mut packet));
+        assert_eq!(&packet[12..16], &LOOPBACK_DEVICE);
+        assert_eq!(&packet[16..20], &[10, 7, 0, 11]);
     }
 }

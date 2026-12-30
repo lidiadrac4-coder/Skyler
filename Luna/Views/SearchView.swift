@@ -1335,6 +1335,12 @@ private struct BrowseCountry: Identifiable, Hashable {
 
 struct BrowseMediaView: View {
     private let settingsOnly: Bool
+    /// Every visible Browse/Browsing Filters page is pushed
+    /// (NavigationLink from Search or Settings), so its back
+    /// button is installed deterministically, never probed. Only
+    /// the hidden catalogue preload host opts out, so its toolbar
+    /// item can never surface on a root screen.
+    private let showsBackButton: Bool
     @AppStorage("mediaColumnsPortrait") private var mediaColumnsPortrait: Int = 3
     @AppStorage("mediaColumnsLandscape") private var mediaColumnsLandscape: Int = 5
 #if os(tvOS)
@@ -1630,8 +1636,9 @@ struct BrowseMediaView: View {
         )
     }
 
-    init(settingsOnly: Bool = false, preloadMediaType: String? = nil) {
+    init(settingsOnly: Bool = false, preloadMediaType: String? = nil, showsBackButton: Bool = true) {
         self.settingsOnly = settingsOnly
+        self.showsBackButton = showsBackButton
         let owner = ProfileManager.shared.activeProfileID
         let restored = Self.restoredFilters(for: owner)
         let initialType = preloadMediaType.flatMap { BrowseMediaType.fromStorageKey($0) } ?? restored.mediaType
@@ -1829,7 +1836,7 @@ struct BrowseMediaView: View {
         .lunaNoScrollEdgeBlur()
         // Browse: custom large Kitsune serif heading. Browsing
         // Filters (settings): inline serif heading, as before.
-        .lunaLargePageTitle(settingsOnly ? "Browsing Filters" : "Browse", large: !settingsOnly)
+        .lunaLargePageTitle(settingsOnly ? "Browsing Filters" : "Browse", large: !settingsOnly, showsBackButton: showsBackButton)
 #if !os(tvOS)
         .sheet(isPresented: $showingFilters) {
             filterSheet
@@ -3478,9 +3485,9 @@ struct SearchBarLuna: View {
 struct BrowseCatalogPreloadHost: View {
     var body: some View {
         ZStack {
-            BrowseMediaView(preloadMediaType: "TV Shows")
+            BrowseMediaView(preloadMediaType: "TV Shows", showsBackButton: false)
                 .id("browse-preload-tv")
-            BrowseMediaView(preloadMediaType: "Anime")
+            BrowseMediaView(preloadMediaType: "Anime", showsBackButton: false)
                 .id("browse-preload-anime")
         }
         .frame(width: 1, height: 1)

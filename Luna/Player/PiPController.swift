@@ -101,7 +101,7 @@ final class PiPController: NSObject {
     }
 
     deinit {
-        invalidateForReplacement()
+        invalidateForReplacement(reason: "deinit")
     }
 
     func armTransition(attemptID: Int) {
@@ -149,6 +149,14 @@ final class PiPController: NSObject {
     }
 
     func startPictureInPicture() {
+        // Never start from a zero-sized layer (an intermediate
+        // rotation/layout size): AVKit would snapshot an empty
+        // inline surface and immediately invalidate the session.
+        if let layer = sampleBufferDisplayLayer,
+           layer.bounds.width < 1 || layer.bounds.height < 1 {
+            Logger.shared.log("[PiPController] start blocked: layer has no size layer={\(layerSnapshot())}", type: "MPV")
+            return
+        }
         guard let pipController = pipController,
               pipController.isPictureInPicturePossible else {
             Logger.shared.log("[PiPController] start blocked: controllerNil=\(pipController == nil) possible=\(self.pipController?.isPictureInPicturePossible ?? false) layer={\(layerSnapshot())}", type: "MPV")
@@ -190,14 +198,18 @@ final class PiPController: NSObject {
         pipController?.invalidatePlaybackState()
     }
 
-    func invalidateForReplacement() {
+    func invalidateForReplacement(reason: String = "unspecified") {
         delegate = nil
         guard pipController != nil else { return }
         let wasPending = isStartRequestPending
         let wasActive = pipController?.isPictureInPictureActive ?? false
+        // A controller that never started (the usual inline state,
+        // layer hidden behind the GPU surface) is retired silently:
+        // it is not a PiP lifecycle event and must not spam the
+        // trace or, worse, drive AVKit stop/restore callbacks.
         Logger.shared.log(
-            "[PiPController] invalidating replacement loadGeneration=\(playbackLoadGeneration) attemptID=\(transitionAttemptID) active=\(wasActive) possible=\(pipController?.isPictureInPicturePossible ?? false) pending=\(wasPending) layer={\(layerSnapshot())}",
-            type: "PiPTrace"
+            "[PiPController] invalidating replacement reason=\(reason) loadGeneration=\(playbackLoadGeneration) attemptID=\(transitionAttemptID) active=\(wasActive) possible=\(pipController?.isPictureInPicturePossible ?? false) pending=\(wasPending) layer={\(layerSnapshot())}",
+            type: (wasActive || wasPending) ? "PiPTrace" : "MPV"
         )
         isStartRequestPending = false
         pictureInPictureWillStartSequence &+= 1
@@ -211,13 +223,15 @@ final class PiPController: NSObject {
             #if os(iOS) || os(visionOS)
             controller.canStartPictureInPictureAutomaticallyFromInline = false
             #endif
-            #if os(tvOS)
+            // Only stop a PiP session that actually exists. Calling
+            // stopPictureInPicture() on a never-started controller
+            // (e.g. one retired during a rotation, layer hidden and
+            // not ready) can make AVKit deliver willStop/didStop/
+            // restore callbacks for a session that never began,
+            // which the player then has to treat as a teardown.
             if wasPending || wasActive {
                 controller.stopPictureInPicture()
             }
-            #else
-            controller.stopPictureInPicture()
-            #endif
             controller.contentSource = nil
         }
     }

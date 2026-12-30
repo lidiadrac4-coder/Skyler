@@ -46,7 +46,11 @@ private enum IOSAVPlayerControlStyle {
             // Clear glass, lightly tinted — regular glass at 0.35
             // indigo read as flat dark plastic over the letterbox.
             let glass = UIGlassEffect(style: .clear)
-            glass.isInteractive = true
+            // Non-interactive: rails/orbs are decoration behind the
+            // icons, not controls. Interactive glass renders its
+            // own highlight layer over neighbouring content, which
+            // made the icons look covered by glass.
+            glass.isInteractive = false
             glass.tintColor = UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.22)
             view.effect = glass
         } else {
@@ -329,6 +333,18 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private lazy var nextEpisodeButton = makeNextEpisodeButton()
     private var isPictureInPictureActiveOrStarting = false
     private var hasViewDisappeared = false
+    /// True from `viewWillTransition` until the size transition
+    /// completes plus a grace period. Rotation is not a close:
+    /// failure dismissal/handoff verdicts reached on transient
+    /// state are deferred and re-validated after it settles.
+    private var isInSizeTransition = false
+    private var sizeTransitionGeneration = 0
+    private var deferredUntilSizeTransitionEnds: [() -> Void] = []
+
+    private func deferUntilSizeTransitionEnds(_ work: @escaping () -> Void) {
+        guard isInSizeTransition, !hasFinalizedPlaybackSession else { work(); return }
+        deferredUntilSizeTransitionEnds.append(work)
+    }
     private var isRestoringFromPictureInPicture = false
     private var pictureInPictureSessionRetainer: NormalPlayer?
     private weak var originatingWindowScene: UIWindowScene?
@@ -927,7 +943,14 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         // AVPlayerLayer is the surface view's backing layer, so it resizes
         // with the view; force a clean layout pass at the final size so
         // controls/scrubber don't keep portrait geometry after rotating
-        // to landscape. Playback position/state are not touched.
+        // to landscape. Rotation must never close or stop the player:
+        // mark the transition so failure/handoff dismissal defers,
+        // and capture the playing state to restore it verbatim.
+        isInSizeTransition = true
+        sizeTransitionGeneration += 1
+        let generation = sizeTransitionGeneration
+        let wasPlaying = player?.timeControlStatus == .playing
+            || (player?.rate ?? 0) > 0
         coordinator.animate(alongsideTransition: { [weak self] _ in
             self?.view.setNeedsLayout()
             self?.view.layoutIfNeeded()
@@ -936,6 +959,25 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
             self.mediaControlsController?.refreshSelectionState()
+            self.mediaControlsController?.raiseControlIconsAboveGlass()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self, self.sizeTransitionGeneration == generation else { return }
+                self.isInSizeTransition = false
+                if !self.hasFinalizedPlaybackSession,
+                   !self.isHandingOffPlaybackEngine,
+                   !self.isPictureInPictureActiveOrStarting,
+                   let player = self.player {
+                    if wasPlaying, player.timeControlStatus != .playing {
+                        self.playAtDefaultSpeed()
+                    } else if !wasPlaying, player.timeControlStatus == .playing,
+                              self.playbackDidStart {
+                        player.pause()
+                    }
+                }
+                let deferred = self.deferredUntilSizeTransitionEnds
+                self.deferredUntilSizeTransitionEnds = []
+                deferred.forEach { $0() }
+            }
         })
     }
 
@@ -1516,6 +1558,12 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     }
 
     private func handlePlaybackStartupFailure(_ message: String, isSourceFailure: Bool) {
+        if isInSizeTransition, !hasFinalizedPlaybackSession {
+            deferUntilSizeTransitionEnds { [weak self] in
+                self?.handlePlaybackStartupFailure(message, isSourceFailure: isSourceFailure)
+            }
+            return
+        }
         guard !playbackDidStart,
               !playbackFailureHandled,
               committedSourceSelectionID == nil,
@@ -1623,6 +1671,12 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     }
 
     private func dismissAndReportPlaybackFailure(_ report: PlaybackFailureReport) {
+        if isInSizeTransition, !hasFinalizedPlaybackSession {
+            deferUntilSizeTransitionEnds { [weak self] in
+                self?.dismissAndReportPlaybackFailure(report)
+            }
+            return
+        }
         let callback = onPlaybackStartupFailure
         releaseEphemeralProxyOwnership()
         player?.pause()
@@ -1636,6 +1690,14 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     }
 
     func playbackEngineHandoffDidFail(_ report: PlaybackFailureReport) {
+        // The window is transiently nil during rotation; dropping
+        // the verdict here left a dead player on screen.
+        if isInSizeTransition, !hasFinalizedPlaybackSession {
+            deferUntilSizeTransitionEnds { [weak self] in
+                self?.playbackEngineHandoffDidFail(report)
+            }
+            return
+        }
         guard !isBeingDismissed, viewIfLoaded?.window != nil else { return }
         isHandingOffPlaybackEngine = false
         onAutomaticPlaybackFallback = nil
@@ -3695,7 +3757,37 @@ private final class IOSAVPlayerMediaControlsController {
         }
     }
 
+    /// Keep every control glyph strictly above its glass rail/orb.
+    /// UIButton re-inserts its image/title views on state and
+    /// configuration changes, so pin z-order in layer space and
+    /// re-assert it whenever the controls are shown. The scrubber
+    /// slider/thumb is deliberately not touched.
+    func raiseControlIconsAboveGlass() {
+        let buttons = [
+            closeButton, playbackLockButton, pictureInPictureButton,
+            subtitleButton, servicesButton, episodeBrowserButton,
+            speedButton, audioButton, performanceButton,
+            rewindButton, playPauseButton, forwardButton
+        ]
+        for button in buttons {
+            if let imageView = button.imageView {
+                imageView.layer.zPosition = 2
+                imageView.alpha = 1
+                button.bringSubviewToFront(imageView)
+            }
+            if let titleLabel = button.titleLabel {
+                titleLabel.layer.zPosition = 2
+                titleLabel.alpha = 1
+                button.bringSubviewToFront(titleLabel)
+            }
+        }
+        titleLabel.layer.zPosition = 2
+        topRail.contentView.layer.zPosition = 1
+        controlRail.contentView.layer.zPosition = 1
+    }
+
     func showTemporarily() {
+        raiseControlIconsAboveGlass()
         performanceOverlaySuppressed = false
         syncPerformanceOverlay()
         visibilityWorkItem?.cancel()
@@ -4068,6 +4160,7 @@ private final class IOSAVPlayerMediaControlsController {
             IOSAVPlayerControlStyle.applyGlass(to: glass, cornerRadius: radius)
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.isUserInteractionEnabled = false
+            glass.layer.zPosition = -1
             glass.isHidden = !IOSAVPlayerControlStyle.kitsune
             transportContainer.addSubview(glass)
         }
@@ -4113,6 +4206,7 @@ private final class IOSAVPlayerMediaControlsController {
                 IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 22)
                 orb.translatesAutoresizingMaskIntoConstraints = false
                 orb.isUserInteractionEnabled = false
+                orb.layer.zPosition = -1
                 controlRail.contentView.insertSubview(orb, belowSubview: trackStack)
                 NSLayoutConstraint.activate([
                     orb.centerXAnchor.constraint(equalTo: button.centerXAnchor),

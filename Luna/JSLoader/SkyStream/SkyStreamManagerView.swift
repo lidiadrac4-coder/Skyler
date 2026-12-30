@@ -504,7 +504,7 @@ struct SkyStreamManagerView: View {
             .accessibilityIdentifier("tv.skyStream.manager")
 #else
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .buttonStyle(.lunaLiquidGlassProminent)
                 }
@@ -1318,7 +1318,7 @@ struct SkyStreamProviderRow: View {
             SkyStreamNavigationContainer {
                 SkyStreamPluginSettingsView(packageName: currentProvider.packageName)
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
+                        ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showingSettings = false }
                                 .buttonStyle(.lunaLiquidGlassProminent)
                         }

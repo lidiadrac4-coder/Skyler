@@ -667,9 +667,19 @@ struct LunaNavigationBarTintModifier: ViewModifier {
 /// (rendered white in screenshots), so hide it and draw our own:
 /// gold chevron in a dark glass circle, matching the Settings root.
 struct KitsuneBackButtonModifier: ViewModifier {
+    /// Deterministic override: true = this page is always pushed
+    /// (Browsing/Browsing Filters), false = never (root/preload),
+    /// nil = ask the navigation probe. Forced pages install no
+    /// probe at all, so there is no latch/report race to lose.
+    var showsBackButton: Bool? = nil
+
     @ObservedObject private var theme = LunaTheme.shared
     @Environment(\.dismiss) private var dismiss
     @State private var canPop = false
+
+    private var isBackButtonVisible: Bool {
+        showsBackButton ?? canPop
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -681,17 +691,21 @@ struct KitsuneBackButtonModifier: ViewModifier {
                 // pushed, so root tab/sheet pages get no stray back
                 // button. This lets every settings/detail page apply
                 // the modifier unconditionally.
-                .background(NavigationDepthProbe { depth in
-                    // Latch: once this page has been pushed it stays
-                    // pushed for the life of this view. The probe
-                    // re-reports on every SwiftUI update, and during
-                    // push/pop transitions, sheet presentation and
-                    // Browse content swaps it can transiently see a
-                    // depth of 1 (or a different stack), which flipped
-                    // canPop off and made the Browsing back button
-                    // disappear (2026-12-29). Never unlatch.
-                    if depth > 1 { canPop = true } else if depth == 1 { canPop = false }
-                })
+                .background {
+                    if showsBackButton == nil {
+                        NavigationDepthProbe { isPushed in
+                            // No latch: the probe now reports THIS
+                            // page's own index in the stack, not the
+                            // stack depth. Depth could not tell
+                            // "I was pushed" from "something was
+                            // pushed above me", so the root latched
+                            // visible (duplication) and unlatching
+                            // on transient depth-1 reports made the
+                            // Browsing button disappear (2026-12-30).
+                            if canPop != isPushed { canPop = isPushed }
+                        }
+                    }
+                }
                 // Hidden unconditionally under Kitsune, not only once
                 // the probe reports: before it does, the system back
                 // button rendered in its silver shared capsule over
@@ -726,9 +740,9 @@ struct KitsuneBackButtonModifier: ViewModifier {
                                 )
                         }
                         .accessibilityLabel("Back")
-                        .opacity(canPop ? 1 : 0)
-                        .disabled(!canPop)
-                        .accessibilityHidden(!canPop)
+                        .opacity(isBackButtonVisible ? 1 : 0)
+                        .disabled(!isBackButtonVisible)
+                        .accessibilityHidden(!isBackButtonVisible)
                     }
                     .lunaHideSharedToolbarBackground()
                 }
@@ -742,24 +756,27 @@ struct KitsuneBackButtonModifier: ViewModifier {
 }
 
 #if os(iOS)
-/// Reports the hosting navigation controller's stack depth on appear,
-/// so the custom back button only appears on pushed pages.
+/// Reports whether THIS page is a pushed (non-root) member of its
+/// navigation stack, so the custom back button only appears on
+/// pushed pages. It finds the ancestor view controller that is
+/// itself in the stack and reports its index — stack depth alone
+/// also rises for the root page while a child is pushed above it.
 private struct NavigationDepthProbe: UIViewControllerRepresentable {
-    var onDepth: (Int) -> Void
+    var onPushedChange: (Bool) -> Void
 
     func makeUIViewController(context: Context) -> ProbeController {
         let controller = ProbeController()
-        controller.onDepth = onDepth
+        controller.onPushedChange = onPushedChange
         return controller
     }
 
     func updateUIViewController(_ controller: ProbeController, context: Context) {
-        controller.onDepth = onDepth
-        controller.report(allowRoot: false)
+        controller.onPushedChange = onPushedChange
+        controller.report()
     }
 
     final class ProbeController: UIViewController {
-        var onDepth: ((Int) -> Void)?
+        var onPushedChange: ((Bool) -> Void)?
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
             report()
@@ -770,29 +787,31 @@ private struct NavigationDepthProbe: UIViewControllerRepresentable {
         }
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            report(allowRoot: false)
+            report()
         }
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
             // The probe can be created before it is attached to the
             // navigation stack; layout is the first moment its
             // navigationController is reliably reachable.
-            if view.window != nil { report(allowRoot: false) }
+            if view.window != nil { report() }
         }
-        func report(allowRoot: Bool = true) {
-            // Walk up: the probe may be embedded below the hosting
-            // controller that owns the navigation item.
+        func report() {
+            // Walk up to the ancestor that is itself a member of
+            // the navigation stack (the hosting controller for
+            // this page). Its index is this page's position:
+            // 0 = root (never a back button, even while a child
+            // is pushed above it), >0 = pushed. If no ancestor is
+            // in a stack yet, report nothing rather than guessing
+            // root — a guessed root was the disappearing button.
             var node: UIViewController? = self
             while let current = node {
-                if let nav = current.navigationController {
-                    let depth = nav.viewControllers.count
-                    // Layout/update can transiently see depth 1 for a
-                    // pushed page (Browsing disappearance); only an
-                    // appear report may unlatch, so returning to the
-                    // Settings root hides the gold circle beside the
-                    // root Back pill (duplication, 2026-12-30).
-                    guard depth > 1 || allowRoot else { return }
-                    DispatchQueue.main.async { [onDepth] in onDepth?(depth) }
+                if let nav = current.navigationController,
+                   let index = nav.viewControllers.firstIndex(of: current) {
+                    let isPushed = index > 0
+                    DispatchQueue.main.async { [onPushedChange] in
+                        onPushedChange?(isPushed)
+                    }
                     return
                 }
                 node = current.parent
@@ -804,8 +823,8 @@ private struct NavigationDepthProbe: UIViewControllerRepresentable {
 
 extension View {
 
-    func lunaKitsuneBackButton() -> some View {
-        modifier(KitsuneBackButtonModifier())
+    func lunaKitsuneBackButton(showsBackButton: Bool? = nil) -> some View {
+        modifier(KitsuneBackButtonModifier(showsBackButton: showsBackButton))
     }
 
     /// Removes the blurred band that appears under the navigation bar
@@ -892,7 +911,7 @@ extension View {
     /// (see KitsuneLargeHeadingModifier); `large: false` is the
     /// small in-flow heading used by settings sub-pages.
     @ViewBuilder
-    func lunaLargePageTitle(_ title: LocalizedStringKey, large: Bool = true) -> some View {
+    func lunaLargePageTitle(_ title: LocalizedStringKey, large: Bool = true, showsBackButton: Bool? = nil) -> some View {
 #if os(tvOS)
         // tvOS keeps the system title: TVPageTitleModifier hides the
         // navigation bar, which would hide Search's searchable field
@@ -902,20 +921,20 @@ extension View {
         self.navigationTitle(title)
             .lunaNoScrollEdgeBlur()
             .modifier(LunaNavigationBarTintModifier())
-            .lunaKitsuneBackButton()
+            .lunaKitsuneBackButton(showsBackButton: showsBackButton)
             .modifier(KitsuneLargeHeadingModifier(title: Text(title), large: large))
 #endif
     }
 
     @ViewBuilder
-    func lunaLargePageTitle<S: StringProtocol>(_ title: S, large: Bool = true) -> some View {
+    func lunaLargePageTitle<S: StringProtocol>(_ title: S, large: Bool = true, showsBackButton: Bool? = nil) -> some View {
 #if os(tvOS)
         self.navigationTitle(title)
 #else
         self.navigationTitle(title)
             .lunaNoScrollEdgeBlur()
             .modifier(LunaNavigationBarTintModifier())
-            .lunaKitsuneBackButton()
+            .lunaKitsuneBackButton(showsBackButton: showsBackButton)
             .modifier(KitsuneLargeHeadingModifier(title: Text(title), large: large))
 #endif
     }

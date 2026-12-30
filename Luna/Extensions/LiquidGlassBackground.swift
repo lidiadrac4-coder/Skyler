@@ -279,10 +279,21 @@ struct LunaLiquidGlassButtonStyle: ButtonStyle {
             : prominent
                 ? KitsuneVisualTheme.kitsune.accent.opacity(0.50)
                 : Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38)
+        // Prominent = cream text on 50%-opacity gold glass was
+        // effectively invisible (SkyStream/Nuvio/Mangayomi "Done",
+        // 2026-12-30): label and tint share hue and luminance, and
+        // in a toolbar the gold bar tint compounded it. Prominent
+        // labels are dark indigo on the gold glass, like a system
+        // borderedProminent button; .tint pins the same colour so a
+        // toolbar/bar tint cannot recolour the label back to gold.
+        let foreground: Color = destructive
+            ? Color.red.opacity(0.95)
+            : prominent
+                ? Color(red: 0.05, green: 0.05, blue: 0.13)
+                : KitsuneVisualTheme.kitsune.primaryText
         return configuration.label
-            .foregroundStyle(destructive
-                ? Color.red.opacity(0.95)
-                : KitsuneVisualTheme.kitsune.primaryText)
+            .foregroundStyle(foreground)
+            .tint(foreground)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .background {

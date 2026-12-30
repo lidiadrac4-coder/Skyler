@@ -1533,6 +1533,23 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private var isRendererLoading: Bool = false
     private var isClosing = false
 
+    /// True from `viewWillTransition` until the size transition has
+    /// completed plus a short grace period. Rotation is NOT a close:
+    /// while this is set, nothing may dismiss the player, stop the
+    /// renderer, or retire/replace the PiP controller. Work that
+    /// would do so (failure dismissal, PiP install, lock re-apply)
+    /// is deferred and re-validated once the transition settles.
+    /// Only an explicit close (`closePlayer`, account/profile
+    /// boundary) tears playback down.
+    private var isInSizeTransition = false
+    private var sizeTransitionGeneration = 0
+    private var deferredUntilSizeTransitionEnds: [() -> Void] = []
+
+    private func deferUntilSizeTransitionEnds(_ work: @escaping () -> Void) {
+        guard isInSizeTransition, !isClosing else { work(); return }
+        deferredUntilSizeTransitionEnds.append(work)
+    }
+
     private let playbackProfileAuthority: (
         owner: UUID,
         progress: ProgressManager.ProfileMutationAuthority?
@@ -1847,7 +1864,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         invalidateMPVPictureInPictureStopAuthorization(reason: "renderer-stop")
         let pipState = mpvPictureInPictureControllerState()
         cancelMPVPictureInPictureStartRequests(reason: "renderer-stop")
-        pipController?.invalidateForReplacement()
+        pipController?.invalidateForReplacement(reason: "renderer-stop")
         pipController = nil
         if pipState.active || pipState.pending {
             rendererFinishPictureInPicture()
@@ -2620,13 +2637,26 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private func installMPVPictureInPictureController(reason: String) {
         guard isMPVRenderer, !isVLCPlayer else { return }
+        // Replacing the PiP controller mid-rotation retires the old
+        // one while its layer is hidden/not-ready at an intermediate
+        // size — the spurious "invalidating replacement" teardown.
+        // Keep the existing controller until the size settles; a
+        // first install (no previous controller) still happens now.
+        if isInSizeTransition, !isClosing, pipController != nil {
+            deferUntilSizeTransitionEnds { [weak self] in
+                guard let self, !self.isClosing else { return }
+                self.installMPVPictureInPictureController(reason: reason)
+                self.updatePiPButtonVisibility()
+            }
+            return
+        }
         clearMPVAutomaticPictureInPictureAuthorization(
             reason: "install-controller-\(reason)"
         )
         invalidateMPVPictureInPictureRestoreOperation(reason: "install-controller-\(reason)")
         invalidateMPVPictureInPictureStopAuthorization(reason: "install-controller-\(reason)")
         let previous = pipController
-        previous?.invalidateForReplacement()
+        previous?.invalidateForReplacement(reason: "install-\(reason)")
         rendererSetPictureInPictureSourcePreparedForAutomaticStart(false)
 
         let controller = PiPController(
@@ -4222,7 +4252,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
 #if os(iOS)
         presentationController?.delegate = self
-        applyPlaybackLockState(capturingOrientationIfNeeded: true)
+        // A re-appear caused by presentation reconfiguration during
+        // rotation must not re-apply orientation geometry mid-flight.
+        deferUntilSizeTransitionEnds { [weak self] in
+            self?.applyPlaybackLockState(capturingOrientationIfNeeded: true)
+        }
 #endif
         submitDeferredIPadGPUPlaybackLoadIfReady(source: "view-did-appear")
         playbackHandoffHasAppeared = true
@@ -4239,6 +4273,32 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        // UIKit can deliver a disappearance while reconfiguring the
+        // full-screen presentation for a size/orientation transition.
+        // That is not the user closing the player: do not drop
+        // interface coverage and do not unlock orientation (which
+        // used to request a geometry update mid-rotation). Only an
+        // explicit close / real dismissal releases either.
+        let isExplicitlyClosing = isClosing
+            || isBeingDismissed
+            || navigationController?.isBeingDismissed == true
+            || presentingViewController?.isBeingDismissed == true
+            || isMovingFromParent
+        guard isExplicitlyClosing else {
+            let restoreCoverage = { [weak self] in
+                guard let self, !self.isClosing, !self.isBeingDismissed,
+                      self.viewIfLoaded?.window != nil else { return }
+                self.postPlayerInterfaceCoverage(covered: true)
+            }
+            if let transition = transitionCoordinator, transition.isAnimated {
+                transition.animate(alongsideTransition: nil) { _ in
+                    DispatchQueue.main.async(execute: restoreCoverage)
+                }
+            } else {
+                DispatchQueue.main.async(execute: restoreCoverage)
+            }
+            return
+        }
         postPlayerInterfaceCoverage(covered: false)
 #if os(iOS)
         if let scene = view.window?.windowScene ?? playbackWindowScene {
@@ -4316,6 +4376,15 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         updatePlayerTitleLayout(forWidth: size.width)
+        // Rotation must never close or stop the player. Mark the
+        // transition so dismissal/teardown/PiP-replacement paths
+        // defer instead of acting on transient state (window nil,
+        // layer hidden/not-ready, intermediate sizes), and capture
+        // the playback intent so it can be restored verbatim after.
+        isInSizeTransition = true
+        sizeTransitionGeneration += 1
+        let generation = sizeTransitionGeneration
+        let intentWasPlaying = rendererPlaybackIntentIsPlaying
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
             self.view.layoutIfNeeded()
@@ -4325,6 +4394,28 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             self.view.layoutIfNeeded()
             self.rendererRenderingLayoutDidChange()
             self.refreshPlayerSkinDecorationAnimations()
+            self.raisePlayerControlIconsAboveGlass()
+            // Grace period: layout/PiP callbacks for the new size
+            // can land just after the animation completes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self, self.sizeTransitionGeneration == generation else { return }
+                self.isInSizeTransition = false
+                if !self.isClosing, self.isRunning {
+                    // Preserve playing/paused exactly as it was
+                    // before the rotation.
+                    if intentWasPlaying, self.rendererIsPausedState() {
+                        self.rendererPlay(recordingPlaybackIntent: false)
+                    } else if !intentWasPlaying, !self.rendererIsPausedState(),
+                              self.playbackDidStart {
+                        self.rendererPausePlayback()
+                    }
+                    self.rendererRenderingLayoutDidChange()
+                    self.updatePiPButtonVisibility()
+                }
+                let deferred = self.deferredUntilSizeTransitionEnds
+                self.deferredUntilSizeTransitionEnds = []
+                deferred.forEach { $0() }
+            }
         })
     }
 #endif
@@ -5128,6 +5219,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     private func handlePlaybackStartupFailure(_ message: String, isSourceFailure: Bool) {
+        // A failure verdict reached mid-rotation (drawable/layer
+        // transiently gone) must not dismiss the player. Re-check
+        // once the size has settled; if playback started meanwhile
+        // the guards below drop it.
+        if isInSizeTransition, !isClosing {
+            deferUntilSizeTransitionEnds { [weak self] in
+                self?.handlePlaybackStartupFailure(message, isSourceFailure: isSourceFailure)
+            }
+            return
+        }
         guard !playbackDidStart, !playbackFailureHandled else { return }
         releaseMPVAppExitPictureInPictureOwnership(reason: "playback-startup-failure")
         logPlaybackStage(
@@ -5267,6 +5368,20 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self.isLocalProxyURL($0) ? $0 : nil
             }
             await self.rendererStopAndWait(retainingMPVHeaderProxyURL: retainedProxyURL)
+            // The window can be transiently nil during a rotation;
+            // that used to silently abandon the retry and leave a
+            // stopped player on screen. Wait out the transition.
+            if self.isInSizeTransition, !self.isClosing {
+                self.deferUntilSizeTransitionEnds { [weak self] in
+                    guard let self, !self.isClosing, !self.isBeingDismissed,
+                          self.viewIfLoaded?.window != nil,
+                          self.pendingRendererRestartRetryGeneration == failedGeneration,
+                          self.playbackLoadGeneration == failedGeneration else { return }
+                    self.pendingRendererRestartRetryGeneration = nil
+                    self.retryPlaybackAfterFailure()
+                }
+                return
+            }
             guard !self.isClosing,
                   !self.isBeingDismissed,
                   self.viewIfLoaded?.window != nil,
@@ -5311,6 +5426,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     private func dismissAfterPlaybackFailure(_ report: PlaybackFailureReport) {
+        if isInSizeTransition, !isClosing {
+            deferUntilSizeTransitionEnds { [weak self] in
+                self?.dismissAfterPlaybackFailure(report)
+            }
+            return
+        }
+        // Mark the close explicitly before dismissing so PiP warmups
+        // and renderer callbacks cannot resurrect playback while the
+        // dismissal is in flight.
+        isClosing = true
         releaseEphemeralProxyOwnership()
         let finish: () -> Void = { [weak self] in
             guard let self else { return }
@@ -5646,13 +5771,23 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         glass.layer.borderColor = kitsuneGold.withAlphaComponent(0.55).cgColor
         if #available(iOS 26.0, *) {
             let effect = UIGlassEffect(style: .clear)
-            effect.isInteractive = true
+            // Non-interactive: this orb is decoration behind the
+            // icon, not a control. Interactive glass renders its
+            // own highlight/touch layer over the button content,
+            // which is what made the icons look covered by glass.
+            effect.isInteractive = false
             effect.tintColor = kitsuneIndigo.withAlphaComponent(0.22)
             glass.effect = effect
         } else {
             glass.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
         }
+        // Pin the orb behind the glyph in layer space as well as
+        // view order: UIButton re-inserts its image/title views on
+        // state/configuration changes, so add-order alone does not
+        // guarantee the icon stays on top of the glass.
+        glass.layer.zPosition = -1
         button.sendSubviewToBack(glass)
+        raiseIconAboveGlass(in: button)
     }
 
     private func applyKitsunePlayerChrome(appearance: PlayerSkinAppearance, liquidGlassEnabled: Bool) {
@@ -5928,8 +6063,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 // 0.35 indigo read as flat dark plastic over the
                 // letterbox. Clear glass refracts the video and
                 // keeps a visible specular edge on black.
+                // Non-interactive: these panels sit behind controls
+                // and must never render a highlight layer over icons.
                 let glass = UIGlassEffect(style: .clear)
-                glass.isInteractive = true
+                glass.isInteractive = false
                 glass.tintColor = kitsuneIndigo.withAlphaComponent(0.22)
                 return glass
             }
@@ -14899,6 +15036,43 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
     }
 
+    /// Keep every control glyph strictly above its glass orb/panel.
+    /// The scrubber/flower is a hosted SwiftUI view and is not
+    /// touched here.
+    private func raiseIconAboveGlass(in button: UIButton) {
+        if let imageView = button.imageView {
+            imageView.layer.zPosition = 2
+            imageView.alpha = 1
+            button.bringSubviewToFront(imageView)
+        }
+        if let titleLabel = button.titleLabel {
+            titleLabel.layer.zPosition = 2
+            titleLabel.alpha = 1
+            button.bringSubviewToFront(titleLabel)
+        }
+        // The performance sakura badge rides above the orb too.
+        if let badge = button.viewWithTag(918_274) {
+            badge.layer.zPosition = 3
+            button.bringSubviewToFront(badge)
+        }
+    }
+
+    private func raisePlayerControlIconsAboveGlass() {
+        var buttons = [
+            centerPlayPauseButton, closeButton, pipButton, castButton,
+            skipBackwardButton, skipForwardButton, subtitleButton,
+            servicesButton, episodeBrowserButton, speedButton,
+            audioButton, performanceOverlayButton
+        ]
+#if os(iOS)
+        buttons.append(playbackLockButton)
+#endif
+        buttons.forEach { raiseIconAboveGlass(in: $0) }
+        for caption in bottomCaptionLabels {
+            caption.layer.zPosition = 2
+        }
+    }
+
     private func showControlsTemporarily() {
         controlsHideWorkItem?.cancel()
         controlsVisibilityGeneration += 1
@@ -14947,6 +15121,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if let browserView = episodeBrowserHostingController?.view {
             videoContainer.bringSubviewToFront(browserView)
         }
+        raisePlayerControlIconsAboveGlass()
 
         DispatchQueue.main.async {
             guard self.controlsVisibilityGeneration == visibilityGeneration,

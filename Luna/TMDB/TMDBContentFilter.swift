@@ -916,7 +916,7 @@ class TMDBContentFilter: ObservableObject {
                             }
 
                             // TMDB is the only age-certification provider. Resolve
-                            // its TV content ratings first; do not use MAL/Jikan or
+                            // its TV content ratings first; do not use MAL or
                             // another dub catalogue as an age-rating source.
                             let tmdbRatings = await self.resolveAnimeTMDBAgeRatings(for: identities)
                             let unresolved = identities.filter {
@@ -1686,7 +1686,7 @@ class TMDBContentFilter: ObservableObject {
         let companyNames = productionCompaniesByKey[key] ?? []
         runtimeMetadataLock.unlock()
 
-        // Unknown producer metadata remains eligible while AniList/Jikan
+        // Unknown producer metadata remains eligible while AniList
         // enrichment is pending; explicit fan-made titles are rejected above.
         guard isChecked else { return allowUnresolvedMetadata }
         return !Self.isUnofficialCreatorContent(
@@ -1713,9 +1713,10 @@ class TMDBContentFilter: ObservableObject {
         return await AniListService.shared.fetchAnimeStudioNames(anilistID: anilistID)
     }
 
-    /// Combine independent production sources concurrently. Anime studio data
-    /// falls back from AniList to Jikan/MyAnimeList, so a temporary failure in
-    /// one catalogue does not silently mark the title as fully checked.
+    /// Combine independent production sources concurrently. Anime studio
+    /// data comes from AniList only; if it is unavailable the title stays
+    /// unchecked (incomplete) and is retried later instead of being marked
+    /// fully checked from a secondary catalogue.
     private static func fetchProductionMetadata(for result: TMDBSearchResult) async throws -> (names: [String], complete: Bool) {
         async let aniListNamesTask = Self.fetchAniListStudioNames(for: result)
         var names: [String] = []
@@ -1725,13 +1726,6 @@ class TMDBContentFilter: ObservableObject {
         var animeStudioMetadataResolved = false
 
         if let studios = await aniListNamesTask, !studios.isEmpty {
-            names.append(contentsOf: studios)
-            animeStudioMetadataResolved = true
-        } else if Self.isAnimeResult(result),
-                  let malID = result.animeIdentitySeed?.malId,
-                  malID > 0,
-                  let studios = await JikanAnimeAgeRatingService.shared.studioNames(malID: malID),
-                  !studios.isEmpty {
             names.append(contentsOf: studios)
             animeStudioMetadataResolved = true
         }
@@ -2364,133 +2358,6 @@ enum AnimeDubEpisodeVisibilityPolicy {
         return false
     }
 }
-
-/// Public Jikan fallback for MyAnimeList age classifications. Unlike the
-/// authenticated MAL client this endpoint does not require an app client ID.
-actor JikanAnimeAgeRatingService {
-    static let shared = JikanAnimeAgeRatingService()
-
-    private struct CachedRating {
-        let fetchedAt: Date
-        let rating: MaturityRating
-        let studioNames: [String]?
-    }
-
-    private var cache: [Int: CachedRating] = [:]
-    private var nextRequestAt = Date.distantPast
-    private let cacheLifetime: TimeInterval = 24 * 60 * 60
-    private let unknownCacheLifetime: TimeInterval = 15 * 60
-
-    static func parseRating(from data: Data) -> MaturityRating {
-        guard data.count <= 512 * 1_024,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let payload = root["data"] as? [String: Any],
-              let rawRating = payload["rating"] as? String else {
-            return .unknown
-        }
-        let classification = rawRating
-            .components(separatedBy: " - ")
-            .first?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? rawRating
-        switch classification.uppercased() {
-        case "R", "R+": return .age17
-        case "RX": return .adult
-        default: return MaturityRating.ratingForFiltering(certification: classification)
-        }
-    }
-
-    static func parseStudioNames(from data: Data) -> [String]? {
-        guard data.count <= 512 * 1_024,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let payload = root["data"] as? [String: Any],
-              let studios = payload["studios"] as? [[String: Any]] else {
-            return nil
-        }
-        let names = Array(Set(studios.compactMap { studio -> String? in
-            guard let rawName = studio["name"] as? String else { return nil }
-            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-            return name.isEmpty ? nil : name
-        })).sorted()
-        return names.isEmpty ? nil : names
-    }
-
-    func studioNames(malID: Int) async -> [String]? {
-        if let cached = cache[malID], let names = cached.studioNames, !names.isEmpty {
-            return names
-        }
-        _ = try? await rating(malID: malID)
-        return cache[malID]?.studioNames
-    }
-
-    func ratings(malIDs: [Int]) async -> [Int: MaturityRating] {
-        let identifiers = Array(Set(malIDs.filter { (1...1_000_000_000).contains($0) }))
-        guard !identifiers.isEmpty else { return [:] }
-        return await withTaskGroup(of: (Int, MaturityRating?).self) { group in
-            for malID in identifiers {
-                group.addTask {
-                    do {
-                        return (malID, try await self.rating(malID: malID))
-                    } catch {
-                        return (malID, nil)
-                    }
-                }
-            }
-            var resolved: [Int: MaturityRating] = [:]
-            for await (malID, rating) in group {
-                if let rating, rating != .unknown {
-                    resolved[malID] = rating
-                }
-            }
-            return resolved
-        }
-    }
-
-    func rating(malID: Int) async throws -> MaturityRating {
-        guard (1...1_000_000_000).contains(malID) else { return .unknown }
-        if let cached = cache[malID] {
-            let lifetime = cached.rating == .unknown ? unknownCacheLifetime : cacheLifetime
-            if Date().timeIntervalSince(cached.fetchedAt) < lifetime {
-                return cached.rating
-            }
-        }
-
-        // Query Jikan directly. Anime age metadata no longer depends on the
-        // any catalogue or maintenance backend.
-        // Reserve a distinct request slot before suspending so concurrent
-        // detail pages cannot all wake and hit Jikan at the same instant.
-        let requestSlot = max(Date(), nextRequestAt)
-        nextRequestAt = requestSlot.addingTimeInterval(0.35)
-        let delay = requestSlot.timeIntervalSinceNow
-        if delay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-        }
-
-        guard let url = URL(string: "https://api.jikan.moe/v4/anime/\(malID)") else {
-            throw URLError(.badURL)
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 10
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard data.count <= 512 * 1_024,
-              let http = response as? HTTPURLResponse else {
-            throw URLError(.cannotParseResponse)
-        }
-        guard http.statusCode == 200 else {
-            throw URLError(http.statusCode == 429 ? .networkConnectionLost : .badServerResponse)
-        }
-        let rating = Self.parseRating(from: data)
-        let studios = Self.parseStudioNames(from: data)
-        cache[malID] = CachedRating(
-            fetchedAt: Date(),
-            rating: rating,
-            studioNames: studios
-        )
-        return rating
-    }
-}
-
 
 enum AnimeSpecialDubFilterPolicy {
     static func shouldInclude(

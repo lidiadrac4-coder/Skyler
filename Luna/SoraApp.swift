@@ -103,6 +103,14 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
     static func setOrientationLock(_ mask: UIInterfaceOrientationMask, for scene: UIWindowScene) {
         let identifier = scene.session.persistentIdentifier
+        // Players re-apply their lock state on every appear/disappear.
+        // Requesting a geometry update for an unchanged mask (the
+        // common unlocked `.all` case) fights an in-flight rotation:
+        // UIKit reconfigures the presentation mid-transition and the
+        // full-screen player can be torn down. Only a real mask
+        // change may touch scene geometry.
+        let currentMask = orientationLocksByScene[identifier] ?? .all
+        guard currentMask != mask else { return }
         if mask == .all {
             orientationLocksByScene.removeValue(forKey: identifier)
         } else {

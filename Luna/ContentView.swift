@@ -220,7 +220,7 @@ struct ContentView: View {
     @State private var selectedTab: AppTab
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
-    @State private var showingAniListFallbackAlert = false
+    @State private var showingAniListUnavailableAlert = false
     @State private var playerInterfaceCoverage = PlayerInterfaceCoverageState()
     @State private var browsePreloadReady = false
 #if !os(tvOS)
@@ -433,8 +433,8 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .playerInterfaceCoverageDidChange)) { notification in
             playerInterfaceCoverage.consume(notification)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .animeMetadataDidSwitchToMALFallback)) { _ in
-            showingAniListFallbackAlert = true
+        .onReceive(NotificationCenter.default.publisher(for: .animeMetadataAniListUnavailable)) { _ in
+            showingAniListUnavailableAlert = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .openScheduleFromLocalNotification)) { _ in
 #if !os(tvOS)
@@ -479,7 +479,7 @@ struct ContentView: View {
                 Text("A new Luna build (\(githubReleaseLatestVersion)) is available. Update in Settings → Sideloading → Update Luna to install it in place and keep your data.")
             }
         }
-        .alert("AniList Unavailable", isPresented: $showingAniListFallbackAlert) {
+        .alert("AniList Unavailable", isPresented: $showingAniListUnavailableAlert) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("AniList is currently unavailable. Some anime metadata, genre and identity mappings may be incomplete until AniList recovers.")
@@ -724,7 +724,7 @@ struct ExperimentalContentView: View {
     @StateObject private var tabConfiguration = MainTabConfiguration.shared
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
-    @State private var showingAniListFallbackAlert = false
+    @State private var showingAniListUnavailableAlert = false
     @State private var pendingNotificationDetail: PendingNotificationDetail?
     @State private var loadingNotificationDetail = false
     @State private var playerInterfaceCoverage = PlayerInterfaceCoverageState()
@@ -864,8 +864,8 @@ struct ExperimentalContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .playerInterfaceCoverageDidChange)) { notification in
             playerInterfaceCoverage.consume(notification)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .animeMetadataDidSwitchToMALFallback)) { _ in
-            showingAniListFallbackAlert = true
+        .onReceive(NotificationCenter.default.publisher(for: .animeMetadataAniListUnavailable)) { _ in
+            showingAniListUnavailableAlert = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .openScheduleFromLocalNotification)) { _ in
             openPendingNotificationRouteIfNeeded()
@@ -905,7 +905,7 @@ struct ExperimentalContentView: View {
                 Text("A new Luna build (\(githubReleaseLatestVersion)) is available. Update in Settings → Sideloading → Update Luna to install it in place and keep your data.")
             }
         }
-        .alert("AniList Unavailable", isPresented: $showingAniListFallbackAlert) {
+        .alert("AniList Unavailable", isPresented: $showingAniListUnavailableAlert) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("AniList is currently unavailable. Some anime metadata, genre and identity mappings may be incomplete until AniList recovers.")

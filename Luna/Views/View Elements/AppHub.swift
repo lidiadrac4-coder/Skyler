@@ -217,6 +217,9 @@ struct AppHubOverlay: View {
         .ignoresSafeArea()
         .coordinateSpace(name: "AppHubOverlay")
         .onPreferenceChange(AppHubActionFramePreferenceKey.self) { frames in
+            // Guarded: an equal-value assignment still invalidates
+            // this overlay and recreates the handle mid-drag.
+            guard frames != actionFrames else { return }
             actionFrames = frames
         }
         .task(id: onboardingHintPending) {
@@ -277,14 +280,24 @@ struct AppHubOverlay: View {
             track: track,
             inwardSign: inwardSign,
             isExpanded: isExpanded,
+            // Read, not observed, here: ContentView observes
+            // LunaTheme and re-renders this overlay on a theme
+            // change. The handle itself must not observe the theme
+            // (every publish recreated it mid-drag: flicker).
+            glassTint: LunaTheme.shared.usesKitsuneTheme
+                ? KitsuneVisualTheme.kitsune.background.opacity(0.42)
+                : Color.white.opacity(0.18),
             opacity: handleOpacity,
             showingOnboardingHint: showingOnboardingHint,
             onboardingTint: onboardingTint,
             onTap: { toggleExpansion() },
             onDragBegan: {
                 if onboardingHintPending { dismissOnboardingHint() }
-                wake()
-                isDraggingHandle = true
+                // Guarded assignments only: every unguarded @State
+                // write here re-runs this whole GeometryReader body
+                // and recreates the handle view during the drag.
+                if isIdle { isIdle = false }
+                if !isDraggingHandle { isDraggingHandle = true }
             },
             onPull: {
                 interactionToken &+= 1
@@ -294,7 +307,7 @@ struct AppHubOverlay: View {
                 commitPosition(centerY: newCenterY, track: track)
             },
             onDragEnded: {
-                isDraggingHandle = false
+                if isDraggingHandle { isDraggingHandle = false }
                 interactionToken &+= 1
             }
         )
@@ -535,16 +548,38 @@ struct AppHubOverlay: View {
 }
 
 
-/// The edge handle. Drag state lives here (@GestureState) and moves only
-/// this capsule via offset, so dragging never invalidates the overlay,
-/// the backdrop, or the liquid-glass action button — that full-tree
-/// redraw on every drag event was the lag.
+/// The edge handle. It owns ONE absolute centre-Y while touched
+/// (`heldCenterY`) and renders exactly that; the committed
+/// `baseCenterY` is only read when no drag/commit is in flight.
+///
+/// Why the previous offset design flickered (2026-12-30 repeat):
+/// 1. Rendered Y was baseCenterY + dragOffsetY. On drag end the
+///    commit updated baseCenterY first, so one frame rendered
+///    newBase + oldOffset (double-applied, past the finger), then
+///    onChange cleared the offset and it snapped back.
+/// 2. DragGesture used the default .local coordinate space, whose
+///    origin moves with the offset view, feeding the translation
+///    back into itself as jitter while moving up/down.
+/// 3. `.transaction { animation = nil }` sat BEFORE .position/
+///    .offset in the modifier chain, so it never covered the
+///    transform: parent springs (expand/idle/suppression) could
+///    animate the offset, stretching the capsule.
+/// 4. clampedOffsetY returned 0 the moment intent became .pull or
+///    isExpanded flipped, snapping the capsule back to base
+///    mid-gesture, away from the finger.
+/// 5. The handle observed LunaTheme.shared, so any theme publish
+///    recreated it during a drag.
+/// Fixes: absolute held Y (no double-apply frame is possible),
+/// gesture in the overlay's named (fixed) coordinate space, a
+/// single .position transform with the no-animation transaction
+/// outermost, Y frozen (not snapped) on pull, tint passed in.
 private struct AppHubHandleView: View {
     let centerX: CGFloat
     let baseCenterY: CGFloat
     let track: ClosedRange<CGFloat>
     let inwardSign: CGFloat
     let isExpanded: Bool
+    let glassTint: Color
     let opacity: Double
     let showingOnboardingHint: Bool
     let onboardingTint: Color
@@ -554,34 +589,26 @@ private struct AppHubHandleView: View {
     let onCommit: (CGFloat) -> Void
     let onDragEnded: () -> Void
 
-    @ObservedObject private var theme = LunaTheme.shared
-    // Plain @State, not @GestureState: GestureState resets to 0
-    // the instant the drag ends, before the committed position
-    // reaches this view, so the handle flickered back to its old
-    // place for a frame. Holding the offset until baseCenterY
-    // actually changes keeps it solid and still.
-    @State private var dragOffsetY: CGFloat = 0
+    /// Absolute centre-Y while dragging and until the committed
+    /// baseCenterY catches up. Nil = follow baseCenterY.
+    @State private var heldCenterY: CGFloat?
+    /// baseCenterY captured on the first drag event, so parent
+    /// re-renders during the drag cannot shift the reference.
+    @State private var dragStartCenterY: CGFloat?
     @State private var intent: AppHubDragIntent = .undecided
     @State private var beganNotified = false
 
-    private var clampedOffsetY: CGFloat {
-        guard !isExpanded, intent != .pull else { return 0 }
-        let target = min(max(baseCenterY + dragOffsetY, track.lowerBound), track.upperBound)
-        return target - baseCenterY
+    private var displayedCenterY: CGFloat {
+        heldCenterY ?? baseCenterY
+    }
+
+    private func clamped(_ y: CGFloat) -> CGFloat {
+        min(max(y, track.lowerBound), track.upperBound)
     }
 
     var body: some View {
-        // Real interactive liquid glass (was a flat white capsule):
-        // indigo-tinted under Kitsune so it reads against bright
-        // artwork, with the single gold lining inside the glass
-        // shape morphing under the finger like the gear button.
-        AppHubHandleGlass(
-            tint: theme.usesKitsuneTheme
-                ? KitsuneVisualTheme.kitsune.background.opacity(0.42)
-                : Color.white.opacity(0.18),
-            inwardSign: inwardSign
-        )
-        .equatable()
+        AppHubHandleGlass(tint: glassTint, inwardSign: inwardSign)
+            .equatable()
             .background {
                 if showingOnboardingHint {
                     AppHubOnboardingGlow(tint: onboardingTint)
@@ -589,7 +616,7 @@ private struct AppHubHandleView: View {
             }
             .offset(x: -inwardSign * AppHubMetrics.handleOverhang)
             .opacity(opacity)
-            // 44pt-wide hit area (was 32) so it is easy to grab at the edge.
+            // 44pt-wide hit area so it is easy to grab at the edge.
             .frame(width: max(AppHubMetrics.hitWidth, 44), height: max(AppHubMetrics.hitHeight, 72), alignment: inwardSign < 0 ? .trailing : .leading)
             .contentShape(Rectangle())
             .onTapGesture { onTap() }
@@ -598,52 +625,67 @@ private struct AppHubHandleView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Quick Actions")
             .accessibilityHint("Opens Settings shortcuts. Drag to move.")
-            // No animation on the handle at all: a spring here
-            // interpolated the drag offset, stretching/flickering
-            // the capsule while moving it up or down.
+            // One transform only (was .position + .offset, two
+            // layers that could separate under animation), and the
+            // no-animation transaction is outermost so it actually
+            // covers the transform.
+            .position(x: centerX, y: displayedCenterY)
             .transaction { $0.animation = nil }
-            .position(x: centerX, y: baseCenterY)
-            .offset(y: clampedOffsetY)
             .onChange(of: baseCenterY) { _ in
-                // Committed position arrived; the held drag offset
-                // would double-apply, so clear it in the same
-                // unanimated transaction.
-                dragOffsetY = 0
+                // The committed position arrived (or the track
+                // moved, e.g. rotation): adopt baseCenterY. While
+                // a drag is in flight, keep holding the finger Y.
+                // Because rendering preferred heldCenterY, there
+                // was no double-applied frame before this fires.
+                if intent == .undecided {
+                    heldCenterY = nil
+                }
             }
     }
 
     private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 6)
+        // Named overlay space, NOT .local: the local origin moves
+        // with this view, which fed translation back into itself.
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("AppHubOverlay"))
             .onChanged { value in
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    dragOffsetY = value.translation.height
+                if dragStartCenterY == nil {
+                    dragStartCenterY = displayedCenterY
                 }
                 if !beganNotified {
                     beganNotified = true
                     onDragBegan()
                 }
-                guard intent == .undecided else { return }
-                let horizontal = value.translation.width * inwardSign
-                if horizontal > 10, abs(value.translation.width) > abs(value.translation.height) {
-                    intent = .pull
-                    onPull()
-                } else if abs(value.translation.height) >= 6 {
-                    intent = .reposition
+                if intent == .undecided {
+                    let horizontal = value.translation.width * inwardSign
+                    if horizontal > 10, abs(value.translation.width) > abs(value.translation.height) {
+                        intent = .pull
+                        onPull()
+                    } else if abs(value.translation.height) >= 6 {
+                        intent = .reposition
+                    }
+                }
+                // On pull, freeze Y where it is instead of snapping
+                // back to base; the fan opens around a still handle.
+                guard intent != .pull, let start = dragStartCenterY else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    heldCenterY = clamped(start + value.translation.height)
                 }
             }
             .onEnded { value in
-                if intent == .reposition {
-                    // Hold the final offset until baseCenterY
-                    // updates (onChange clears it) — no snap-back.
-                    dragOffsetY = value.translation.height
-                    onCommit(baseCenterY + value.translation.height)
-                } else {
-                    dragOffsetY = 0
-                }
+                let start = dragStartCenterY ?? baseCenterY
+                // Commit wherever the handle visually is (pull
+                // included) and keep holding that exact Y until
+                // baseCenterY catches up: no snap, no overshoot.
+                let finalY = intent == .pull
+                    ? displayedCenterY
+                    : clamped(start + value.translation.height)
+                heldCenterY = finalY
                 intent = .undecided
+                dragStartCenterY = nil
                 beganNotified = false
+                onCommit(finalY)
                 onDragEnded()
             }
     }

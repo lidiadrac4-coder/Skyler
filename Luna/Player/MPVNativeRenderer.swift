@@ -371,7 +371,7 @@ private final class MPVForegroundDisplayLinkTarget: NSObject {
         self.renderer = renderer
     }
 
-    @MainActor @objc func displayLinkDidFire(_ link: CADisplayLink) {
+    @objc func displayLinkDidFire(_ link: CADisplayLink) {
         guard let renderer else {
             link.invalidate()
             return
@@ -1038,7 +1038,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     }
 
     deinit {
-        MainActor.assumeIsolated { stop() }
+        stop()
     }
 
     func getRenderingView() -> UIView {
@@ -3059,6 +3059,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private var lastSubmittedInlineLayoutBounds: CGRect?
     private var lastSubmittedInlineLayoutScale: CGFloat = 0
     private var lastSubmittedInlineLayoutScreen: ObjectIdentifier?
+    private var pendingInlineLayoutWorkItem: DispatchWorkItem?
 
     private var lastLoggedPictureInPictureDiagnosticsSignature = ""
     private var lastLoggedPictureInPicturePressureTotal = 0
@@ -3213,6 +3214,35 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         let bounds = CGRect(origin: .zero, size: containerSize)
         let apply = { [weak self] in
             guard let self else { return }
+            // Rotation delivers every intermediate animation size.
+            // Submitting each one recreates the MoltenVK swapchain
+            // repeatedly mid-transition (stretched/frozen frames,
+            // and the final size can be swallowed by the bounds
+            // guard). The GL renderer already coalesces this; the
+            // GPU bridge — the renderer actually used on iPhone —
+            // did not. Coalesce an aspect flip until the size is
+            // stable, then submit the real final bounds once.
+            // Playback state/position are untouched.
+            let last = self.lastSubmittedInlineLayoutBounds?.size ?? .zero
+            let aspectFlipped = last.width > 0 && last.height > 0
+                && containerSize.width > 0 && containerSize.height > 0
+                && (last.width > last.height) != (containerSize.width > containerSize.height)
+            if aspectFlipped || self.pendingInlineLayoutWorkItem != nil {
+                self.pendingInlineLayoutWorkItem?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.pendingInlineLayoutWorkItem = nil
+                    let finalBounds = self.hostView.bounds.width > 0
+                        ? self.hostView.bounds : bounds
+                    self.submitInlineLayoutIfNeeded(
+                        bounds: finalBounds,
+                        reason: "container-layout-coalesced"
+                    )
+                }
+                self.pendingInlineLayoutWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+                return
+            }
             self.submitInlineLayoutIfNeeded(bounds: bounds, reason: "container-layout")
         }
         if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
@@ -3711,6 +3741,8 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     }
 
     func stop() {
+        pendingInlineLayoutWorkItem?.cancel()
+        pendingInlineLayoutWorkItem = nil
         logFrameDeliveryIfNeeded(reason: "stop")
         Logger.shared.log(
             "[MPVGPUPlayerBridge] stop requested renderer={\(pictureInPictureDebugSnapshot())}",
