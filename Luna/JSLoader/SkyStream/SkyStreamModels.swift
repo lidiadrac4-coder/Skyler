@@ -508,7 +508,7 @@ public enum SkyStreamStableID {
            !providerID.hasPrefix(encodedProviderPrefix) {
             return providerID
         }
-        let digest: SHA256.Digest = SHA256.hash(data: Data(providerID.utf8))
+        let digest: String = SHA256.hash(data: Data(providerID.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
         return encodedProviderPrefix + digest
