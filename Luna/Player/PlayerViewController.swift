@@ -1219,7 +1219,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let processorCount = processInfo.processorCount
         let maximumFPS = screen.maximumFramesPerSecond
         let longestPixelSide = max(screen.nativeBounds.width, screen.nativeBounds.height)
-        let thermalState = metalThermalStateName(processInfo.thermalState)
+        let thermalState = String(describing: processInfo.thermalState)
         let isThermallyConstrained = processInfo.thermalState == .serious || processInfo.thermalState == .critical
         let lowMemory = processInfo.physicalMemory > 0 && memoryGB <= 3.25
         let lowCPU = processorCount > 0 && processorCount <= 4
@@ -3753,7 +3753,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let vlcIndex = vlcView.flatMap { target in videoContainer.subviews.firstIndex { $0 === target } } ?? -1
         let displayFrame = displayLayer.frame
         let processInfo = ProcessInfo.processInfo
-        let thermal = metalThermalStateName(processInfo.thermalState)
+        let thermal = String(describing: processInfo.thermalState)
         let noteText = note.map { " note=\($0)" } ?? ""
         logVLCUI(
             "\(event) foreground app=\(appState) window=\(view.window != nil) presenting=\(presentingViewController != nil) closing=\(isClosing) running=\(isRunning) loading=\(isRendererLoading) controls=\(controlsVisible) paused=\(rendererIsPausedState()) cached=\(secondsText(cachedPosition))/\(secondsText(cachedDuration)) view=\(String(format: "%.0fx%.0f", viewBounds.width, viewBounds.height)) video=\(String(format: "%.0fx%.0f", videoBounds.width, videoBounds.height)) windowBounds=\(String(format: "%.0fx%.0f", windowBounds.width, windowBounds.height)) vlcIndex=\(vlcIndex) displayAttached=\(displayLayer.superlayer != nil) displayHidden=\(displayLayer.isHidden) displayOpacity=\(String(format: "%.2f", displayLayer.opacity)) displayFrame=\(String(format: "%.0fx%.0f", displayFrame.width, displayFrame.height)) thermal=\(thermal) lowPower=\(processInfo.isLowPowerModeEnabled) browser={\(episodeBrowserStateSummary())}\(noteText)",
@@ -3808,7 +3808,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         @unknown default: appState = "unknown"
         }
         let processInfo = ProcessInfo.processInfo
-        let thermal = metalThermalStateName(processInfo.thermalState)
+        let thermal = String(describing: processInfo.thermalState)
         let viewBounds = view.bounds
         let videoBounds = videoContainer.bounds
         let vlcView: UIView? = nil
