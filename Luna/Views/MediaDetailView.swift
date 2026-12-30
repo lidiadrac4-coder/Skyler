@@ -2243,7 +2243,7 @@ struct MediaDetailContentView: View {
             }
             macDetailAction(
                 isBookmarked ? "Remove Bookmark" : "Bookmark",
-                systemName: isBookmarked ? "heart.fill" : "heart",
+                systemName: isBookmarked ? "checkmark" : "plus",
                 tint: isBookmarked ? accentManager.currentAccentColor : .white,
                 action: toggleBookmark
             )
@@ -2523,7 +2523,7 @@ struct MediaDetailContentView: View {
             }
 
             iPadImmersiveActionButton(
-                systemName: isBookmarked ? "heart.fill" : "heart",
+                systemName: isBookmarked ? "checkmark" : "plus",
                 accessibilityTitle: "Bookmark",
                 tint: isBookmarked ? accentManager.currentAccentColor : .white,
                 action: toggleBookmark
@@ -3831,7 +3831,7 @@ struct MediaDetailContentView: View {
                         style: .continuous
                     ),
                     tint: isKitsuneDetail
-                        ? KitsuneVisualTheme.kitsune.card.opacity(canUseMainPlayButton ? 0.38 : 0.24)
+                        ? Color(red: 0.82, green: 0.90, blue: 0.78).opacity(canUseMainPlayButton ? 0.42 : 0.22)
                         : Color.white.opacity(canUseMainPlayButton ? 0.35 : 0.12),
                     interactive: true
                 )
@@ -3907,7 +3907,7 @@ struct MediaDetailContentView: View {
 #endif
 
                 experimentalActionButton(
-                    systemName: isBookmarked ? "heart.fill" : "heart",
+                    systemName: isBookmarked ? "checkmark" : "plus",
                     foregroundColor: .white,
                     title: "Bookmark",
                     hint: "Adds or removes this title from Bookmarks.",
@@ -3921,7 +3921,7 @@ struct MediaDetailContentView: View {
 
                 if visibleMediaDetailElements.contains(.ratingNotes) {
                     ratingNotesActionButton(
-                        diameter: isTvOS ? 72 : (usesWideDetailLayout ? 54 : 50),
+                        diameter: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56),
                         showsLabel: true,
                         cornerRadius: nil
                     )
@@ -3969,13 +3969,13 @@ struct MediaDetailContentView: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Image(systemName: systemName)
-                    .font(.system(size: isTvOS ? 34 : (usesWideDetailLayout ? 26 : 20), weight: .semibold))
+                    .font(.system(size: isTvOS ? 34 : (usesWideDetailLayout ? 27 : 23), weight: .semibold))
                     .foregroundColor(isKitsuneDetail ? kitsuneCream : foregroundColor)
-                    .frame(width: isTvOS ? 72 : (usesWideDetailLayout ? 54 : 50), height: isTvOS ? 72 : (usesWideDetailLayout ? 54 : 50))
+                    .frame(width: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56), height: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56))
                     .background {
                         LunaLiquidGlassSurface(
                             shape: Circle(),
-                            tint: isKitsuneDetail ? KitsuneVisualTheme.kitsune.card.opacity(0.32) : Color.white.opacity(0.08),
+                            tint: isKitsuneDetail ? Color(red: 0.78, green: 0.86, blue: 0.72).opacity(0.34) : Color.white.opacity(0.08),
                             interactive: true
                         )
                     }
@@ -6107,9 +6107,9 @@ struct MediaDetailContentView: View {
         if isAlreadyDownloaded {
             return "checkmark.circle.fill"
         } else if isCurrentlyDownloading {
-            return "arrow.down.circle"
+            return "arrow.down"
         }
-        return "arrow.down.circle"
+        return "arrow.down"
     }
 
     private var downloadButtonColor: Color {

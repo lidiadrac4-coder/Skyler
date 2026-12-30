@@ -248,13 +248,13 @@ struct EpisodeCell: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(12)
             .applyLiquidGlassBackground(
-                cornerRadius: 22,
-                fallbackFill: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.30) : episodeCardTint,
+                cornerRadius: 26,
+                fallbackFill: isKitsune ? Color(red: 0.62, green: 0.76, blue: 0.66).opacity(0.26) : episodeCardTint,
                 fallbackMaterial: .ultraThinMaterial,
                 realGlass: true
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .stroke(isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -396,13 +396,13 @@ struct EpisodeCell: View {
             .frame(width: horizontalCellWidth, height: horizontalCellHeight, alignment: .topLeading)
             .padding(10)
             .applyLiquidGlassBackground(
-                cornerRadius: 22,
-                fallbackFill: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.30) : episodeCardTint,
+                cornerRadius: 26,
+                fallbackFill: isKitsune ? Color(red: 0.62, green: 0.76, blue: 0.66).opacity(0.26) : episodeCardTint,
                 fallbackMaterial: .ultraThinMaterial,
                 realGlass: true
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .stroke(isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -549,25 +549,25 @@ struct EpisodeCell: View {
                     Image(systemName: "play.fill")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .background {
-                            LunaLiquidGlassSurface(shape: Circle(), tint: KitsuneVisualTheme.kitsune.card.opacity(0.35), interactive: true)
+                            LunaLiquidGlassSurface(shape: Circle(), tint: Color(red: 0.85, green: 0.90, blue: 0.76).opacity(0.40), interactive: true)
                         }
                         .accessibilityHidden(true)
                 }
             }
             .padding(isTvOS ? 20 : 12)
             .applyLiquidGlassBackground(
-                cornerRadius: 22,
+                cornerRadius: 26,
                 // No glassTint: applyLiquidGlassBackground draws it as an
                 // overlay over the whole cell, which darkened artwork
                 // and text. Tint lives in the glass itself only.
-                fallbackFill: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.30) : episodeCardTint,
+                fallbackFill: isKitsune ? Color(red: 0.62, green: 0.76, blue: 0.66).opacity(0.26) : episodeCardTint,
                 fallbackMaterial: .ultraThinMaterial,
                 realGlass: true
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .stroke(isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.28), radius: 10, y: 4)

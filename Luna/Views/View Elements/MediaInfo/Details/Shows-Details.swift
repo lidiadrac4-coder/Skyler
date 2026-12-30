@@ -1055,10 +1055,18 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let regularSeasons = tvShow?.seasons.filter { $0.seasonNumber > 0 } ?? []
         let showSeasonSwitcher = shouldShowSeasonSwitcher(for: regularSeasons)
         HStack {
-            Text(specialEpisodeContext?.title ?? "Episodes")
-                .font(sectionTitleFont)
-                .fontWeight(.bold)
-                .foregroundColor(sectionTitleColor)
+            HStack(spacing: 8) {
+                Text(specialEpisodeContext?.title ?? "Episodes")
+                    .font(sectionTitleFont)
+                    .fontWeight(.bold)
+                if isKitsune {
+                    Text("✿")
+                        .font(.system(size: 20))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundColor(sectionTitleColor)
 
             Spacer()
 
@@ -1106,12 +1114,20 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     .accessibilityIdentifier("mediaDetail.season.\(season.seasonNumber)")
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     Text(currentSeasonTitle ?? selectedSeason?.name ?? "Season 1")
-
+                        .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 15) : .body)
                     Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
                 }
-                .foregroundColor(.white)
+                .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background {
+                    if isKitsune {
+                        LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color(red: 0.78, green: 0.86, blue: 0.72).opacity(0.32), interactive: true)
+                    }
+                }
             }
             .accessibilityIdentifier("mediaDetail.seasonPicker")
         } else {
