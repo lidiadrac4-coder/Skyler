@@ -371,7 +371,7 @@ private final class MPVForegroundDisplayLinkTarget: NSObject {
         self.renderer = renderer
     }
 
-    @objc func displayLinkDidFire(_ link: CADisplayLink) {
+    @MainActor @objc func displayLinkDidFire(_ link: CADisplayLink) {
         guard let renderer else {
             link.invalidate()
             return
@@ -1038,7 +1038,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     }
 
     deinit {
-        stop()
+        MainActor.assumeIsolated { stop() }
     }
 
     func getRenderingView() -> UIView {
