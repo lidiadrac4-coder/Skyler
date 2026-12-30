@@ -508,7 +508,7 @@ public enum SkyStreamStableID {
            !providerID.hasPrefix(encodedProviderPrefix) {
             return providerID
         }
-        let digest = SHA256.hash(data: Data(providerID.utf8))
+        let digest: SHA256.Digest = SHA256.hash(data: Data(providerID.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
         return encodedProviderPrefix + digest
@@ -1380,7 +1380,7 @@ public struct SkyStreamSubtitleRecord: Codable, Sendable, Hashable, Identifiable
 
     public var id: String {
 
-        var components = [url, language ?? "", label ?? ""]
+        var components: [String] = [url, language ?? "", label ?? ""]
         for key in headers.keys.sorted(by: Self.canonicalHeaderOrder) {
             components.append(key.lowercased())
             components.append(headers[key] ?? "")
@@ -1428,12 +1428,12 @@ public struct SkyStreamStreamRecord: Codable, Sendable, Hashable, Identifiable {
 
     public var id: String {
 
-        var components = [
+        var components: [String] = [
             url,
             source ?? "",
             name ?? "",
             qualityLabel ?? "",
-            quality.map(String.init) ?? "",
+            quality.map { String($0) } ?? "",
             mediaType ?? "",
             referer ?? "",
             drmKeyID ?? "",
@@ -1464,7 +1464,7 @@ public struct SkyStreamStreamRecord: Codable, Sendable, Hashable, Identifiable {
                 )
             }
         }
-        let material = components.joined(separator: "\u{0}")
+        let material: String = components.joined(separator: "\u{0}")
         return SHA256.hash(data: Data(material.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
@@ -1528,14 +1528,14 @@ public struct SkyStreamEpisodeRecord: Codable, Sendable, Hashable, Identifiable 
     public var additionalFields: [String: SkyStreamJSONValue]
 
     public var id: String {
-        let components = [
+        let components: [String] = [
             url,
-            season.map(String.init) ?? "",
-            episode.map(String.init) ?? "",
+            season.map { String($0) } ?? "",
+            episode.map { String($0) } ?? "",
             name,
             streams.map(\.id).joined(separator: ",")
         ]
-        let digest = SHA256.hash(data: Data(components.joined(separator: "\u{1f}").utf8))
+        let digest: SHA256.Digest = SHA256.hash(data: Data(components.joined(separator: "\u{1f}").utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
