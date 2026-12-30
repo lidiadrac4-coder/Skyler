@@ -3834,7 +3834,7 @@ private final class IOSAVPlayerMediaControlsController {
         titleLabel.text = title.isEmpty ? "Now Playing" : title
         titleLabel.textColor = IOSAVPlayerControlStyle.labelColor
         titleLabel.font = IOSAVPlayerControlStyle.serifFont(
-            size: IOSAVPlayerControlStyle.kitsune ? 19 : 17,
+            size: IOSAVPlayerControlStyle.kitsune ? 22 : 17,
             bold: true
         )
         titleLabel.lineBreakMode = .byTruncatingTail
@@ -3856,17 +3856,29 @@ private final class IOSAVPlayerMediaControlsController {
         timelineSlider.maximumValue = 1
         timelineSlider.minimumTrackTintColor = IOSAVPlayerControlStyle.kitsune ? IOSAVPlayerControlStyle.gold : .white
         timelineSlider.maximumTrackTintColor = IOSAVPlayerControlStyle.kitsune ? UIColor(red: 0.72, green: 0.72, blue: 0.82, alpha: 0.35) : UIColor.white.withAlphaComponent(0.28)
-        timelineSlider.setThumbImage(
-            UIImage(systemName: "circle.fill")?
-                .withConfiguration(
-                    UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-                )
-                .withTintColor(
-                    IOSAVPlayerControlStyle.iconColor,
-                    renderingMode: .alwaysOriginal
-                ),
-            for: .normal
-        )
+        if IOSAVPlayerControlStyle.kitsune {
+            let thumb = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in
+                let rect = CGRect(x: 2, y: 2, width: 20, height: 20)
+                UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.9).setFill()
+                UIBezierPath(ovalIn: rect).fill()
+                IOSAVPlayerControlStyle.gold.setStroke()
+                let ring = UIBezierPath(ovalIn: rect); ring.lineWidth = 1.5; ring.stroke()
+                let glyph = "\u{273F}" as NSString
+                glyph.draw(in: CGRect(x: 0, y: 3, width: 24, height: 18), withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 13),
+                    .foregroundColor: UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1),
+                    .paragraphStyle: { let s = NSMutableParagraphStyle(); s.alignment = .center; return s }()
+                ])
+            }
+            timelineSlider.setThumbImage(thumb, for: .normal)
+        } else {
+            timelineSlider.setThumbImage(
+                UIImage(systemName: "circle.fill")?
+                    .withConfiguration(UIImage.SymbolConfiguration(pointSize: 13, weight: .medium))
+                    .withTintColor(IOSAVPlayerControlStyle.iconColor, renderingMode: .alwaysOriginal),
+                for: .normal
+            )
+        }
         timelineSlider.accessibilityLabel = "Playback position"
         timelineSlider.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -3899,8 +3911,8 @@ private final class IOSAVPlayerMediaControlsController {
         }
 
         // Kitsune liquid-glass rails with single gold lining.
-        IOSAVPlayerControlStyle.applyGlass(to: topRail, cornerRadius: 27)
-        IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 24)
+        if !IOSAVPlayerControlStyle.kitsune { IOSAVPlayerControlStyle.applyGlass(to: topRail, cornerRadius: 27) }
+        IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
 
         // Performance overlay: glass panel, top-left below the top bar.
         // Visible whenever its setting is on, controls shown or not.
@@ -3945,7 +3957,7 @@ private final class IOSAVPlayerMediaControlsController {
         transportContainer.accessibilityIdentifier = "AVPlayer.TransportControls"
         overlay.addSubview(transportContainer)
 
-        for (glass, radius) in [(rewindGlass, CGFloat(32)), (playPauseGlass, CGFloat(42)), (forwardGlass, CGFloat(32))] {
+        for (glass, radius) in [(rewindGlass, CGFloat(36)), (playPauseGlass, CGFloat(48)), (forwardGlass, CGFloat(36))] {
             IOSAVPlayerControlStyle.applyGlass(to: glass, cornerRadius: radius)
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.isUserInteractionEnabled = false
@@ -4046,17 +4058,17 @@ private final class IOSAVPlayerMediaControlsController {
             airPlayRoutePickerContainer.heightAnchor.constraint(equalToConstant: 44),
             transportContainer.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
             transportContainer.centerYAnchor.constraint(equalTo: overlay.centerYAnchor, constant: -4),
-            transportContainer.heightAnchor.constraint(equalToConstant: 84),
+            transportContainer.heightAnchor.constraint(equalToConstant: 96),
             transportStack.leadingAnchor.constraint(equalTo: transportContainer.leadingAnchor),
             transportStack.trailingAnchor.constraint(equalTo: transportContainer.trailingAnchor),
             transportStack.topAnchor.constraint(equalTo: transportContainer.topAnchor),
             transportStack.bottomAnchor.constraint(equalTo: transportContainer.bottomAnchor),
-            playPauseButton.widthAnchor.constraint(equalToConstant: 84),
-            playPauseButton.heightAnchor.constraint(equalToConstant: 84),
-            rewindButton.widthAnchor.constraint(equalToConstant: 64),
-            rewindButton.heightAnchor.constraint(equalToConstant: 64),
-            forwardButton.widthAnchor.constraint(equalToConstant: 64),
-            forwardButton.heightAnchor.constraint(equalToConstant: 64),
+            playPauseButton.widthAnchor.constraint(equalToConstant: 96),
+            playPauseButton.heightAnchor.constraint(equalToConstant: 96),
+            rewindButton.widthAnchor.constraint(equalToConstant: 72),
+            rewindButton.heightAnchor.constraint(equalToConstant: 72),
+            forwardButton.widthAnchor.constraint(equalToConstant: 72),
+            forwardButton.heightAnchor.constraint(equalToConstant: 72),
             rewindGlass.centerXAnchor.constraint(equalTo: rewindButton.centerXAnchor),
             rewindGlass.centerYAnchor.constraint(equalTo: rewindButton.centerYAnchor),
             rewindGlass.widthAnchor.constraint(equalTo: rewindButton.widthAnchor),

@@ -103,11 +103,16 @@ struct MusicProgressSlider<T: BinaryFloatingPoint>: View {
                     .overlay(alignment: .leading) {
                         if kitsuneStyle {
                             let fraction = CGFloat(max(0, min(localRealProgress + localTempProgress, 1)))
-                            Circle()
-                                .fill(activeFillColor)
-                                .overlay(Circle().strokeBorder(textColor, lineWidth: 1.5))
-                                .frame(width: isActive ? 17 : 14, height: isActive ? 17 : 14)
-                                .offset(x: max(0, min(fraction * bounds.size.width - 7, bounds.size.width - 14)))
+                            ZStack {
+                                Circle()
+                                    .fill(Color(red: 0.10, green: 0.11, blue: 0.24).opacity(0.85))
+                                    .overlay(Circle().strokeBorder(activeFillColor, lineWidth: 1.5))
+                                Text("\u{273F}")
+                                    .font(.system(size: isActive ? 13 : 11))
+                                    .foregroundColor(Color(red: 0.96, green: 0.72, blue: 0.78))
+                            }
+                                .frame(width: isActive ? 24 : 20, height: isActive ? 24 : 20)
+                                .offset(x: max(0, min(fraction * bounds.size.width - 10, bounds.size.width - 20)))
                                 .allowsHitTesting(false)
                         }
                     }

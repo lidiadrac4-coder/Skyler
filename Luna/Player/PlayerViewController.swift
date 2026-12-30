@@ -504,7 +504,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         view.translatesAutoresizingMaskIntoConstraints = false
         view.isUserInteractionEnabled = false
         view.clipsToBounds = true
-        view.layer.cornerRadius = 28
+        view.layer.cornerRadius = 34
         view.alpha = 0
         view.isHidden = true
         return view
@@ -5492,12 +5492,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let primaryDataHash = defaults.data(forKey: MPVPlayerSkinSettings.customPrimaryColorKey)?.hashValue ?? 0
         let secondaryDataHash = defaults.data(forKey: MPVPlayerSkinSettings.customSecondaryColorKey)?.hashValue ?? 0
         let animationsEnabled = MPVPlayerSkinSettings.animationsEnabled(defaults: defaults)
-        let tintControlsOnly = selectedSkin != .defaultSkin && MPVPlayerSkinSettings.tintControlsOnly(defaults: defaults)
+        let tintControlsOnly = !LunaTheme.shared.usesKitsuneTheme && selectedSkin != .defaultSkin && MPVPlayerSkinSettings.tintControlsOnly(defaults: defaults)
         // Liquid Glass player controls: on under the Kitsune theme
         // (gold-lined glass top/bottom/centre/progress surfaces).
         // Classic keeps the standard control design, and a user
         // skin takes precedence over the Kitsune chrome.
-        let liquidGlassEnabled = LunaTheme.shared.usesKitsuneTheme && selectedSkin == .defaultSkin
+        let liquidGlassEnabled = LunaTheme.shared.usesKitsuneTheme
         let animationStyle = MPVPlayerSkinSettings.animationStyle(for: selectedSkin, defaults: defaults)
         let signature = "\(LunaTheme.shared.usesKitsuneTheme)|\(selectedSkin.rawValue)|\(primaryDataHash)|\(secondaryDataHash)|\(animationsEnabled)|\(tintControlsOnly)|\(animationStyle.rawValue)"
         guard force || signature != activePlayerSkinSignature else { return }
@@ -5508,7 +5508,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         activePlayerSkinAnimationsEnabled = animationsEnabled
         activePlayerLiquidGlassEnabled = liquidGlassEnabled
         activePlayerSkinAnimationStyle = animationStyle
-        activePlayerSkinAppearance = resolvedPlayerSkinAppearance(for: selectedSkin)
+        activePlayerSkinAppearance = LunaTheme.shared.usesKitsuneTheme ? .kitsuneAppearance : resolvedPlayerSkinAppearance(for: selectedSkin)
         let appearance = activePlayerSkinAppearance
 
         controlsOverlayView.backgroundColor = liquidGlassEnabled
@@ -5594,7 +5594,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     /// the default skin: Classic keeps the standard design and a
     /// user-selected skin takes precedence over this chrome.
     private var usesKitsunePlayerChrome: Bool {
-        LunaTheme.shared.usesKitsuneTheme && activePlayerSkin == .defaultSkin
+        LunaTheme.shared.usesKitsuneTheme
     }
 
     private var kitsuneGold: UIColor { UIColor(red: 0.85, green: 0.69, blue: 0.42, alpha: 1.0) }
@@ -5631,9 +5631,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             container.layer.borderColor = kitsune ? lining.cgColor : nil
         }
 #endif
-        centerPlayPauseButton.layer.borderWidth = kitsune ? 1.2 : 0
+        centerPlayPauseButton.layer.borderWidth = kitsune ? 1.5 : 0
         centerPlayPauseButton.layer.borderColor = kitsune ? lining.cgColor : nil
-        centerPlayPauseButton.layer.cornerRadius = 41
+        centerPlayPauseButton.layer.cornerRadius = 48
         centerPlayPauseButton.layer.cornerCurve = .continuous
         centerPlayPauseButton.layer.masksToBounds = true
         if kitsune {
@@ -5650,7 +5650,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         for button in ringButtons {
             button.layer.borderWidth = kitsune ? 1 : 0
             button.layer.borderColor = kitsune ? gold.withAlphaComponent(0.75).cgColor : nil
-            button.layer.cornerRadius = button === skipBackwardButton || button === skipForwardButton ? 25 : 20
+            button.layer.cornerRadius = button === skipBackwardButton || button === skipForwardButton ? 30 : 20
             button.layer.cornerCurve = .continuous
             button.layer.masksToBounds = true
             if kitsune {
@@ -5676,11 +5676,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         // Bottom-bar captions under each icon (Kitsune only).
         for caption in bottomCaptionLabels {
             caption.isHidden = !kitsune
-            caption.font = kitsune ? kitsuneSerif(size: 10) : .systemFont(ofSize: 10, weight: .medium)
+            caption.font = kitsune ? kitsuneSerif(size: 11) : .systemFont(ofSize: 10, weight: .medium)
             caption.textColor = kitsune ? cream.withAlphaComponent(0.9) : appearance.secondary
             caption.alpha = kitsune && controlsVisible ? 1.0 : 0.0
         }
-        playerTitleLabel.font = kitsune ? kitsuneSerif(size: 19) : .systemFont(ofSize: 17, weight: .semibold)
+        playerTitleLabel.font = kitsune ? kitsuneSerif(size: 22) : .systemFont(ofSize: 17, weight: .semibold)
         playerTitleLabel.textColor = kitsune ? cream : appearance.primary
         playerEpisodeSubtitleLabel.font = kitsune ? kitsuneSerif(size: 12.5) : .systemFont(ofSize: 12, weight: .medium)
         playerEpisodeSubtitleLabel.textColor = kitsune ? gold.withAlphaComponent(0.95) : appearance.secondary
@@ -5806,7 +5806,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let effect = makeEffect(enabled: shouldShowGlass)
         let chromeEffect = makeEffect(enabled: chromeGlassEnabled)
 
-        let glassViews = [centerPlayPauseGlassView, topControlsGlassView, progressGlassView]
+        let glassViews = [centerPlayPauseGlassView]
         if shouldShowGlass {
             glassViews.forEach { $0.isHidden = false }
         }
@@ -5866,9 +5866,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         layer.startPoint = CGPoint(x: 0, y: 0)
         layer.endPoint = CGPoint(x: 1, y: 1)
         layer.locations = [0, 0.5, 1]
-        layer.isHidden = activePlayerSkin == .defaultSkin || activePlayerSkinTintControlsOnly
+        layer.isHidden = LunaTheme.shared.usesKitsuneTheme || activePlayerSkin == .defaultSkin || activePlayerSkinTintControlsOnly
 
-        if activePlayerSkin == .defaultSkin || activePlayerSkinTintControlsOnly {
+        if LunaTheme.shared.usesKitsuneTheme || activePlayerSkin == .defaultSkin || activePlayerSkinTintControlsOnly {
             layer.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
             layer.opacity = 0
             return
@@ -6212,8 +6212,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
             centerPlayPauseButton.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
             centerPlayPauseButton.centerYAnchor.constraint(equalTo: videoContainer.centerYAnchor),
-            centerPlayPauseButton.widthAnchor.constraint(equalToConstant: 82),
-            centerPlayPauseButton.heightAnchor.constraint(equalToConstant: 82),
+            centerPlayPauseButton.widthAnchor.constraint(equalToConstant: 96),
+            centerPlayPauseButton.heightAnchor.constraint(equalToConstant: 96),
 
             loadingIndicator.centerXAnchor.constraint(equalTo: centerPlayPauseButton.centerXAnchor),
             loadingIndicator.centerYAnchor.constraint(equalTo: centerPlayPauseButton.centerYAnchor),
@@ -6248,13 +6248,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
             skipBackwardButton.centerYAnchor.constraint(equalTo: centerPlayPauseButton.centerYAnchor),
             skipBackwardButton.trailingAnchor.constraint(equalTo: centerPlayPauseButton.leadingAnchor, constant: -48),
-            skipBackwardButton.widthAnchor.constraint(equalToConstant: 50),
-            skipBackwardButton.heightAnchor.constraint(equalToConstant: 50),
+            skipBackwardButton.widthAnchor.constraint(equalToConstant: 60),
+            skipBackwardButton.heightAnchor.constraint(equalToConstant: 60),
 
             skipForwardButton.centerYAnchor.constraint(equalTo: centerPlayPauseButton.centerYAnchor),
             skipForwardButton.leadingAnchor.constraint(equalTo: centerPlayPauseButton.trailingAnchor, constant: 48),
-            skipForwardButton.widthAnchor.constraint(equalToConstant: 50),
-            skipForwardButton.heightAnchor.constraint(equalToConstant: 50),
+            skipForwardButton.widthAnchor.constraint(equalToConstant: 60),
+            skipForwardButton.heightAnchor.constraint(equalToConstant: 60),
 
             speedIndicatorLabel.topAnchor.constraint(equalTo: videoContainer.safeAreaLayoutGuide.topAnchor, constant: 20),
             speedIndicatorLabel.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
