@@ -306,8 +306,7 @@ final class SideloadingWireGuardServer: ObservableObject {
         if detectedVPN == .localDevVPN { return true }
         let identity: SideloadingWireGuardIdentity
         if legacy {
-            guard let existing = try? await SideloadingWireGuardVault.shared.loadExisting(),
-                  let existing else { return false }
+            guard let existing = try? await SideloadingWireGuardVault.shared.loadExisting() else { return false }
             identity = existing
         } else {
             identity = .standard
