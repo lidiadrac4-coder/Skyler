@@ -94,6 +94,7 @@ struct LoggerView: View {
     @State private var exportErrorMessage: String?
 
     private var filteredLogs: [LogEntry] {
+        guard isLoggerEnabled else { return [] }
         var logs = loggerManager.logs
 
         if selectedCategory != "All" {
@@ -111,6 +112,7 @@ struct LoggerView: View {
     }
 
     private var availableCategories: [String] {
+        guard isLoggerEnabled else { return ["All"] }
         let categories = Set(loggerManager.logs.map { $0.type }).sorted()
         return ["All"] + categories
     }
@@ -126,6 +128,9 @@ struct LoggerView: View {
                     GlassDetailRow(icon: "waveform", iconColor: .green, title: "Enable Logger") {
                         Toggle("", isOn: $isLoggerEnabled)
                             .labelsHidden()
+                            .onChange(of: isLoggerEnabled) { enabled in
+                                if !enabled { loggerManager.discardVisibleLogs() }
+                            }
                     }
 
                     GlassDivider(leadingInset: 16)
@@ -383,7 +388,8 @@ class LoggerManager: ObservableObject {
     }
 
     @objc private func handleLogNotification(_ notification: Notification) {
-        guard let userInfo = notification.userInfo,
+        guard Logger.isEnabled,
+              let userInfo = notification.userInfo,
               let message = userInfo["message"] as? String,
               let type = userInfo["type"] as? String else { return }
 
@@ -408,6 +414,7 @@ class LoggerManager: ObservableObject {
     }
 
     func addLog(message: String, type: String) {
+        guard Logger.isEnabled else { return }
         let log = LogEntry(timestamp: Date(), message: message, type: Logger.displayCategory(for: type))
         logs.insert(log, at: 0)
 
@@ -423,6 +430,10 @@ class LoggerManager: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.logFlushScheduled = false
+            guard Logger.isEnabled else {
+                self.pendingLogEntries.removeAll(keepingCapacity: true)
+                return
+            }
             guard !self.pendingLogEntries.isEmpty else { return }
 
             let entries = self.pendingLogEntries
@@ -433,6 +444,11 @@ class LoggerManager: ObservableObject {
                 self.logs = Array(self.logs.prefix(self.maxLogs))
             }
         }
+    }
+
+    func discardVisibleLogs() {
+        pendingLogEntries.removeAll(keepingCapacity: true)
+        logs.removeAll()
     }
 
     func clearLogs() {

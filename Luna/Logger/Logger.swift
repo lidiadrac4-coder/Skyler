@@ -54,6 +54,12 @@ enum LunaLedgerOnce {
 class Logger: @unchecked Sendable {
     static let shared = Logger()
 
+    /// Single gate for every visible/persisted log path. Internal crash
+    /// markers (session/playback) are separate state and unaffected.
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: "loggerEnabled") as? Bool ?? true
+    }
+
     enum ExportError: Error {
         case encodingFailed
     }
@@ -223,7 +229,7 @@ class Logger: @unchecked Sendable {
     }
 
     func log(_ message: String, type: String = "General") {
-        guard UserDefaults.standard.object(forKey: "loggerEnabled") as? Bool ?? true else { return }
+        guard Self.isEnabled else { return }
         let timestamp = Date()
 
         if Self.isCrashDiagnosticType(type) || Self.isCrashDiagnosticMessage(message) {
@@ -233,6 +239,7 @@ class Logger: @unchecked Sendable {
             appendToDisk(entry, synchronize: true)
 
             queue.async(flags: .barrier) {
+                guard Self.isEnabled else { return }
                 self.logs.append(entry)
                 if self.logs.count > self.maxLogEntries {
                     self.logs.removeFirst(self.logs.count - self.maxLogEntries)
@@ -255,6 +262,7 @@ class Logger: @unchecked Sendable {
         }
 
         queue.async(flags: .barrier) {
+            guard Self.isEnabled else { return }
 
             let normalizedMessage = Self.redactedSensitiveMessage(message)
                 .replacingOccurrences(of: "\n", with: " ")
@@ -302,13 +310,16 @@ class Logger: @unchecked Sendable {
     /// this writes to disk with `synchronize: true` (file-queue sync plus
     /// `FileHandle.synchronize()`) and updates the in-memory log before
     /// returning, so the entry is already persisted if the process dies
-    /// natively immediately after the call. It is deliberately not gated
-    /// by the `loggerEnabled` preference: a breadcrumb that can be
-    /// silently dropped cannot explain a crash that closes the app.
-    /// Callers must still pass only non-sensitive detail (engine,
+    /// natively immediately after the call. It respects the
+    /// `loggerEnabled` preference like every other log: when the user
+    /// disables the logger, no playback breadcrumbs are recorded or
+    /// shown. (The separate internal playback crash marker still
+    /// records engine/session for AVPlayer fallback, with no visible
+    /// log entry.) Callers must still pass only non-sensitive detail (engine,
     /// scheme/host); the message is redacted here as a second line of
     /// defence.
     func breadcrumb(_ message: String) {
+        guard Self.isEnabled else { return }
         let normalizedMessage = Self.redactedSensitiveMessage(message)
             .replacingOccurrences(of: "\r", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
@@ -339,6 +350,7 @@ class Logger: @unchecked Sendable {
     }
 
     func getLogs() -> String {
+        guard Self.isEnabled else { return "" }
         var result = ""
         queue.sync {
             result = self.formatLogs(self.logs)
@@ -347,6 +359,7 @@ class Logger: @unchecked Sendable {
     }
 
     func getLogsAsync(category: String? = nil) async -> String {
+        guard Self.isEnabled else { return "" }
         return await withCheckedContinuation { continuation in
             queue.async {
                 let selectedCategory = category.flatMap { value -> String? in
@@ -408,7 +421,8 @@ class Logger: @unchecked Sendable {
         }
         let logs = await getLogsAsync(category: selectedCategory)
         var content = logs.isEmpty ? "No logs available." : logs
-        if let crashReport = CrashReportManager.shared.latestCrashReportText(),
+        if Self.isEnabled,
+           let crashReport = CrashReportManager.shared.latestCrashReportText(),
            !crashReport.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             content += "\n\n==== Last Native Crash Report ====\n\n\(crashReport)"
         }
@@ -448,7 +462,7 @@ class Logger: @unchecked Sendable {
     }
 
     private func detectPreviousUncleanShutdown() {
-        guard UserDefaults.standard.object(forKey: "loggerEnabled") as? Bool ?? true else { return }
+        guard Self.isEnabled else { return }
         let marker: String? = fileQueue.sync {
             try? String(contentsOf: sessionMarkerURL, encoding: .utf8)
         }
@@ -462,6 +476,7 @@ class Logger: @unchecked Sendable {
 
         appendToDisk(entry, synchronize: false)
         queue.async(flags: .barrier) {
+            guard Self.isEnabled else { return }
             self.logs.append(entry)
             if self.logs.count > self.maxLogEntries {
                 self.logs.removeFirst(self.logs.count - self.maxLogEntries)
@@ -535,6 +550,7 @@ class Logger: @unchecked Sendable {
 #endif
 
     private func record(_ entry: LogEntry) {
+        guard Self.isEnabled else { return }
         logs.append(entry)
         if logs.count > maxLogEntries {
             logs.removeFirst(logs.count - maxLogEntries)
@@ -648,6 +664,7 @@ class Logger: @unchecked Sendable {
     }
 
     private func appendToDisk(_ entry: LogEntry, synchronize: Bool) {
+        guard Self.isEnabled else { return }
         let write = {
             let line = "[\(self.diskDateFormatter.string(from: entry.timestamp))] [\(entry.type)] \(entry.message)\n"
             guard let data = line.data(using: .utf8) else { return }
