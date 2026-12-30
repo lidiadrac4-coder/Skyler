@@ -3781,7 +3781,7 @@ struct MediaDetailContentView: View {
                             .font(.system(size: 16, weight: .bold))
                             .foregroundColor(kitsuneGold)
                             .frame(width: 40, height: 40)
-                            .background(Circle().fill(KitsuneVisualTheme.kitsune.card.opacity(0.32)))
+                            .background(Circle().fill(Color.clear))
                             .overlay(Circle().stroke(kitsuneGold.opacity(0.8), lineWidth: 1.2))
                             .shadow(color: kitsuneGold.opacity(0.35), radius: 8)
                     }
@@ -3814,8 +3814,10 @@ struct MediaDetailContentView: View {
                             : playButtonCornerRadius,
                         style: .continuous
                     ),
+                    // Uncoloured clear glass under Pandora (user
+                    // 2026-12-30): texture + gold lining only.
                     tint: isKitsuneDetail
-                        ? Color(red: 0.82, green: 0.90, blue: 0.78).opacity(canUseMainPlayButton ? 0.42 : 0.22)
+                        ? Color.clear
                         : Color.white.opacity(canUseMainPlayButton ? 0.35 : 0.12),
                     interactive: true
                 )
@@ -3959,7 +3961,7 @@ struct MediaDetailContentView: View {
                     .background {
                         LunaLiquidGlassSurface(
                             shape: Circle(),
-                            tint: isKitsuneDetail ? Color(red: 0.78, green: 0.86, blue: 0.72).opacity(0.34) : Color.white.opacity(0.08),
+                            tint: isKitsuneDetail ? Color.clear : Color.white.opacity(0.08),
                             interactive: true
                         )
                     }

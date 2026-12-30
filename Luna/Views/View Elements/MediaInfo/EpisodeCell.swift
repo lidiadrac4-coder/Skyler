@@ -249,7 +249,7 @@ struct EpisodeCell: View {
             .padding(12)
             .applyLiquidGlassBackground(
                 cornerRadius: 26,
-                fallbackFill: isKitsune ? Color(red: 0.62, green: 0.76, blue: 0.66).opacity(0.26) : episodeCardTint,
+                fallbackFill: isKitsune ? Color.clear : episodeCardTint,
                 fallbackMaterial: .ultraThinMaterial,
                 realGlass: true
             )
@@ -397,7 +397,7 @@ struct EpisodeCell: View {
             .padding(10)
             .applyLiquidGlassBackground(
                 cornerRadius: 26,
-                fallbackFill: isKitsune ? Color(red: 0.62, green: 0.76, blue: 0.66).opacity(0.26) : episodeCardTint,
+                fallbackFill: isKitsune ? Color.clear : episodeCardTint,
                 fallbackMaterial: .ultraThinMaterial,
                 realGlass: true
             )
@@ -551,7 +551,7 @@ struct EpisodeCell: View {
                         .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                         .frame(width: 44, height: 44)
                         .background {
-                            LunaLiquidGlassSurface(shape: Circle(), tint: Color(red: 0.85, green: 0.90, blue: 0.76).opacity(0.40), interactive: true)
+                            LunaLiquidGlassSurface(shape: Circle(), tint: Color.clear, interactive: true)
                         }
                         .accessibilityHidden(true)
                 }
@@ -562,7 +562,7 @@ struct EpisodeCell: View {
                 // No glassTint: applyLiquidGlassBackground draws it as an
                 // overlay over the whole cell, which darkened artwork
                 // and text. Tint lives in the glass itself only.
-                fallbackFill: isKitsune ? Color(red: 0.62, green: 0.76, blue: 0.66).opacity(0.26) : episodeCardTint,
+                fallbackFill: isKitsune ? Color.clear : episodeCardTint,
                 fallbackMaterial: .ultraThinMaterial,
                 realGlass: true
             )

@@ -1125,7 +1125,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .padding(.vertical, 9)
                 .background {
                     if isKitsune {
-                        LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color(red: 0.78, green: 0.86, blue: 0.72).opacity(0.32), interactive: true)
+                        LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
                     }
                 }
             }

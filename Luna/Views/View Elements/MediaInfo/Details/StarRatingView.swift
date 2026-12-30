@@ -114,13 +114,13 @@ struct StarRatingView: View {
         if let buttonCornerRadius {
             LunaLiquidGlassSurface(
                 shape: RoundedRectangle(cornerRadius: buttonCornerRadius, style: .continuous),
-                tint: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.32) : Color.white.opacity(0.08),
+                tint: isKitsune ? Color.clear : Color.white.opacity(0.08),
                 interactive: true
             )
         } else {
             LunaLiquidGlassSurface(
                 shape: Circle(),
-                tint: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.32) : Color.white.opacity(0.08),
+                tint: isKitsune ? Color.clear : Color.white.opacity(0.08),
                 interactive: true
             )
         }

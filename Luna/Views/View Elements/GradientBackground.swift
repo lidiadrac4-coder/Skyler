@@ -2598,7 +2598,7 @@ enum KitsuneVisualTheme: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .classic: return "Classic"
-        case .kitsune: return "Sakura"
+        case .kitsune: return "Pandora"
         }
     }
 
@@ -2701,14 +2701,49 @@ enum KitsuneThemeAppearance {
 struct KitsuneAppBackdrop: View {
     @ObservedObject private var theme = LunaTheme.shared
 
+    /// One native Pandora artwork per orientation, both 4K sources:
+    /// the supplied portrait image (2160x4800) in portrait and the
+    /// matching generated landscape image (4800x2160) in landscape,
+    /// so rotating never stretches or upscales a portrait crop.
+    /// The persisted theme raw value stays "kitsune"; only the
+    /// user-visible name changed (Sakura -> Pandora).
+    private struct NativeArtwork {
+        let assetName: String
+        let aspectRatio: CGFloat
+        /// Subject centre (clock tower / hourglass / black rabbit),
+        /// kept in frame when the container aspect crops the artwork.
+        let focalPoint: UnitPoint
+    }
+
+    private static let portraitArtwork = NativeArtwork(
+        assetName: "PandoraBackgroundPortrait",
+        aspectRatio: 2160.0 / 4800.0,
+        focalPoint: UnitPoint(x: 0.50, y: 0.45)
+    )
+    private static let landscapeArtwork = NativeArtwork(
+        assetName: "PandoraBackgroundLandscape",
+        aspectRatio: 4800.0 / 2160.0,
+        focalPoint: UnitPoint(x: 0.48, y: 0.42)
+    )
+
 #if canImport(UIKit)
-    /// One shared, downsampled decode of the 3840x2160 artwork.
-    /// Previously every screen instantiated Image("KitsuneBackground")
-    /// at full size, so scrolling composited an oversized 4K layer
-    /// (plus gradient) under every list — a major scroll-lag cost.
-    private static let cachedArtwork: UIImage? = {
-        guard let full = UIImage(named: "KitsuneBackground") else { return nil }
-        let maxDimension: CGFloat = 2560
+    /// Shared downsampled decodes, one per orientation, each decoded
+    /// lazily on first use in that orientation and then cached, so
+    /// launching in portrait never decodes the landscape artwork
+    /// (and vice versa). Previously every screen instantiated the
+    /// full-size image, so scrolling composited an oversized 4K
+    /// layer under every list — a major scroll-lag cost. The
+    /// 3072pt long-edge cap stays above the physical long edge of
+    /// current iPhones/iPads, so the 4K source is not visibly
+    /// downscaled on screen.
+    private static let cachedPortraitArtwork: UIImage? =
+        downsampledArtwork(named: portraitArtwork.assetName)
+    private static let cachedLandscapeArtwork: UIImage? =
+        downsampledArtwork(named: landscapeArtwork.assetName)
+
+    private static func downsampledArtwork(named name: String) -> UIImage? {
+        guard let full = UIImage(named: name) else { return nil }
+        let maxDimension: CGFloat = 3072
         let longest = max(full.size.width, full.size.height) * full.scale
         guard longest > maxDimension else { return full }
         let scale = maxDimension / longest
@@ -2720,22 +2755,27 @@ struct KitsuneAppBackdrop: View {
         return UIGraphicsImageRenderer(size: target, format: format).image { _ in
             full.draw(in: CGRect(origin: .zero, size: target))
         }
-    }()
+    }
+
+    private static func cachedArtwork(for artwork: NativeArtwork) -> UIImage? {
+        artwork.assetName == portraitArtwork.assetName
+            ? cachedPortraitArtwork
+            : cachedLandscapeArtwork
+    }
 #endif
 
-    // designs/Kitsune-Background-4K.png is 3840x2160 (16:9 landscape).
-    // The fox and moon sit in the right third of the frame: the head is
-    // roughly x 0.63-0.79, the body centre about (0.72, 0.38). A centred
-    // scaledToFill in portrait only shows the middle ~26% slice of the
-    // image width, which crops the fox out entirely, so the image is
-    // laid out at fill size and offset to keep that focal point in frame.
-    /// Decode/downsample the artwork synchronously during app init,
-    /// before the first frame, so reopening never shows a few
-    /// seconds of untinted/bright backdrop while the lazy static
-    /// decode runs on first body evaluation.
+    /// Decode/downsample the launch orientation's artwork
+    /// synchronously during app init, before the first frame, so
+    /// reopening never shows a few seconds of untinted/bright
+    /// backdrop while the lazy static decode runs on first body
+    /// evaluation. The other orientation decodes on first rotation
+    /// and is cached from then on.
     static func prewarm() {
 #if canImport(UIKit)
-        _ = cachedArtwork
+        let bounds = UIScreen.main.bounds
+        _ = cachedArtwork(for: bounds.width >= bounds.height
+                            ? landscapeArtwork
+                            : portraitArtwork)
 #endif
     }
 
@@ -2754,9 +2794,6 @@ struct KitsuneAppBackdrop: View {
         )
     }
 
-    private static let sourceAspectRatio: CGFloat = 3840.0 / 2160.0
-    private static let focalPoint = UnitPoint(x: 0.72, y: 0.38)
-
     var body: some View {
         Group {
             if theme.usesCustomBackground, let customImage = theme.customBackgroundImage {
@@ -2764,7 +2801,7 @@ struct KitsuneAppBackdrop: View {
                 // Background). Centre-cropped scaledToFill covers the
                 // whole screen in portrait and landscape whatever the
                 // source aspect ratio; the same readability gradient
-                // as the Kitsune artwork sits over it.
+                // as the Pandora artwork sits over it.
                 GeometryReader { proxy in
                     ZStack {
                         KitsuneVisualTheme.kitsune.background
@@ -2782,38 +2819,48 @@ struct KitsuneAppBackdrop: View {
                 GeometryReader { proxy in
                     let width = max(proxy.size.width, 1)
                     let height = max(proxy.size.height, 1)
-                    let displayedWidth = max(width, height * Self.sourceAspectRatio)
-                    let displayedHeight = displayedWidth / Self.sourceAspectRatio
-                    // Place the fox just right of centre in portrait (so
-                    // large titles on the left stay clear of it), clamped
-                    // so the image always covers the screen.
+                    // Orientation is read from the container itself,
+                    // so rotation, split view and window resizing all
+                    // swap to the matching 4K artwork immediately —
+                    // no stale stretched portrait image in landscape.
+                    let artwork = width >= height
+                        ? Self.landscapeArtwork
+                        : Self.portraitArtwork
+                    // Cover-fit without distortion: scale to the
+                    // larger requirement, then offset so the focal
+                    // point sits at the same relative position in
+                    // the container, clamped so the artwork always
+                    // covers the whole container.
+                    let displayedWidth = max(width, height * artwork.aspectRatio)
+                    let displayedHeight = displayedWidth / artwork.aspectRatio
                     let offsetX = min(0, max(width - displayedWidth,
-                                             width * 0.55 - displayedWidth * Self.focalPoint.x))
+                                             width * artwork.focalPoint.x
+                                                - displayedWidth * artwork.focalPoint.x))
                     let offsetY = min(0, max(height - displayedHeight,
-                                             height * 0.42 - displayedHeight * Self.focalPoint.y))
+                                             height * artwork.focalPoint.y
+                                                - displayedHeight * artwork.focalPoint.y))
 
                     ZStack(alignment: .topLeading) {
                         KitsuneVisualTheme.kitsune.background
-                        // Bundled asset (3840x2160 JPEG derived from
-                        // designs/Kitsune-Background-4K.png), not a remote
-                        // download: the fox must be visible immediately and
-                        // offline, on every screen, with no network fetch.
+                        // Bundled 4K asset for this orientation, not a
+                        // remote download: the artwork must be visible
+                        // immediately and offline, on every screen.
 #if canImport(UIKit)
-                        if let artwork = Self.cachedArtwork {
-                            Image(uiImage: artwork)
+                        if let image = Self.cachedArtwork(for: artwork) {
+                            Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: displayedWidth, height: displayedHeight)
                                 .offset(x: offsetX, y: offsetY)
                         } else {
-                            Image("KitsuneBackground")
+                            Image(artwork.assetName)
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: displayedWidth, height: displayedHeight)
                                 .offset(x: offsetX, y: offsetY)
                         }
 #else
-                        Image("KitsuneBackground")
+                        Image(artwork.assetName)
                             .resizable()
                             .scaledToFill()
                             .frame(width: displayedWidth, height: displayedHeight)
