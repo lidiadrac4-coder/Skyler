@@ -555,12 +555,17 @@ private struct AppHubHandleView: View {
     let onDragEnded: () -> Void
 
     @ObservedObject private var theme = LunaTheme.shared
-    @GestureState private var dragOffsetY: CGFloat = 0
+    // Plain @State, not @GestureState: GestureState resets to 0
+    // the instant the drag ends, before the committed position
+    // reaches this view, so the handle flickered back to its old
+    // place for a frame. Holding the offset until baseCenterY
+    // actually changes keeps it solid and still.
+    @State private var dragOffsetY: CGFloat = 0
     @State private var intent: AppHubDragIntent = .undecided
     @State private var beganNotified = false
 
     private var clampedOffsetY: CGFloat {
-        guard intent == .reposition, !isExpanded else { return 0 }
+        guard !isExpanded, intent != .pull else { return 0 }
         let target = min(max(baseCenterY + dragOffsetY, track.lowerBound), track.upperBound)
         return target - baseCenterY
     }
@@ -584,7 +589,6 @@ private struct AppHubHandleView: View {
             }
             .offset(x: -inwardSign * AppHubMetrics.handleOverhang)
             .opacity(opacity)
-            .scaleEffect(y: 1)
             // 44pt-wide hit area (was 32) so it is easy to grab at the edge.
             .frame(width: max(AppHubMetrics.hitWidth, 44), height: max(AppHubMetrics.hitHeight, 72), alignment: inwardSign < 0 ? .trailing : .leading)
             .contentShape(Rectangle())
@@ -594,17 +598,28 @@ private struct AppHubHandleView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Quick Actions")
             .accessibilityHint("Opens Settings shortcuts. Drag to move.")
-            .animation(.spring(response: 0.32, dampingFraction: 0.8), value: isExpanded)
+            // No animation on the handle at all: a spring here
+            // interpolated the drag offset, stretching/flickering
+            // the capsule while moving it up or down.
+            .transaction { $0.animation = nil }
             .position(x: centerX, y: baseCenterY)
             .offset(y: clampedOffsetY)
+            .onChange(of: baseCenterY) { _ in
+                // Committed position arrived; the held drag offset
+                // would double-apply, so clear it in the same
+                // unanimated transaction.
+                dragOffsetY = 0
+            }
     }
 
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 6)
-            .updating($dragOffsetY) { value, state, _ in
-                state = value.translation.height
-            }
             .onChanged { value in
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    dragOffsetY = value.translation.height
+                }
                 if !beganNotified {
                     beganNotified = true
                     onDragBegan()
@@ -620,7 +635,12 @@ private struct AppHubHandleView: View {
             }
             .onEnded { value in
                 if intent == .reposition {
+                    // Hold the final offset until baseCenterY
+                    // updates (onChange clears it) — no snap-back.
+                    dragOffsetY = value.translation.height
                     onCommit(baseCenterY + value.translation.height)
+                } else {
+                    dragOffsetY = 0
                 }
                 intent = .undecided
                 beganNotified = false
@@ -647,7 +667,8 @@ private struct AppHubHandleGlass: View, Equatable {
                             .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.85), lineWidth: 1)
                     }
             }
-            .shadow(color: .black.opacity(0.4), radius: 6, x: inwardSign * 2, y: 0)
+            // No shadow: its redraw trailed behind the capsule
+            // during vertical drags, reading as separated lines.
     }
 }
 

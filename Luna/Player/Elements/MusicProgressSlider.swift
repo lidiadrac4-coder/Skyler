@@ -103,16 +103,11 @@ struct MusicProgressSlider<T: BinaryFloatingPoint>: View {
                     .overlay(alignment: .leading) {
                         if kitsuneStyle {
                             let fraction = CGFloat(max(0, min(localRealProgress + localTempProgress, 1)))
-                            ZStack {
-                                Circle()
-                                    .fill(Color(red: 0.10, green: 0.11, blue: 0.24).opacity(0.85))
-                                    .overlay(Circle().strokeBorder(activeFillColor, lineWidth: 1.5))
-                                Text("\u{273F}")
-                                    .font(.system(size: isActive ? 13 : 11))
-                                    .foregroundColor(Color(red: 0.96, green: 0.72, blue: 0.78))
-                            }
-                                .frame(width: isActive ? 24 : 20, height: isActive ? 24 : 20)
-                                .offset(x: max(0, min(fraction * bounds.size.width - 10, bounds.size.width - 20)))
+                            // Circular sakura in a liquid-glass bubble:
+                            // small at rest, grows while touched.
+                            SakuraGlassThumb(isActive: isActive)
+                                .frame(width: isActive ? 42 : 27, height: isActive ? 42 : 27)
+                                .offset(x: max(0, min(fraction * bounds.size.width - (isActive ? 21 : 13.5), bounds.size.width - (isActive ? 42 : 27))))
                                 .allowsHitTesting(false)
                         }
                     }
@@ -231,5 +226,42 @@ struct MusicProgressSlider<T: BinaryFloatingPoint>: View {
         } else {
             return String(format: "%02d:%02d", m, s)
         }
+    }
+}
+
+
+/// Five-petal sakura inside a circular liquid-glass bubble
+/// (real glassEffect on iOS 26 via `lunaLiquidGlass`).
+private struct SakuraGlassThumb: View {
+    let isActive: Bool
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<5, id: \.self) { petal in
+                Ellipse()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.82, blue: 0.88),
+                                Color(red: 0.96, green: 0.55, blue: 0.68)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: isActive ? 13 : 8.5, height: isActive ? 19 : 12.5)
+                    .offset(y: isActive ? -8.5 : -5.5)
+                    .rotationEffect(.degrees(Double(petal) * 72))
+            }
+            Circle()
+                .fill(Color(red: 0.98, green: 0.80, blue: 0.45))
+                .frame(width: isActive ? 7 : 4.5, height: isActive ? 7 : 4.5)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .lunaLiquidGlass(
+            in: Circle(),
+            tint: Color(red: 0.96, green: 0.62, blue: 0.72).opacity(0.16),
+            interactive: true
+        )
     }
 }

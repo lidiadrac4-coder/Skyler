@@ -840,7 +840,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         b.accessibilityIdentifier = "player.episodes"
         b.translatesAutoresizingMaskIntoConstraints = false
         let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        let img = UIImage(systemName: "list.bullet.rectangle", withConfiguration: cfg)
+        let img = UIImage(systemName: "rectangle.stack", withConfiguration: cfg)
         b.setImage(img, for: .normal)
         b.tintColor = .white
         b.alpha = 0.0
@@ -852,7 +852,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
         let configuration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        button.setImage(UIImage(systemName: "rectangle.stack.fill", withConfiguration: configuration), for: .normal)
+        button.setImage(UIImage(systemName: "square.stack.3d.up", withConfiguration: configuration), for: .normal)
         button.tintColor = .white
         button.alpha = 0.0
         button.isHidden = true
@@ -866,7 +866,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
         let configuration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        button.setImage(UIImage(systemName: "gauge.with.dots.needle.67percent", withConfiguration: configuration), for: .normal)
+        button.setImage(UIImage(systemName: "gauge.with.needle", withConfiguration: configuration), for: .normal)
         button.tintColor = .white
         button.alpha = 0.0
         button.isHidden = true
@@ -5613,6 +5613,48 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     /// a speed pill, sakura/gold Skip Intro pill and gold vertical
     /// brightness/volume sliders. Classic / user skins remove the
     /// lining and captions and restore system fonts and colours.
+    /// Real liquid-glass orb behind a single control button.
+    /// The button itself stays clear; the glass carries the
+    /// single gold lining. No flat indigo fill, no double ring.
+    private func setSakuraGlassOrb(on button: UIButton, cornerRadius: CGFloat, enabled: Bool) {
+        let tag = 918_273
+        let existing = button.viewWithTag(tag) as? UIVisualEffectView
+        guard enabled else {
+            existing?.isHidden = true
+            existing?.effect = nil
+            return
+        }
+        let glass = existing ?? {
+            let view = UIVisualEffectView(effect: nil)
+            view.tag = tag
+            view.isUserInteractionEnabled = false
+            view.translatesAutoresizingMaskIntoConstraints = false
+            button.insertSubview(view, at: 0)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: button.trailingAnchor),
+                view.topAnchor.constraint(equalTo: button.topAnchor),
+                view.bottomAnchor.constraint(equalTo: button.bottomAnchor)
+            ])
+            return view
+        }()
+        glass.isHidden = false
+        glass.clipsToBounds = true
+        glass.layer.cornerRadius = cornerRadius
+        glass.layer.cornerCurve = .continuous
+        glass.layer.borderWidth = 1
+        glass.layer.borderColor = kitsuneGold.withAlphaComponent(0.55).cgColor
+        if #available(iOS 26.0, *) {
+            let effect = UIGlassEffect(style: .clear)
+            effect.isInteractive = true
+            effect.tintColor = kitsuneIndigo.withAlphaComponent(0.22)
+            glass.effect = effect
+        } else {
+            glass.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+        }
+        button.sendSubviewToBack(glass)
+    }
+
     private func applyKitsunePlayerChrome(appearance: PlayerSkinAppearance, liquidGlassEnabled: Bool) {
         let kitsune = liquidGlassEnabled
         let gold = kitsuneGold
@@ -5631,8 +5673,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             container.layer.borderColor = kitsune ? lining.cgColor : nil
         }
 #endif
-        centerPlayPauseButton.layer.borderWidth = kitsune ? 1.5 : 0
-        centerPlayPauseButton.layer.borderColor = kitsune ? lining.cgColor : nil
+        // No ring on the button itself: the glass orb behind it
+        // carries the single lining (the old inner ring doubled it).
+        centerPlayPauseButton.layer.borderWidth = 0
+        centerPlayPauseButton.layer.borderColor = nil
+        centerPlayPauseGlassView.layer.borderColor = kitsune
+            ? gold.withAlphaComponent(0.55).cgColor : nil
         centerPlayPauseButton.layer.cornerRadius = 48
         centerPlayPauseButton.layer.cornerCurve = .continuous
         centerPlayPauseButton.layer.masksToBounds = true
@@ -5647,31 +5693,45 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #if os(iOS)
         ringButtons.append(playbackLockButton)
 #endif
+        // Elegant split: floating controls (close/lock/PiP/cast and
+        // the transport skips) are individual liquid-glass orbs;
+        // bottom-bar controls are bare gold icons with captions
+        // sitting directly on the glass rail — no flat filled
+        // circles inside the bar.
+        let bottomBarButtons: [UIButton] = [
+            subtitleButton, servicesButton, episodeBrowserButton,
+            audioButton, performanceOverlayButton
+        ]
         for button in ringButtons {
-            button.layer.borderWidth = kitsune ? 1 : 0
-            button.layer.borderColor = kitsune ? gold.withAlphaComponent(0.75).cgColor : nil
-            button.layer.cornerRadius = button === skipBackwardButton || button === skipForwardButton ? 30 : 20
+            let isTransport = button === skipBackwardButton || button === skipForwardButton
+            let isBottom = bottomBarButtons.contains(where: { $0 === button })
+            let radius: CGFloat = isTransport ? 30 : (isBottom ? 26 : 20)
+            button.layer.borderWidth = 0
+            button.layer.borderColor = nil
+            button.layer.cornerRadius = radius
             button.layer.cornerCurve = .continuous
-            button.layer.masksToBounds = true
+            button.layer.masksToBounds = false
+            button.backgroundColor = .clear
             if kitsune {
-                button.backgroundColor = kitsuneIndigo.withAlphaComponent(0.35)
                 button.tintColor = gold
-            } else {
-                button.backgroundColor = .clear
             }
+            // Approved design: every bottom control is its own
+            // circular liquid-glass orb, caption below it.
+            setSakuraGlassOrb(on: button, cornerRadius: radius, enabled: kitsune)
         }
         if kitsune && !castButton.isEnabled {
             castButton.tintColor = gold.withAlphaComponent(0.35)
         }
         // Speed is a text pill under Kitsune, the hare icon otherwise.
-        speedButton.layer.borderWidth = kitsune ? 1 : 0
-        speedButton.layer.borderColor = kitsune ? gold.withAlphaComponent(0.75).cgColor : nil
-        speedButton.layer.cornerRadius = 20
+        speedButton.layer.borderWidth = 0
+        speedButton.layer.borderColor = nil
+        speedButton.layer.cornerRadius = 26
         speedButton.layer.cornerCurve = .continuous
-        speedButton.layer.masksToBounds = true
-        speedButton.backgroundColor = kitsune ? kitsuneIndigo.withAlphaComponent(0.35) : .clear
+        speedButton.layer.masksToBounds = false
+        speedButton.backgroundColor = .clear
+        setSakuraGlassOrb(on: speedButton, cornerRadius: 26, enabled: kitsune)
         speedButton.setTitleColor(kitsune ? cream : appearance.primary, for: .normal)
-        speedButton.titleLabel?.font = kitsune ? kitsuneSerif(size: 14) : .systemFont(ofSize: 14, weight: .semibold)
+        speedButton.titleLabel?.font = kitsune ? kitsuneSerif(size: 13) : .systemFont(ofSize: 14, weight: .semibold)
         updateSpeedPillTitle()
         // Bottom-bar captions under each icon (Kitsune only).
         for caption in bottomCaptionLabels {
@@ -5697,7 +5757,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         speedIndicatorLabel.font = kitsune ? kitsuneSerif(size: 15) : .systemFont(ofSize: 13, weight: .semibold)
         speedIndicatorLabel.textColor = kitsune ? cream : appearance.primary
         speedIndicatorLabel.backgroundColor = kitsune
-            ? kitsuneIndigo.withAlphaComponent(0.55)
+            ? kitsuneIndigo.withAlphaComponent(0.18)
             : (activePlayerSkin == .defaultSkin ? UIColor(white: 0.2, alpha: 0.8) : appearance.secondary.withAlphaComponent(0.24))
         speedIndicatorLabel.layer.borderWidth = kitsune ? 1 : 0
         speedIndicatorLabel.layer.borderColor = kitsune ? lining.cgColor : nil
@@ -5708,6 +5768,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             : UIColor.black.withAlphaComponent(0.55)
         metalPerformanceOverlayLabel.layer.borderWidth = kitsune ? 0 : 0
         updatePerformanceOverlayButtonAppearance()
+        updatePerformanceSakuraBadge(kitsune: kitsune)
 #if !os(tvOS)
         if kitsune {
             brightnessIcon.tintColor = gold
@@ -5720,7 +5781,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             volumeSlider.thumbTintColor = cream
             // Skip Intro: sakura/gold serif on indigo glass.
             if var configuration = skipButton.configuration {
-                configuration.baseBackgroundColor = kitsuneIndigo.withAlphaComponent(0.45)
+                configuration.baseBackgroundColor = .clear
                 configuration.baseForegroundColor = kitsuneSakura
                 configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
                     var attributes = attributes
@@ -5731,8 +5792,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 skipButton.configuration = configuration
             }
             skipButton.tintColor = gold
-            skipButton.layer.borderWidth = 1
-            skipButton.layer.borderColor = lining.cgColor
+            skipButton.layer.borderWidth = 0
+            skipButton.layer.borderColor = nil
             skipButton.layer.cornerRadius = 20
             skipButton.layer.cornerCurve = .continuous
             skipButton.layer.masksToBounds = true
@@ -5745,6 +5806,75 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             }
         }
 #endif
+    }
+
+
+    /// Tiny sakura under the performance gauge, per the approved
+    /// design (gauge + blossom in one circular glass orb).
+    private func updatePerformanceSakuraBadge(kitsune: Bool) {
+        let tag = 918_274
+        let badge = performanceOverlayButton.viewWithTag(tag) as? UILabel ?? {
+            let label = UILabel()
+            label.tag = tag
+            label.text = "\u{273F}"
+            label.font = .systemFont(ofSize: 11)
+            label.textColor = UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1)
+            label.textAlignment = .center
+            label.isUserInteractionEnabled = false
+            label.translatesAutoresizingMaskIntoConstraints = false
+            performanceOverlayButton.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: performanceOverlayButton.centerXAnchor),
+                label.bottomAnchor.constraint(equalTo: performanceOverlayButton.bottomAnchor, constant: -3)
+            ])
+            return label
+        }()
+        badge.isHidden = !kitsune
+    }
+
+    /// Redesigned 10s skip glyph: gold crescent arc around serif
+    /// seconds with a sakura petal, drawn for the glass orb.
+    private func sakuraSkipImage(seconds: Int, forward: Bool) -> UIImage {
+        let size = CGSize(width: 44, height: 44)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let center = CGPoint(x: 22, y: 22)
+            cg.setStrokeColor(kitsuneGold.cgColor)
+            cg.setLineWidth(2.4)
+            cg.setLineCap(.round)
+            // Crescent arc opening toward the seek direction.
+            let start: CGFloat = forward ? -0.55 * .pi : 0.45 * .pi
+            let end: CGFloat = forward ? 0.75 * .pi : 1.75 * .pi
+            cg.addArc(center: center, radius: 17, startAngle: start, endAngle: end, clockwise: forward)
+            cg.strokePath()
+            // Arrowhead at the arc end.
+            let tipAngle = forward ? start : end
+            let tip = CGPoint(x: center.x + 17 * cos(tipAngle), y: center.y + 17 * sin(tipAngle))
+            cg.setFillColor(kitsuneGold.cgColor)
+            cg.move(to: tip)
+            cg.addLine(to: CGPoint(x: tip.x + (forward ? -7 : 7), y: tip.y - 1))
+            cg.addLine(to: CGPoint(x: tip.x + (forward ? -1 : 1), y: tip.y + 7))
+            cg.closePath()
+            cg.fillPath()
+            let text = "\(seconds)" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: kitsuneSerif(size: 15),
+                .foregroundColor: kitsuneCream
+            ]
+            let textSize = text.size(withAttributes: attributes)
+            text.draw(
+                at: CGPoint(x: center.x - textSize.width / 2, y: center.y - textSize.height / 2 - 2),
+                withAttributes: attributes
+            )
+            let petal = "\u{273F}" as NSString
+            petal.draw(
+                at: CGPoint(x: center.x - 5, y: center.y + 6),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 9),
+                    .foregroundColor: kitsuneSakura
+                ]
+            )
+        }.withRenderingMode(.alwaysOriginal)
     }
 
     /// Speed pill text reflects the current rate (Kitsune); other
@@ -5774,9 +5904,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         performanceOverlayButton.isSelected = enabled
         if usesKitsunePlayerChrome {
             performanceOverlayButton.tintColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.55)
-            performanceOverlayButton.backgroundColor = enabled
-                ? kitsuneGold.withAlphaComponent(0.22)
-                : kitsuneIndigo.withAlphaComponent(0.35)
+            performanceOverlayButton.backgroundColor = .clear
             performanceCaptionLabel.textColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.9)
         } else {
             performanceOverlayButton.tintColor = enabled ? .systemGreen : .white
@@ -5787,7 +5915,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private func updatePlayerLiquidGlassEffects(animated: Bool = false) {
         let shouldShowGlass = activePlayerLiquidGlassEnabled && controlsVisible
-        let shouldShowBottomGlass = shouldShowGlass && supportsSharedPlayerControls
+        let shouldShowBottomGlass = shouldShowGlass && supportsSharedPlayerControls && !usesKitsunePlayerChrome
         // Surfaces that can outlive the controls (performance panel,
         // menus, Skip Intro, brightness/volume sliders) keep their
         // glass whenever the Kitsune chrome is active.
@@ -5796,9 +5924,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         func makeEffect(enabled: Bool) -> UIVisualEffect? {
             guard enabled else { return nil }
             if #available(iOS 26.0, *) {
-                let glass = UIGlassEffect(style: .regular)
+                // Clear glass, lightly tinted: the regular style at
+                // 0.35 indigo read as flat dark plastic over the
+                // letterbox. Clear glass refracts the video and
+                // keeps a visible specular edge on black.
+                let glass = UIGlassEffect(style: .clear)
                 glass.isInteractive = true
-                glass.tintColor = kitsuneIndigo.withAlphaComponent(0.35)
+                glass.tintColor = kitsuneIndigo.withAlphaComponent(0.22)
                 return glass
             }
             return UIBlurEffect(style: .systemUltraThinMaterialDark)
@@ -6273,8 +6405,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             vlcSubtitleOverlayLabel.leadingAnchor.constraint(equalTo: progressContainer.leadingAnchor, constant: 12),
             vlcSubtitleOverlayLabel.trailingAnchor.constraint(equalTo: progressContainer.trailingAnchor, constant: -12),
 
-            subtitleButton.widthAnchor.constraint(equalToConstant: 40),
-            subtitleButton.heightAnchor.constraint(equalToConstant: 40)
+            subtitleButton.widthAnchor.constraint(equalToConstant: 52),
+            subtitleButton.heightAnchor.constraint(equalToConstant: 52)
         ])
         if !supportsSharedPlayerControls {
             subtitleButton.bottomAnchor.constraint(equalTo: progressContainer.topAnchor, constant: -8).isActive = true
@@ -6325,16 +6457,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 bottomControlsGlassView.topAnchor.constraint(equalTo: bottomControlsStackView.topAnchor, constant: -8),
                 bottomControlsGlassView.bottomAnchor.constraint(equalTo: bottomControlsStackView.bottomAnchor, constant: 8),
 
-                servicesButton.widthAnchor.constraint(equalToConstant: 40),
-                servicesButton.heightAnchor.constraint(equalToConstant: 40),
-                episodeBrowserButton.widthAnchor.constraint(equalToConstant: 40),
-                episodeBrowserButton.heightAnchor.constraint(equalToConstant: 40),
-                performanceOverlayButton.widthAnchor.constraint(equalToConstant: 40),
-                performanceOverlayButton.heightAnchor.constraint(equalToConstant: 40),
-                audioButton.widthAnchor.constraint(equalToConstant: 40),
-                audioButton.heightAnchor.constraint(equalToConstant: 40),
-                speedButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 58),
-                speedButton.heightAnchor.constraint(equalToConstant: 40)
+                servicesButton.widthAnchor.constraint(equalToConstant: 52),
+                servicesButton.heightAnchor.constraint(equalToConstant: 52),
+                episodeBrowserButton.widthAnchor.constraint(equalToConstant: 52),
+                episodeBrowserButton.heightAnchor.constraint(equalToConstant: 52),
+                performanceOverlayButton.widthAnchor.constraint(equalToConstant: 52),
+                performanceOverlayButton.heightAnchor.constraint(equalToConstant: 52),
+                audioButton.widthAnchor.constraint(equalToConstant: 52),
+                audioButton.heightAnchor.constraint(equalToConstant: 52),
+                speedButton.widthAnchor.constraint(equalToConstant: 52),
+                speedButton.heightAnchor.constraint(equalToConstant: 52)
             ])
         }
 #if !os(tvOS)
@@ -6441,8 +6573,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let forwardImage = UIImage(systemName: "goforward.\(seconds)", withConfiguration: cfg)
             ?? UIImage(systemName: "goforward", withConfiguration: cfg)
             ?? UIImage(systemName: "forward.fill", withConfiguration: cfg)
-        skipBackwardButton.setImage(backwardImage, for: .normal)
-        skipForwardButton.setImage(forwardImage, for: .normal)
+        if usesKitsunePlayerChrome {
+            skipBackwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: false), for: .normal)
+            skipForwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: true), for: .normal)
+        } else {
+            skipBackwardButton.setImage(backwardImage, for: .normal)
+            skipForwardButton.setImage(forwardImage, for: .normal)
+        }
         skipBackwardButton.accessibilityLabel = "Seek Back \(seconds) Seconds"
         skipForwardButton.accessibilityLabel = "Seek Forward \(seconds) Seconds"
     }

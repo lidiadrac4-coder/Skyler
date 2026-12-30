@@ -43,15 +43,17 @@ private enum IOSAVPlayerControlStyle {
             return
         }
         if #available(iOS 26.0, *) {
-            let glass = UIGlassEffect(style: .regular)
+            // Clear glass, lightly tinted — regular glass at 0.35
+            // indigo read as flat dark plastic over the letterbox.
+            let glass = UIGlassEffect(style: .clear)
             glass.isInteractive = true
-            glass.tintColor = UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.35)
+            glass.tintColor = UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.22)
             view.effect = glass
         } else {
             view.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
         }
         view.layer.borderWidth = 1
-        view.layer.borderColor = gold.withAlphaComponent(0.85).cgColor
+        view.layer.borderColor = gold.withAlphaComponent(0.55).cgColor
     }
 
     static func configuration(
@@ -78,21 +80,14 @@ private enum IOSAVPlayerControlStyle {
         configuration.imagePlacement = imagePlacement
         configuration.titleAlignment = .center
         configuration.baseForegroundColor = kitsune ? gold : .white
-        if clearBackground && kitsune {
-            // The real glass backing view behind the button shows through.
+        if kitsune {
+            // Bare gold icon/caption on the real glass rail or orb
+            // behind it — no flat filled circle, no double lining.
             configuration.baseBackgroundColor = .clear
-        } else if insideGlassBar && kitsune {
-            configuration.baseBackgroundColor = indigoGlass.withAlphaComponent(0.32)
         } else {
-            configuration.baseBackgroundColor = kitsune ? indigoGlass : UIColor.black.withAlphaComponent(0.46)
+            configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.46)
         }
         configuration.cornerStyle = .capsule
-        if kitsune && !clearBackground {
-            // Clear buttons sit on a real glass backing that carries
-            // the gold lining; stroking both would double it.
-            configuration.background.strokeColor = gold.withAlphaComponent(0.85)
-            configuration.background.strokeWidth = 1
-        }
         if title != nil {
             let font = serifFont(size: titlePointSize)
             let color = labelColor
@@ -111,6 +106,90 @@ private enum IOSAVPlayerControlStyle {
         return configuration
     }
 
+
+    /// Circular sakura blossom inside a translucent glass bubble
+    /// (specular highlight + gold ring) for the scrubber thumb.
+    static func sakuraThumbImage(diameter: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: diameter, height: diameter)).image { context in
+            let cg = context.cgContext
+            let rect = CGRect(x: 1, y: 1, width: diameter - 2, height: diameter - 2)
+            // Glass bubble.
+            UIColor(red: 0.96, green: 0.62, blue: 0.72, alpha: 0.20).setFill()
+            UIBezierPath(ovalIn: rect).fill()
+            gold.withAlphaComponent(0.85).setStroke()
+            let ring = UIBezierPath(ovalIn: rect)
+            ring.lineWidth = 1.2
+            ring.stroke()
+            // Specular highlight.
+            UIColor.white.withAlphaComponent(0.35).setFill()
+            UIBezierPath(ovalIn: CGRect(
+                x: diameter * 0.22, y: diameter * 0.12,
+                width: diameter * 0.34, height: diameter * 0.18
+            )).fill()
+            // Five petals.
+            let center = CGPoint(x: diameter / 2, y: diameter / 2)
+            for petal in 0..<5 {
+                cg.saveGState()
+                cg.translateBy(x: center.x, y: center.y)
+                cg.rotate(by: CGFloat(petal) * 72 * .pi / 180)
+                UIColor(red: 0.97, green: 0.66, blue: 0.76, alpha: 0.95).setFill()
+                UIBezierPath(ovalIn: CGRect(
+                    x: -diameter * 0.13, y: -diameter * 0.34,
+                    width: diameter * 0.26, height: diameter * 0.34
+                )).fill()
+                cg.restoreGState()
+            }
+            UIColor(red: 0.98, green: 0.80, blue: 0.45, alpha: 1).setFill()
+            let core = diameter * 0.09
+            UIBezierPath(ovalIn: CGRect(
+                x: center.x - core, y: center.y - core,
+                width: core * 2, height: core * 2
+            )).fill()
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    /// Redesigned 10s skip glyph: gold crescent arc, serif
+    /// seconds, sakura petal — matching the MPV player.
+    static func sakuraSkipImage(seconds: Int, forward: Bool) -> UIImage {
+        let size = CGSize(width: 44, height: 44)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let center = CGPoint(x: 22, y: 22)
+            cg.setStrokeColor(gold.cgColor)
+            cg.setLineWidth(2.4)
+            cg.setLineCap(.round)
+            let start: CGFloat = forward ? -0.55 * .pi : 0.45 * .pi
+            let end: CGFloat = forward ? 0.75 * .pi : 1.75 * .pi
+            cg.addArc(center: center, radius: 17, startAngle: start, endAngle: end, clockwise: forward)
+            cg.strokePath()
+            let tipAngle = forward ? start : end
+            let tip = CGPoint(x: center.x + 17 * cos(tipAngle), y: center.y + 17 * sin(tipAngle))
+            cg.setFillColor(gold.cgColor)
+            cg.move(to: tip)
+            cg.addLine(to: CGPoint(x: tip.x + (forward ? -7 : 7), y: tip.y - 1))
+            cg.addLine(to: CGPoint(x: tip.x + (forward ? -1 : 1), y: tip.y + 7))
+            cg.closePath()
+            cg.fillPath()
+            let text = "\(seconds)" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: serifFont(size: 15),
+                .foregroundColor: cream
+            ]
+            let textSize = text.size(withAttributes: attributes)
+            text.draw(
+                at: CGPoint(x: center.x - textSize.width / 2, y: center.y - textSize.height / 2 - 2),
+                withAttributes: attributes
+            )
+            ("\u{273F}" as NSString).draw(
+                at: CGPoint(x: center.x - 5, y: center.y + 6),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 9),
+                    .foregroundColor: UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1)
+                ]
+            )
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
     static func applyShadow(to button: UIButton) {
         button.layer.shadowColor = UIColor.black.cgColor
         button.layer.shadowOpacity = 0.42
@@ -119,10 +198,10 @@ private enum IOSAVPlayerControlStyle {
     }
 
     static func applyChrome(to view: UIView) {
-        view.backgroundColor = kitsune ? indigoGlass : UIColor.black.withAlphaComponent(0.46)
+        view.backgroundColor = kitsune ? UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.18) : UIColor.black.withAlphaComponent(0.46)
         view.layer.cornerRadius = 22
         view.layer.borderWidth = kitsune ? 1 : 0
-        view.layer.borderColor = kitsune ? gold.withAlphaComponent(0.85).cgColor : nil
+        view.layer.borderColor = kitsune ? gold.withAlphaComponent(0.55).cgColor : nil
         view.layer.cornerCurve = .continuous
         view.layer.shadowColor = UIColor.black.cgColor
         view.layer.shadowOpacity = 0.42
@@ -3760,21 +3839,21 @@ private final class IOSAVPlayerMediaControlsController {
         )
         configureMenuButton(
             audioButton,
-            imageName: "speaker.wave.2.fill",
+            imageName: "speaker.wave.2",
             label: "Audio",
             accessibilityLabel: "Audio tracks",
             accessibilityIdentifier: "AVPlayer.Audio"
         )
         configureMenuButton(
             speedButton,
-            imageName: "hare.fill",
+            imageName: "gauge.with.dots.needle.50percent",
             label: "Speed",
             accessibilityLabel: "Playback speed",
             accessibilityIdentifier: "AVPlayer.Speed"
         )
         configureChromeButton(
             servicesButton,
-            imageName: "rectangle.stack.fill",
+            imageName: "square.stack.3d.up",
             label: "Source",
             accessibilityLabel: "Choose another source"
         ) { [weak self] in
@@ -3786,7 +3865,7 @@ private final class IOSAVPlayerMediaControlsController {
 
         configureChromeButton(
             episodeBrowserButton,
-            imageName: "list.bullet.rectangle",
+            imageName: "rectangle.stack",
             label: "Episodes",
             accessibilityLabel: "Browse episodes"
         ) { [weak self] in
@@ -3848,6 +3927,15 @@ private final class IOSAVPlayerMediaControlsController {
             self?.seek(by: 10)
         }
 
+        if IOSAVPlayerControlStyle.kitsune {
+            var rewindConfiguration = rewindButton.configuration ?? .plain()
+            rewindConfiguration.image = IOSAVPlayerControlStyle.sakuraSkipImage(seconds: 10, forward: false)
+            rewindButton.configuration = rewindConfiguration
+            var forwardConfiguration = forwardButton.configuration ?? .plain()
+            forwardConfiguration.image = IOSAVPlayerControlStyle.sakuraSkipImage(seconds: 10, forward: true)
+            forwardButton.configuration = forwardConfiguration
+        }
+
         titleLabel.text = title.isEmpty ? "Now Playing" : title
         titleLabel.textColor = IOSAVPlayerControlStyle.labelColor
         titleLabel.font = IOSAVPlayerControlStyle.serifFont(
@@ -3874,20 +3962,14 @@ private final class IOSAVPlayerMediaControlsController {
         timelineSlider.minimumTrackTintColor = IOSAVPlayerControlStyle.kitsune ? IOSAVPlayerControlStyle.gold : .white
         timelineSlider.maximumTrackTintColor = IOSAVPlayerControlStyle.kitsune ? UIColor(red: 0.72, green: 0.72, blue: 0.82, alpha: 0.35) : UIColor.white.withAlphaComponent(0.28)
         if IOSAVPlayerControlStyle.kitsune {
-            let thumb = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in
-                let rect = CGRect(x: 2, y: 2, width: 20, height: 20)
-                UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.9).setFill()
-                UIBezierPath(ovalIn: rect).fill()
-                IOSAVPlayerControlStyle.gold.setStroke()
-                let ring = UIBezierPath(ovalIn: rect); ring.lineWidth = 1.5; ring.stroke()
-                let glyph = "\u{273F}" as NSString
-                glyph.draw(in: CGRect(x: 0, y: 3, width: 24, height: 18), withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 13),
-                    .foregroundColor: UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1),
-                    .paragraphStyle: { let s = NSMutableParagraphStyle(); s.alignment = .center; return s }()
-                ])
-            }
-            timelineSlider.setThumbImage(thumb, for: .normal)
+            // Circular sakura in a glass bubble: small at rest,
+            // grows while touched (highlighted state).
+            timelineSlider.setThumbImage(
+                IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 27), for: .normal
+            )
+            timelineSlider.setThumbImage(
+                IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 42), for: .highlighted
+            )
         } else {
             timelineSlider.setThumbImage(
                 UIImage(systemName: "circle.fill")?
@@ -3928,8 +4010,16 @@ private final class IOSAVPlayerMediaControlsController {
         }
 
         // Kitsune liquid-glass rails with single gold lining.
-        if !IOSAVPlayerControlStyle.kitsune { IOSAVPlayerControlStyle.applyGlass(to: topRail, cornerRadius: 27) }
-        IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
+        IOSAVPlayerControlStyle.applyGlass(to: topRail, cornerRadius: 27)
+        // Approved design: no bottom rail — each bottom control
+        // is its own circular liquid-glass orb (added below).
+        if IOSAVPlayerControlStyle.kitsune {
+            controlRail.effect = nil
+            controlRail.layer.borderWidth = 0
+            controlRail.layer.borderColor = nil
+        } else {
+            IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
+        }
 
         // Performance overlay: glass panel, top-left below the top bar.
         // Visible whenever its setting is on, controls shown or not.
@@ -4015,6 +4105,36 @@ private final class IOSAVPlayerMediaControlsController {
         trackStack.distribution = .fillEqually
         trackStack.spacing = 6
         controlRail.contentView.addSubview(trackStack)
+
+        if IOSAVPlayerControlStyle.kitsune {
+            for button in [subtitleButton, servicesButton, episodeBrowserButton,
+                           speedButton, audioButton, performanceButton] {
+                let orb = UIVisualEffectView(effect: nil)
+                IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 22)
+                orb.translatesAutoresizingMaskIntoConstraints = false
+                orb.isUserInteractionEnabled = false
+                controlRail.contentView.insertSubview(orb, belowSubview: trackStack)
+                NSLayoutConstraint.activate([
+                    orb.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                    orb.centerYAnchor.constraint(equalTo: button.topAnchor, constant: 22),
+                    orb.widthAnchor.constraint(equalToConstant: 44),
+                    orb.heightAnchor.constraint(equalToConstant: 44)
+                ])
+            }
+            // Sakura under the performance gauge, per design.
+            let badge = UILabel()
+            badge.text = "\u{273F}"
+            badge.font = .systemFont(ofSize: 10)
+            badge.textColor = UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1)
+            badge.textAlignment = .center
+            badge.isUserInteractionEnabled = false
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            performanceButton.addSubview(badge)
+            NSLayoutConstraint.activate([
+                badge.centerXAnchor.constraint(equalTo: performanceButton.centerXAnchor),
+                badge.topAnchor.constraint(equalTo: performanceButton.topAnchor, constant: 30)
+            ])
+        }
 
         let bottomWidth = controlRail.widthAnchor.constraint(
             equalTo: overlay.safeAreaLayoutGuide.widthAnchor,
@@ -4106,7 +4226,7 @@ private final class IOSAVPlayerMediaControlsController {
             controlRail.leadingAnchor.constraint(greaterThanOrEqualTo: overlay.safeAreaLayoutGuide.leadingAnchor, constant: 24),
             controlRail.trailingAnchor.constraint(lessThanOrEqualTo: overlay.safeAreaLayoutGuide.trailingAnchor, constant: -24),
             bottomWidth,
-            controlRail.heightAnchor.constraint(equalToConstant: 106),
+            controlRail.heightAnchor.constraint(equalToConstant: 118),
             timelineStack.leadingAnchor.constraint(equalTo: controlRail.contentView.leadingAnchor, constant: 14),
             timelineStack.trailingAnchor.constraint(equalTo: controlRail.contentView.trailingAnchor, constant: -14),
             timelineStack.topAnchor.constraint(equalTo: controlRail.contentView.topAnchor, constant: 4),
@@ -4115,12 +4235,12 @@ private final class IOSAVPlayerMediaControlsController {
             trackStack.trailingAnchor.constraint(equalTo: controlRail.contentView.trailingAnchor, constant: -8),
             trackStack.topAnchor.constraint(equalTo: timelineStack.bottomAnchor, constant: 2),
             trackStack.bottomAnchor.constraint(equalTo: controlRail.contentView.bottomAnchor, constant: -6),
-            subtitleButton.heightAnchor.constraint(equalToConstant: 54),
-            servicesButton.heightAnchor.constraint(equalToConstant: 54),
-            episodeBrowserButton.heightAnchor.constraint(equalToConstant: 54),
-            speedButton.heightAnchor.constraint(equalToConstant: 54),
-            audioButton.heightAnchor.constraint(equalToConstant: 54),
-            performanceButton.heightAnchor.constraint(equalToConstant: 54),
+            subtitleButton.heightAnchor.constraint(equalToConstant: 62),
+            servicesButton.heightAnchor.constraint(equalToConstant: 62),
+            episodeBrowserButton.heightAnchor.constraint(equalToConstant: 62),
+            speedButton.heightAnchor.constraint(equalToConstant: 62),
+            audioButton.heightAnchor.constraint(equalToConstant: 62),
+            performanceButton.heightAnchor.constraint(equalToConstant: 62),
             currentTimeLabel.widthAnchor.constraint(equalToConstant: 56),
             durationLabel.widthAnchor.constraint(equalToConstant: 56)
         ])
@@ -4396,12 +4516,12 @@ private final class IOSAVPlayerMediaControlsController {
         configuration.image = UIImage(systemName: "gauge.with.needle")
             ?? UIImage(systemName: "chart.xyaxis.line")
         if IOSAVPlayerControlStyle.kitsune {
+            // Bare icon on the glass rail; gold = on, dimmed = off.
             configuration.baseForegroundColor = enabled
-                ? IOSAVPlayerControlStyle.cream
-                : IOSAVPlayerControlStyle.gold
-            configuration.background.strokeWidth = enabled ? 1.5 : 1
-            configuration.baseBackgroundColor = IOSAVPlayerControlStyle.indigoGlass
-                .withAlphaComponent(enabled ? 0.55 : 0.32)
+                ? IOSAVPlayerControlStyle.gold
+                : IOSAVPlayerControlStyle.cream.withAlphaComponent(0.55)
+            configuration.background.strokeWidth = 0
+            configuration.baseBackgroundColor = .clear
         } else {
             configuration.baseForegroundColor = enabled ? .systemGreen : .white
         }
@@ -4673,7 +4793,7 @@ private final class IOSAVPlayerMediaControlsController {
         subtitleButton.accessibilityValue = subtitlesSelected ? "On" : "Off"
 
         var audioConfiguration = audioButton.configuration ?? .plain()
-        audioConfiguration.image = UIImage(systemName: "speaker.wave.2.fill")
+        audioConfiguration.image = UIImage(systemName: "speaker.wave.2")
         audioConfiguration.baseForegroundColor = IOSAVPlayerControlStyle.iconColor
         audioButton.configuration = audioConfiguration
         if let group = audioGroup,
