@@ -442,13 +442,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         guard let selectedSeason,
               let seasonDetail,
               selectedSeason.seasonNumber == seasonDetail.seasonNumber else { return "" }
-        let episodeKey = seasonDetail.episodes
+        let episodeKey: String = seasonDetail.episodes
             .map(\.episodeNumber)
             .sorted()
-            .map(String.init)
+            .map { String($0) }
             .joined(separator: ",")
-        return [
-            String(tvShow?.id ?? 0),
+        let components: [String] = [ String(tvShow?.id ?? 0),
             String(isAnime),
             String(selectedSeason.id),
             String(selectedSeason.seasonNumber),
@@ -458,7 +457,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             romajiTitle ?? "",
             tvShow?.name ?? "",
             episodeKey
-        ].joined(separator: "|")
+        ]; return components.joined(separator: "|")
     }
 
     private var requiresCuevanaTVDubMarking: Bool {
