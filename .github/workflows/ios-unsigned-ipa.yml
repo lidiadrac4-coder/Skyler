@@ -621,7 +621,7 @@ jobs:
             gh release upload "$TAG" "$PUBLISH_IPA" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY" --clobber
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luna — Latest Sideload Build" --notes "Publishing the latest unsigned Luna IPA. Assets are uploaded before the version is stamped here." --prerelease
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luna — Latest Sideload Build" --notes "Publishing the latest unsigned Luna IPA. Assets are uploaded before the version is stamped here." --draft
             gh release upload "$TAG" "$PUBLISH_IPA" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY" --clobber
           fi
           # Verify both exact asset names are on the release before the
@@ -634,6 +634,6 @@ jobs:
               exit 1
             fi
           done
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES" --draft=false --prerelease=false --latest=true
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET_NAME"
           cat "$CHECKSUM_PATH"

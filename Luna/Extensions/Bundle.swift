@@ -238,7 +238,7 @@ enum GitHubReleaseChecker {
 
         do {
             let release = try await fetchLatestRelease()
-            // The sideload build is a prerelease under a fixed tag, so its
+            // The sideload build is a stable release under a fixed tag, so its
             // version is carried in the release notes ("Version: x.y.z")
             // and compared with the marketing version stamped into the IPA.
             let latestVersion = normalizedVersionString(from: release.sideloadVersion ?? release.tagName)
@@ -324,9 +324,9 @@ enum GitHubReleaseChecker {
     }
 
     private static func fetchLatestRelease() async throws -> GitHubRelease {
-        // `releases/latest` excludes prereleases, and the sideload build
-        // is published as the `luna-sideload-latest` prerelease, so query
-        // that tag directly; fall back to the latest full release.
+        // The sideload build is published as a stable release under the
+        // rolling `luna-sideload-latest` tag, so query it directly rather
+        // than relying on GitHub's release ordering.
         if let sideload = try? await fetchReleaseWithRetry(path: "releases/tags/luna-sideload-latest"),
            sideload.sideloadVersion != nil {
             return sideload
