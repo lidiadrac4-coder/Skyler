@@ -957,8 +957,13 @@ final class SideloadingAppleAccountService: ObservableObject {
                 signingStatus = "Refresh App needs your Apple Account: sign in above and select your team first."
                 return
             }
-            let hasPairing = ((try? await SideloadingPairingVault.shared.loadRemotePairingRecord()) ?? nil) != nil
-                || ((try? await SideloadingPairingVault.shared.loadRecord()) ?? nil) != nil
+            let hasRemotePairing = ((try? await SideloadingPairingVault.shared.loadRemotePairingRecord()) ?? nil) != nil
+            let hasPairing: Bool
+            if hasRemotePairing {
+                hasPairing = true
+            } else {
+                hasPairing = ((try? await SideloadingPairingVault.shared.loadRecord()) ?? nil) != nil
+            }
             guard hasPairing else {
                 signingStatus = "Refresh App needs pairing: create the on-device pairing file or import a Lockdown pairing file in Pairing and connection below first."
                 return
