@@ -371,7 +371,7 @@ private final class MPVForegroundDisplayLinkTarget: NSObject {
         self.renderer = renderer
     }
 
-    @MainActor @objc func displayLinkDidFire(_ link: CADisplayLink) {
+    @objc func displayLinkDidFire(_ link: CADisplayLink) {
         guard let renderer else {
             link.invalidate()
             return
@@ -968,6 +968,8 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var pipForcedRenderCount = 0
     private var pipHeartbeatTick = 0
     private var lastRenderingLayoutSize: CGSize = .zero
+    private var pendingLayoutWorkItem: DispatchWorkItem?
+    private var pendingLayoutSize: CGSize = .zero
 
     weak var delegate: MPVNativeRendererDelegate?
 
@@ -1036,7 +1038,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     }
 
     deinit {
-        MainActor.assumeIsolated { stop() }
+        stop()
     }
 
     func getRenderingView() -> UIView {
@@ -1046,37 +1048,66 @@ final class MPVNativeRenderer: PlayerRenderer {
     func renderingLayoutDidChange(containerSize: CGSize) {
         let updateLayout = { [weak self] in
             guard let self else { return }
-            let screen = self.glView.window?.screen ?? UIScreen.main
-            let scale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale
-            self.glView.contentScaleFactor = scale
-            self.glView.layer.contentsScale = scale
-            self.displayLayer.contentsScale = scale
-            self.displayLayer.frame = CGRect(origin: .zero, size: containerSize)
-
-            guard containerSize.width > 0, containerSize.height > 0 else { return }
-            let changed = abs(self.lastRenderingLayoutSize.width - containerSize.width) > 0.5
-                || abs(self.lastRenderingLayoutSize.height - containerSize.height) > 0.5
-            guard changed else { return }
-            self.lastRenderingLayoutSize = containerSize
-            guard self.isRunning else { return }
-            self.refreshSubtitleStyleIfViewportChanged()
-            if self.currentMode == .openGL {
-                EAGLContext.setCurrent(self.glContext)
-                self.glView.deleteDrawable()
-                EAGLContext.setCurrent(nil)
-                self.glView.setNeedsDisplay()
-                self.glView.display()
-                self.requestRenderBurst(reason: "layout-change", count: 3, interval: 0.05)
-            } else {
-                self.renderPiPFrame(force: true, immediate: true)
+            // Rotation fires layout for every intermediate animation size.
+            // Deleting/recreating the GL drawable and drawing synchronously
+            // inside those passes leaves mpv rendering into a stale-sized
+            // drawable (stretched/frozen/black after portrait->landscape),
+            // and the size guard then skips the final redraw. Coalesce an
+            // aspect flip until the size is stable, then rebuild once at
+            // the real final bounds. Playback/position are untouched.
+            let last = self.lastRenderingLayoutSize
+            let aspectFlipped = last.width > 0 && last.height > 0
+                && (last.width > last.height) != (containerSize.width > containerSize.height)
+            if aspectFlipped || self.pendingLayoutWorkItem != nil {
+                self.pendingLayoutSize = containerSize
+                self.pendingLayoutWorkItem?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.pendingLayoutWorkItem = nil
+                    let finalSize = self.glView.bounds.size.width > 0
+                        ? self.glView.bounds.size : self.pendingLayoutSize
+                    self.lastRenderingLayoutSize = .zero
+                    self.applyRenderingLayout(containerSize: finalSize)
+                }
+                self.pendingLayoutWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+                return
             }
-            self.logMPV("layout changed container=\(String(format: "%.0fx%.0f", containerSize.width, containerSize.height)) scale=\(String(format: "%.2f", scale)) mode=\(self.currentMode)")
+            self.applyRenderingLayout(containerSize: containerSize)
         }
         if Thread.isMainThread {
             updateLayout()
         } else {
             DispatchQueue.main.async(execute: updateLayout)
         }
+    }
+
+    private func applyRenderingLayout(containerSize: CGSize) {
+            let screen = glView.window?.screen ?? UIScreen.main
+            let scale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale
+            glView.contentScaleFactor = scale
+            glView.layer.contentsScale = scale
+            displayLayer.contentsScale = scale
+            displayLayer.frame = CGRect(origin: .zero, size: containerSize)
+
+            guard containerSize.width > 0, containerSize.height > 0 else { return }
+            let changed = abs(lastRenderingLayoutSize.width - containerSize.width) > 0.5
+                || abs(lastRenderingLayoutSize.height - containerSize.height) > 0.5
+            guard changed else { return }
+            lastRenderingLayoutSize = containerSize
+            guard isRunning else { return }
+            refreshSubtitleStyleIfViewportChanged()
+            if currentMode == .openGL {
+                EAGLContext.setCurrent(glContext)
+                glView.deleteDrawable()
+                EAGLContext.setCurrent(nil)
+                glView.setNeedsDisplay()
+                glView.display()
+                requestRenderBurst(reason: "layout-change", count: 6, interval: 0.05)
+            } else {
+                renderPiPFrame(force: true, immediate: true)
+            }
+            logMPV("layout changed container=\(String(format: "%.0fx%.0f", containerSize.width, containerSize.height)) scale=\(String(format: "%.2f", scale)) mode=\(currentMode)")
     }
 
     func start() throws {
@@ -1152,6 +1183,8 @@ final class MPVNativeRenderer: PlayerRenderer {
     }
 
     func stop() {
+        pendingLayoutWorkItem?.cancel()
+        pendingLayoutWorkItem = nil
         if isStopping { return }
         if !isRunning, mpv == nil { return }
         loadGeneration += 1

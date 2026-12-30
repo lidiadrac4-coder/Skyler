@@ -843,6 +843,23 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         !PlayerPlaybackLockSettings.isLocked()
     }
 
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        // AVPlayerLayer is the surface view's backing layer, so it resizes
+        // with the view; force a clean layout pass at the final size so
+        // controls/scrubber don't keep portrait geometry after rotating
+        // to landscape. Playback position/state are not touched.
+        coordinator.animate(alongsideTransition: { [weak self] _ in
+            self?.view.setNeedsLayout()
+            self?.view.layoutIfNeeded()
+        }, completion: { [weak self] _ in
+            guard let self else { return }
+            self.view.setNeedsLayout()
+            self.view.layoutIfNeeded()
+            self.mediaControlsController?.refreshSelectionState()
+        })
+    }
+
     private func setupHoldGesture() {
         holdGesture = UILongPressGestureRecognizer(target: self, action: #selector(handleHoldGesture(_:)))
         holdGesture?.minimumPressDuration = 0.5
