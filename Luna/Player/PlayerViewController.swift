@@ -4156,10 +4156,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 // re-enter load(); the concrete error is in the breadcrumb/log
                 // above.
                 Logger.shared.breadcrumb("PlayerVC viewDidLoad initial load skipped renderer-start-failed target={\(playbackURLSummary(url))}")
-                handlePlaybackStartupFailure(
-                    "The MPV renderer failed to start.",
-                    isSourceFailure: false
-                )
+                DispatchQueue.main.async { [weak self] in
+                    self?.handlePlaybackStartupFailure(
+                        "The MPV renderer failed to start.",
+                        isSourceFailure: false
+                    )
+                }
             } else {
                 Logger.shared.breadcrumb("PlayerVC viewDidLoad load initial begin target={\(playbackURLSummary(url))} preset=\(preset.id.rawValue)")
                 logSharedPlayerControl("loading initial target={\(playbackURLSummary(url))} preset=\(preset.id.rawValue)")

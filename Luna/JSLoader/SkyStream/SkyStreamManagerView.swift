@@ -445,11 +445,16 @@ struct SkyStreamManagerView: View {
                         }
                     }
                     .disabled(!canAdminister || isResolving || inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .buttonStyle(.lunaLiquidGlassProminent)
                 } header: {
                     Text("Add SkyStream Plugin")
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+                        .listRowBackground(Color.clear)
                 } footer: {
-                    Text("Enter a user-supplied HTTPS repo.json, plugin-list JSON, or .sky package URL. Luna does not include or recommend a repository.")
+                    GlassSectionFooter("Enter a user-supplied HTTPS repo.json, plugin-list JSON, or .sky package URL. Luna does not include or recommend a repository.")
+                        .listRowBackground(Color.clear)
                 }
+                .listRowBackground(Color.clear)
 
                 if !manager.installedPlugins.isEmpty {
                     Section("Installed Plugins") {

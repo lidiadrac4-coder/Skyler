@@ -521,7 +521,6 @@ final class PlaybackCoordinator {
         // AVPlayer) and never when external audio requires MPV.
         let shouldArmAVPlayerFallback = preStartFallback == .avPlayer
             || (preStartFallback == nil
-                && !isEngineFallback
                 && !PlaybackExternalAudioTransport.requiresMPV(request.url))
         if shouldArmAVPlayerFallback {
             if preStartFallback == nil {

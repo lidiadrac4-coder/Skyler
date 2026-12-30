@@ -584,7 +584,7 @@ private struct AppHubHandleView: View {
             }
             .offset(x: -inwardSign * AppHubMetrics.handleOverhang)
             .opacity(opacity)
-            .scaleEffect(y: isExpanded ? 0.55 : 1)
+            .scaleEffect(y: 1)
             // 44pt-wide hit area (was 32) so it is easy to grab at the edge.
             .frame(width: max(AppHubMetrics.hitWidth, 44), height: max(AppHubMetrics.hitHeight, 72), alignment: inwardSign < 0 ? .trailing : .leading)
             .contentShape(Rectangle())
@@ -639,11 +639,14 @@ private struct AppHubHandleGlass: View, Equatable {
     var body: some View {
         Color.clear
             .frame(width: AppHubMetrics.handleWidth, height: AppHubMetrics.handleHeight)
-            .lunaLiquidGlass(
-                in: Capsule(style: .continuous),
-                tint: tint,
-                interactive: true
-            )
+            .background {
+                Capsule(style: .continuous)
+                    .fill(tint)
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.85), lineWidth: 1)
+                    }
+            }
             .shadow(color: .black.opacity(0.4), radius: 6, x: inwardSign * 2, y: 0)
     }
 }

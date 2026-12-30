@@ -690,7 +690,7 @@ struct KitsuneBackButtonModifier: ViewModifier {
                     // depth of 1 (or a different stack), which flipped
                     // canPop off and made the Browsing back button
                     // disappear (2026-12-29). Never unlatch.
-                    if depth > 1 && !canPop { canPop = true }
+                    if depth > 1 { canPop = true } else if depth == 1 { canPop = false }
                 })
                 // Hidden unconditionally under Kitsune, not only once
                 // the probe reports: before it does, the system back
@@ -755,7 +755,7 @@ private struct NavigationDepthProbe: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: ProbeController, context: Context) {
         controller.onDepth = onDepth
-        controller.report()
+        controller.report(allowRoot: false)
     }
 
     final class ProbeController: UIViewController {
@@ -770,22 +770,28 @@ private struct NavigationDepthProbe: UIViewControllerRepresentable {
         }
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            report()
+            report(allowRoot: false)
         }
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
             // The probe can be created before it is attached to the
             // navigation stack; layout is the first moment its
             // navigationController is reliably reachable.
-            if view.window != nil { report() }
+            if view.window != nil { report(allowRoot: false) }
         }
-        func report() {
+        func report(allowRoot: Bool = true) {
             // Walk up: the probe may be embedded below the hosting
             // controller that owns the navigation item.
             var node: UIViewController? = self
             while let current = node {
                 if let nav = current.navigationController {
                     let depth = nav.viewControllers.count
+                    // Layout/update can transiently see depth 1 for a
+                    // pushed page (Browsing disappearance); only an
+                    // appear report may unlatch, so returning to the
+                    // Settings root hides the gold circle beside the
+                    // root Back pill (duplication, 2026-12-30).
+                    guard depth > 1 || allowRoot else { return }
                     DispatchQueue.main.async { [onDepth] in onDepth?(depth) }
                     return
                 }

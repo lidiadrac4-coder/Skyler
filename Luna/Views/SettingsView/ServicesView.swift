@@ -238,7 +238,12 @@ struct ServicesView: View {
                     } label: {
                         Image(systemName:
                                 sourceEditing.wrappedValue ? "checkmark" : "pencil")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+                            .frame(width: 40, height: 40)
+                            .background(LunaLiquidGlassSurface(shape: Circle(), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true))
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(
                         sourceEditing.wrappedValue
                             ? "Finish Editing Services"
@@ -253,6 +258,10 @@ struct ServicesView: View {
                         addSourceActions
                     } label: {
                         Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+                            .frame(width: 40, height: 40)
+                            .background(LunaLiquidGlassSurface(shape: Circle(), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true))
                     }
                     .accessibilityLabel("Add Source")
                     }
