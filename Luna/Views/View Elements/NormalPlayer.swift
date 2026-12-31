@@ -4468,13 +4468,10 @@ private final class IOSAVPlayerMediaControlsController {
                     self.performanceFrameRate = Float(1.0 / minDuration.seconds)
                 }
             }
-            let trackFormatDescriptions = track.formatDescriptions.compactMap {
-                $0 as? CMFormatDescription
-            }
             if self.performanceHasDolbyVision == nil,
-               !trackFormatDescriptions.isEmpty {
+               !track.formatDescriptions.isEmpty {
                 self.performanceHasDolbyVision =
-                    Self.formatDescriptionsIndicateDolbyVision(trackFormatDescriptions)
+                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
             }
             if self.isPerformanceOverlayShown {
                 self.performanceLabel.attributedText = self.performanceOverlayText()
@@ -4511,12 +4508,9 @@ private final class IOSAVPlayerMediaControlsController {
                     performanceNaturalSize = size
                 }
             }
-            let trackFormatDescriptions = track.formatDescriptions.compactMap {
-                $0 as? CMFormatDescription
-            }
-            if performanceHasDolbyVision == nil, !trackFormatDescriptions.isEmpty {
+            if performanceHasDolbyVision == nil, !track.formatDescriptions.isEmpty {
                 performanceHasDolbyVision =
-                    Self.formatDescriptionsIndicateDolbyVision(trackFormatDescriptions)
+                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
             }
             if performanceFrameRate > 0, performanceHasDolbyVision != nil,
                performanceNaturalSize.width > 0 {
