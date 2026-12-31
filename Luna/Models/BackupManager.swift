@@ -411,11 +411,6 @@ struct BackupData: Codable {
     var mpvUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue
     var mpvNeuralUpscaler: String = MPVNeuralUpscaler.defaultUpscaler.rawValue
     var mpvNeuralUpscalerTV: String = MPVNeuralUpscaler.defaultUpscaler.rawValue
-    var mpvPlayerSkin: String = MPVPlayerSkin.defaultSkin.rawValue
-    var mpvPlayerSkinCustomPrimaryColor: Data?
-    var mpvPlayerSkinCustomSecondaryColor: Data?
-    var mpvPlayerSkinAnimationsEnabled: Bool = MPVPlayerSkinSettings.defaultAnimationsEnabled
-    var mpvPlayerSkinTintControlsOnly: Bool = MPVPlayerSkinSettings.defaultTintControlsOnly
     var mpvPictureInPictureEnabled: Bool = true
     var mpvAppExitPictureInPictureEnabled: Bool = false
     var mpvHDRMode: String = MPVHDRMode.defaultMode.rawValue
@@ -957,7 +952,7 @@ struct BackupData: Codable {
         case tmdbLanguage, enableSubtitlesByDefault, defaultSubtitleLanguage, playerSubtitleAppearanceEnabled, enableVLCSubtitleEditMenu, preferredAutoAudioLanguage, preferredAnimeAudioLanguage, inAppPlayer, playerChoice
         case localNotificationSubscriptions, localNotificationEpisodeReminders, localNotificationEpisodeLeadTime, localNotificationSeasonLeadTime, localNotificationIncludeAnimeSpecials
         case defaultPlaybackSpeed, holdSpeedPlayer, externalPlayer, preferDownloadedMedia, alwaysLandscape, playerPlaybackLockEnabled, aniSkipEnabled, introDBEnabled, introDBAppEnabled, aniSkipAutoSkip, skip85sEnabled, skip85sAlwaysVisible, showNextEpisodeButton, showEpisodeBrowserButton, showVLCEpisodeBrowserButton, showPlayerServicesButton, showNextEpisodePosterButton, nextEpisodeThreshold, nextEpisodeSkipFillerEnabled, vlcHeaderProxyEnabled
-        case playerBrightnessGestureEnabled, playerVolumeGestureEnabled, vlcBrightnessGestureEnabled, vlcVolumeGestureEnabled, playerTwoFingerTapPlayPauseEnabled, playerCenterTapPlayPauseEnabled, playerDoubleTapSeekEnabled, vlcDoubleTapSeekEnabled, playerDoubleTapSeekSeconds, vlcDoubleTapSeekSeconds, playerOpenSubtitlesEnabled, vlcOpenSubtitlesEnabled, playerOpenSubtitlesAutoFallbackEnabled, vlcOpenSubtitlesAutoFallbackEnabled, playerPerformanceOverlayEnabled, mpvForegroundFPS, mpvRenderBackend, mpvMetalQualityProfile, mpvUpscalingMode, mpvNeuralUpscaler, mpvNeuralUpscalerTV, mpvPlayerSkin, mpvPlayerSkinCustomPrimaryColor, mpvPlayerSkinCustomSecondaryColor, mpvPlayerSkinAnimationsEnabled, mpvPlayerSkinTintControlsOnly, mpvPictureInPictureEnabled, mpvAppExitPictureInPictureEnabled, mpvHDRMode, mpvSurroundSoundEnabled, mpvDolbyAtmosEnabled, mpvDolbyVisionEnabled, smartInAppPlayerChoosingEnabled, experimentalMPVPreloadEnabled, experimentalMPVSmoothTransitionEnabled, experimentalMPVPreloadCellularEnabled, experimentalMPVPreloadWifiLimitMB, experimentalMPVPreloadCellularLimitMB, experimentalMPVShowRemainingTime, experimentalMPVPreciseProgress, experimentalMPVIgnoreSpecialSubtitleStyles, experimentalMPVPreloadAutoClear
+        case playerBrightnessGestureEnabled, playerVolumeGestureEnabled, vlcBrightnessGestureEnabled, vlcVolumeGestureEnabled, playerTwoFingerTapPlayPauseEnabled, playerCenterTapPlayPauseEnabled, playerDoubleTapSeekEnabled, vlcDoubleTapSeekEnabled, playerDoubleTapSeekSeconds, vlcDoubleTapSeekSeconds, playerOpenSubtitlesEnabled, vlcOpenSubtitlesEnabled, playerOpenSubtitlesAutoFallbackEnabled, vlcOpenSubtitlesAutoFallbackEnabled, playerPerformanceOverlayEnabled, mpvForegroundFPS, mpvRenderBackend, mpvMetalQualityProfile, mpvUpscalingMode, mpvNeuralUpscaler, mpvNeuralUpscalerTV, mpvPictureInPictureEnabled, mpvAppExitPictureInPictureEnabled, mpvHDRMode, mpvSurroundSoundEnabled, mpvDolbyAtmosEnabled, mpvDolbyVisionEnabled, smartInAppPlayerChoosingEnabled, experimentalMPVPreloadEnabled, experimentalMPVSmoothTransitionEnabled, experimentalMPVPreloadCellularEnabled, experimentalMPVPreloadWifiLimitMB, experimentalMPVPreloadCellularLimitMB, experimentalMPVShowRemainingTime, experimentalMPVPreciseProgress, experimentalMPVIgnoreSpecialSubtitleStyles, experimentalMPVPreloadAutoClear
         case subtitleForegroundColor, subtitleStrokeColor, subtitleStrokeWidth, subtitleFontSize, subtitleVerticalOffset, subtitlesVisible
         case seasonMenu, horizontalEpisodeList, mediaDetailTitleArtworkEnabled, mediaDetailAlternatePosterEnabled, mediaDetailSimilarTitlesEnabled, appPerformanceOverlayEnabled, experimentalMediaDesignPreset, experimentalHeroBleedLevel, experimentalHeroHeightScale, experimentalHeroBleedStrength, experimentalHeroFadeDistanceScale, experimentalSectionSpacingScale, experimentalCardRadiusScale, experimentalMediaCardScale, experimentalGlassStrength, mediaDetailElementOrder, mediaDetailHiddenElements, mediaColumnsPortrait, mediaColumnsLandscape
         case autoClearCacheEnabled, autoClearCacheThresholdMB, highQualityThreshold, backgroundHLSPipelineEnabled, autoUpdateServicesEnabled, servicesAutoModeEnabled, servicesAutoSelectEpisodesEnabled, servicesAutoModeErrorIntelligenceEnabled, servicesAutoModeSourceIds, servicesAutoModeSourceOrderIds, servicesAutoModeQualityPreference, servicesResultMinimumSimilarity, servicesDropMismatchedResults, servicesIncludedStreamLanguages, servicesHiddenStreamLanguages, servicesHideStreamsWithoutLanguageData, servicesAssumeOriginalAudio, servicesTreatDubbedAnimeAsEnglish, servicesHiddenStreamQualities, servicesHideStreamsWithoutDetectedQuality, servicesExtraRulesSourceIds, githubReleaseAutoCheckEnabled, githubReleaseUpdateAvailable, githubReleaseLatestVersion, githubReleaseURL, githubReleaseShowAlertPending, githubReleaseLastPromptedVersion, filterHorrorContent = "filterHorror", selectedSimilarityAlgorithm
@@ -1196,11 +1191,6 @@ struct BackupData: Codable {
         mpvUpscalingMode = Self.sanitizedMPVUpscalingMode(try container.decodeIfPresent(String.self, forKey: .mpvUpscalingMode))
         mpvNeuralUpscaler = Self.sanitizedMPVNeuralUpscaler(try container.decodeIfPresent(String.self, forKey: .mpvNeuralUpscaler))
         mpvNeuralUpscalerTV = Self.sanitizedMPVNeuralUpscaler(try container.decodeIfPresent(String.self, forKey: .mpvNeuralUpscalerTV))
-        mpvPlayerSkin = Self.sanitizedMPVPlayerSkin(try container.decodeIfPresent(String.self, forKey: .mpvPlayerSkin))
-        mpvPlayerSkinCustomPrimaryColor = try Self.decodeColorData(from: container, forKey: .mpvPlayerSkinCustomPrimaryColor)
-        mpvPlayerSkinCustomSecondaryColor = try Self.decodeColorData(from: container, forKey: .mpvPlayerSkinCustomSecondaryColor)
-        mpvPlayerSkinAnimationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvPlayerSkinAnimationsEnabled) ?? MPVPlayerSkinSettings.defaultAnimationsEnabled
-        mpvPlayerSkinTintControlsOnly = try container.decodeIfPresent(Bool.self, forKey: .mpvPlayerSkinTintControlsOnly) ?? MPVPlayerSkinSettings.defaultTintControlsOnly
         mpvPictureInPictureEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvPictureInPictureEnabled) ?? true
         mpvAppExitPictureInPictureEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvAppExitPictureInPictureEnabled) ?? false
         mpvHDRMode = MPVHDRMode(rawValue: try container.decodeIfPresent(String.self, forKey: .mpvHDRMode) ?? MPVHDRMode.defaultMode.rawValue)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -1364,8 +1354,6 @@ struct BackupData: Codable {
             decodedTopLevelSettingKeys = decodedSettingKeys
         }
         let decodedOptionalColorSettings: [(String, Data?)] = [
-            (CodingKeys.mpvPlayerSkinCustomPrimaryColor.rawValue, mpvPlayerSkinCustomPrimaryColor),
-            (CodingKeys.mpvPlayerSkinCustomSecondaryColor.rawValue, mpvPlayerSkinCustomSecondaryColor),
             (CodingKeys.subtitleForegroundColor.rawValue, subtitleForegroundColor),
             (CodingKeys.subtitleStrokeColor.rawValue, subtitleStrokeColor),
         ]
@@ -1498,11 +1486,6 @@ struct BackupData: Codable {
         try container.encode(mpvUpscalingMode, forKey: .mpvUpscalingMode)
         try container.encode(mpvNeuralUpscaler, forKey: .mpvNeuralUpscaler)
         try container.encode(mpvNeuralUpscalerTV, forKey: .mpvNeuralUpscalerTV)
-        try container.encode(Self.sanitizedMPVPlayerSkin(mpvPlayerSkin), forKey: .mpvPlayerSkin)
-        try container.encodeIfPresent(mpvPlayerSkinCustomPrimaryColor, forKey: .mpvPlayerSkinCustomPrimaryColor)
-        try container.encodeIfPresent(mpvPlayerSkinCustomSecondaryColor, forKey: .mpvPlayerSkinCustomSecondaryColor)
-        try container.encode(mpvPlayerSkinAnimationsEnabled, forKey: .mpvPlayerSkinAnimationsEnabled)
-        try container.encode(mpvPlayerSkinTintControlsOnly, forKey: .mpvPlayerSkinTintControlsOnly)
         try container.encode(mpvPictureInPictureEnabled, forKey: .mpvPictureInPictureEnabled)
         try container.encode(mpvAppExitPictureInPictureEnabled, forKey: .mpvAppExitPictureInPictureEnabled)
         try container.encode(mpvHDRMode, forKey: .mpvHDRMode)
@@ -1673,11 +1656,6 @@ struct BackupData: Codable {
         mpvUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue,
         mpvNeuralUpscaler: String = MPVNeuralUpscaler.defaultUpscaler.rawValue,
         mpvNeuralUpscalerTV: String = MPVNeuralUpscaler.defaultUpscaler.rawValue,
-        mpvPlayerSkin: String = MPVPlayerSkin.defaultSkin.rawValue,
-        mpvPlayerSkinCustomPrimaryColor: Data? = nil,
-        mpvPlayerSkinCustomSecondaryColor: Data? = nil,
-        mpvPlayerSkinAnimationsEnabled: Bool = MPVPlayerSkinSettings.defaultAnimationsEnabled,
-        mpvPlayerSkinTintControlsOnly: Bool = MPVPlayerSkinSettings.defaultTintControlsOnly,
         mpvPictureInPictureEnabled: Bool = true,
         mpvAppExitPictureInPictureEnabled: Bool = false,
         mpvHDRMode: String = MPVHDRMode.defaultMode.rawValue,
@@ -1825,11 +1803,6 @@ struct BackupData: Codable {
         self.mpvUpscalingMode = Self.sanitizedMPVUpscalingMode(mpvUpscalingMode)
         self.mpvNeuralUpscaler = Self.sanitizedMPVNeuralUpscaler(mpvNeuralUpscaler)
         self.mpvNeuralUpscalerTV = Self.sanitizedMPVNeuralUpscaler(mpvNeuralUpscalerTV)
-        self.mpvPlayerSkin = Self.sanitizedMPVPlayerSkin(mpvPlayerSkin)
-        self.mpvPlayerSkinCustomPrimaryColor = mpvPlayerSkinCustomPrimaryColor
-        self.mpvPlayerSkinCustomSecondaryColor = mpvPlayerSkinCustomSecondaryColor
-        self.mpvPlayerSkinAnimationsEnabled = mpvPlayerSkinAnimationsEnabled
-        self.mpvPlayerSkinTintControlsOnly = mpvPlayerSkinTintControlsOnly
         self.mpvPictureInPictureEnabled = mpvPictureInPictureEnabled
         self.mpvAppExitPictureInPictureEnabled = mpvAppExitPictureInPictureEnabled
         self.mpvHDRMode = MPVHDRMode(rawValue: mpvHDRMode)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -2086,11 +2059,6 @@ struct BackupData: Codable {
             return MPVNeuralUpscaler.defaultUpscaler.rawValue
         }
         return upscaler.rawValue
-    }
-
-    static func sanitizedMPVPlayerSkin(_ value: String?) -> String {
-        if value == "cypberpunk" { return MPVPlayerSkin.cyberpunk.rawValue }
-        return MPVPlayerSkin(rawValue: value ?? "")?.rawValue ?? MPVPlayerSkin.defaultSkin.rawValue
     }
 
     static func sanitizedMediaDetailElementOrder(_ value: String?) -> String {
@@ -5446,11 +5414,6 @@ private struct ScopedSettingsDefaults {
         let mpvUpscalingMode = BackupData.sanitizedMPVUpscalingMode(userDefaults.string(forKey: "mpvUpscalingMode"))
         let mpvNeuralUpscaler = BackupData.sanitizedMPVNeuralUpscaler(userDefaults.string(forKey: "mpvNeuralUpscaler"))
         let mpvNeuralUpscalerTV = BackupData.sanitizedMPVNeuralUpscaler(userDefaults.string(forKey: "mpvNeuralUpscalerTV"))
-        let mpvPlayerSkin = BackupData.sanitizedMPVPlayerSkin(userDefaults.string(forKey: MPVPlayerSkinSettings.skinKey))
-        let mpvPlayerSkinCustomPrimaryColor = userDefaults.data(forKey: MPVPlayerSkinSettings.customPrimaryColorKey)
-        let mpvPlayerSkinCustomSecondaryColor = userDefaults.data(forKey: MPVPlayerSkinSettings.customSecondaryColorKey)
-        let mpvPlayerSkinAnimationsEnabled = MPVPlayerSkinSettings.animationsEnabled()
-        let mpvPlayerSkinTintControlsOnly = MPVPlayerSkinSettings.tintControlsOnly()
         let mpvPictureInPictureEnabled = userDefaults.object(forKey: "mpvPictureInPictureEnabled") as? Bool ?? true
         let mpvAppExitPictureInPictureEnabled = userDefaults.bool(forKey: "mpvAppExitPictureInPictureEnabled")
         let mpvHDRMode = MPVHDRMode(rawValue: userDefaults.string(forKey: "mpvHDRMode") ?? MPVHDRMode.defaultMode.rawValue)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -5743,11 +5706,6 @@ private struct ScopedSettingsDefaults {
             mpvUpscalingMode: mpvUpscalingMode,
             mpvNeuralUpscaler: mpvNeuralUpscaler,
             mpvNeuralUpscalerTV: mpvNeuralUpscalerTV,
-            mpvPlayerSkin: mpvPlayerSkin,
-            mpvPlayerSkinCustomPrimaryColor: mpvPlayerSkinCustomPrimaryColor,
-            mpvPlayerSkinCustomSecondaryColor: mpvPlayerSkinCustomSecondaryColor,
-            mpvPlayerSkinAnimationsEnabled: mpvPlayerSkinAnimationsEnabled,
-            mpvPlayerSkinTintControlsOnly: mpvPlayerSkinTintControlsOnly,
             mpvPictureInPictureEnabled: mpvPictureInPictureEnabled,
             mpvAppExitPictureInPictureEnabled: mpvAppExitPictureInPictureEnabled,
             mpvHDRMode: mpvHDRMode,
@@ -7220,11 +7178,6 @@ private struct ScopedSettingsDefaults {
         let mpvUpscalingMode = BackupData.sanitizedMPVUpscalingMode(json["mpvUpscalingMode"] as? String)
         let mpvNeuralUpscaler = BackupData.sanitizedMPVNeuralUpscaler(json["mpvNeuralUpscaler"] as? String)
         let mpvNeuralUpscalerTV = BackupData.sanitizedMPVNeuralUpscaler(json["mpvNeuralUpscalerTV"] as? String)
-        let mpvPlayerSkin = BackupData.sanitizedMPVPlayerSkin(json["mpvPlayerSkin"] as? String)
-        let mpvPlayerSkinCustomPrimaryColor = BackupData.backupColorData(from: json["mpvPlayerSkinCustomPrimaryColor"])
-        let mpvPlayerSkinCustomSecondaryColor = BackupData.backupColorData(from: json["mpvPlayerSkinCustomSecondaryColor"])
-        let mpvPlayerSkinAnimationsEnabled = json["mpvPlayerSkinAnimationsEnabled"] as? Bool ?? MPVPlayerSkinSettings.defaultAnimationsEnabled
-        let mpvPlayerSkinTintControlsOnly = json["mpvPlayerSkinTintControlsOnly"] as? Bool ?? MPVPlayerSkinSettings.defaultTintControlsOnly
         let mpvPictureInPictureEnabled = json["mpvPictureInPictureEnabled"] as? Bool ?? true
         let mpvAppExitPictureInPictureEnabled = json["mpvAppExitPictureInPictureEnabled"] as? Bool ?? false
         let mpvHDRMode = MPVHDRMode(rawValue: json["mpvHDRMode"] as? String ?? MPVHDRMode.defaultMode.rawValue)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -7436,11 +7389,6 @@ private struct ScopedSettingsDefaults {
             mpvUpscalingMode: mpvUpscalingMode,
             mpvNeuralUpscaler: mpvNeuralUpscaler,
             mpvNeuralUpscalerTV: mpvNeuralUpscalerTV,
-            mpvPlayerSkin: mpvPlayerSkin,
-            mpvPlayerSkinCustomPrimaryColor: mpvPlayerSkinCustomPrimaryColor,
-            mpvPlayerSkinCustomSecondaryColor: mpvPlayerSkinCustomSecondaryColor,
-            mpvPlayerSkinAnimationsEnabled: mpvPlayerSkinAnimationsEnabled,
-            mpvPlayerSkinTintControlsOnly: mpvPlayerSkinTintControlsOnly,
             mpvPictureInPictureEnabled: mpvPictureInPictureEnabled,
             mpvAppExitPictureInPictureEnabled: mpvAppExitPictureInPictureEnabled,
             mpvHDRMode: mpvHDRMode,
@@ -8306,19 +8254,6 @@ private struct ScopedSettingsDefaults {
         userDefaults.set(BackupData.sanitizedMPVUpscalingMode(backup.mpvUpscalingMode), forKey: "mpvUpscalingMode")
         userDefaults.set(BackupData.sanitizedMPVNeuralUpscaler(backup.mpvNeuralUpscaler), forKey: "mpvNeuralUpscaler")
         userDefaults.set(BackupData.sanitizedMPVNeuralUpscaler(backup.mpvNeuralUpscalerTV), forKey: "mpvNeuralUpscalerTV")
-        userDefaults.set(BackupData.sanitizedMPVPlayerSkin(backup.mpvPlayerSkin), forKey: MPVPlayerSkinSettings.skinKey)
-        if let primaryColor = backup.mpvPlayerSkinCustomPrimaryColor {
-            userDefaults.set(primaryColor, forKey: MPVPlayerSkinSettings.customPrimaryColorKey)
-        } else {
-            userDefaults.removeObject(forKey: MPVPlayerSkinSettings.customPrimaryColorKey)
-        }
-        if let secondaryColor = backup.mpvPlayerSkinCustomSecondaryColor {
-            userDefaults.set(secondaryColor, forKey: MPVPlayerSkinSettings.customSecondaryColorKey)
-        } else {
-            userDefaults.removeObject(forKey: MPVPlayerSkinSettings.customSecondaryColorKey)
-        }
-        userDefaults.set(backup.mpvPlayerSkinAnimationsEnabled, forKey: MPVPlayerSkinSettings.animationsEnabledKey)
-        userDefaults.set(backup.mpvPlayerSkinTintControlsOnly, forKey: MPVPlayerSkinSettings.tintControlsOnlyKey)
         userDefaults.set(backup.mpvPictureInPictureEnabled, forKey: "mpvPictureInPictureEnabled")
         userDefaults.set(backup.mpvAppExitPictureInPictureEnabled, forKey: "mpvAppExitPictureInPictureEnabled")
         userDefaults.set(MPVHDRMode(rawValue: backup.mpvHDRMode)?.rawValue ?? MPVHDRMode.defaultMode.rawValue, forKey: "mpvHDRMode")

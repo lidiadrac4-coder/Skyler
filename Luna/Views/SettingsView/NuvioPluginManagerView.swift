@@ -56,6 +56,7 @@ struct NuvioPluginManagerView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { presentationMode.wrappedValue.dismiss() }
                         .buttonStyle(.lunaLiquidGlassProminent)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
             }
@@ -114,6 +115,7 @@ struct NuvioPluginManagerView: View {
                     }
                     .disabled(!canAdminister)
                 }
+                .lunaSettingsCardRow()
             } else {
                 Section("Add Repository") {
                     TextField("Manifest URL", text: $repositoryURL)
@@ -124,6 +126,7 @@ struct NuvioPluginManagerView: View {
                         .disabled(!canAdminister || isInstalling || repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("tv.nuvio.installRepository")
                 }
+                .lunaSettingsCardRow()
             }
             if let progress = manager.installProgress {
                 Section("Installation") {
@@ -133,6 +136,7 @@ struct NuvioPluginManagerView: View {
                         Text("\(progress.completed) of \(progress.total)")
                     }
                 }
+                .lunaSettingsCardRow()
             }
             Section("Installed Repositories") {
                 if manager.repositories.isEmpty {
@@ -149,10 +153,12 @@ struct NuvioPluginManagerView: View {
                     }
                 }
             }
+            .lunaSettingsCardRow()
             Section {
                 Button("Done") { presentationMode.wrappedValue.dismiss() }
                     .accessibilityIdentifier("tv.nuvio.done")
             }
+            .lunaSettingsCardRow()
         }
         .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
@@ -190,7 +196,6 @@ struct NuvioPluginManagerView: View {
                     .disabled(!canAdminister || isInstalling || repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            GlassSectionFooter("Paste a Nuvio manifest URL. Every provider it lists becomes its own source in Services.")
         }
     }
 
@@ -274,7 +279,6 @@ struct NuvioPluginManagerView: View {
                     }
                 }
             }
-            GlassSectionFooter("Pull to refresh in Services, or open a repository to refresh it and toggle individual providers.")
         }
     }
 
@@ -576,6 +580,7 @@ struct NuvioRepositoryDetailView: View {
                     }
                     .disabled(!canAdminister)
                 }
+                .lunaSettingsCardRow()
             }
             Section("Providers") {
                 ForEach(scrapers) { scraper in
@@ -593,6 +598,7 @@ struct NuvioRepositoryDetailView: View {
                     Text(searchText.isEmpty ? "No providers are ready yet. Retry the failed downloads above." : "No providers match your search.")
                 }
             }
+            .lunaSettingsCardRow()
         }
         .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()

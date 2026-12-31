@@ -265,13 +265,8 @@ struct AlternativeUIView: View {
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .tracking(1.2)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-        } footer: {
-            Text(UIApplication.shared.supportsAlternateIcons
-                ? "Pandora is Luna's main icon. Tap another design to use it on your Home Screen; iOS will ask you to confirm."
-                : "This device does not support alternate app icons.")
-                .font(.caption)
-                .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
         }
+        .lunaSettingsCardRow()
     }
 
     private func appIconChoiceButton(_ choice: LunaAppIconChoice) -> some View {
@@ -512,11 +507,8 @@ struct AlternativeUIView: View {
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .tracking(1.2)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-        } footer: {
-            Text("Your picture is copied into Luna and centre-cropped to cover the screen. It replaces the Pandora backdrop until you reset or remove it.")
-                .font(.caption)
-                .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
         }
+        .lunaSettingsCardRow()
     }
 
     private var customBackgroundStatusText: String {
@@ -572,6 +564,7 @@ struct AlternativeUIView: View {
                 .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         }
+        .lunaSettingsCardRow()
     }
 
     private var layoutAndDetailsSection: some View {
@@ -616,6 +609,7 @@ struct AlternativeUIView: View {
                 .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         }
+        .lunaSettingsCardRow()
     }
 
     private var episodeCardColorBinding: Binding<Color> {
@@ -666,9 +660,6 @@ struct AlternativeUIView: View {
             .id(AppearanceSettingsSearchTarget.horizontalEpisodeList.anchorID)
             ColorPicker("Episode Card Color", selection: episodeCardColorBinding, supportsOpacity: true)
                 .id(AppearanceSettingsSearchTarget.episodeCardColor.anchorID)
-            Text("Episode cards use the selected tint in portrait, horizontal and iPad layouts.")
-                .font(.caption)
-                .foregroundColor(.secondary)
             Text("Portrait Detail Page").font(.subheadline.weight(.semibold))
             sliderRow(
                 title: "Title Logo Vertical Position",
@@ -758,6 +749,7 @@ struct AlternativeUIView: View {
             )
             .id(AppearanceSettingsSearchTarget.landscapeHeroBleedIntensity.anchorID)
         }
+        .lunaSettingsCardRow()
     }
 
     private var librarySection: some View {
@@ -784,6 +776,7 @@ struct AlternativeUIView: View {
             .id(AppearanceSettingsSearchTarget.libraryCollectionLayout.anchorID)
 #endif
         }
+        .lunaSettingsCardRow()
     }
 
     private var resetSection: some View {
@@ -794,19 +787,14 @@ struct AlternativeUIView: View {
                         Text("Reset Appearance")
                             .font(.subheadline)
                             .fontWeight(.medium)
-                        Text("Restore the default Pandora appearance and detail display values.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.leading)
                     }
                     Spacer()
                     Image(systemName: "arrow.counterclockwise")
                         .foregroundColor(accent)
                 }
             }
-        } footer: {
-            Text("Resets appearance, app experience, and per-catalog overrides to their defaults.")
         }
+        .lunaSettingsCardRow()
     }
 
     private var mediaDetailSection: some View {
@@ -875,10 +863,6 @@ struct AlternativeUIView: View {
                         Text("Reset Media Detail Layout")
                             .font(.subheadline)
                             .fontWeight(.medium)
-                        Text("Restore the default order and visibility.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.leading)
                     }
                     Spacer()
                     Image(systemName: "arrow.counterclockwise")
@@ -889,13 +873,8 @@ struct AlternativeUIView: View {
             Text("Media Detail Page")
                 .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-        } footer: {
-#if os(tvOS)
-            Text("Use the arrow buttons to change section order. Hidden rows will not appear on media detail pages.")
-#else
-            Text("Drag rows to change their order. Hidden rows will not appear on media detail pages. Episodes only appear for series. Stills and Trailers appear on detail pages.")
-#endif
         }
+        .lunaSettingsCardRow()
 #if !os(tvOS) && !os(macOS)
         .environment(\.editMode, .constant(.active))
 #endif
@@ -920,10 +899,6 @@ struct AlternativeUIView: View {
                 Text(title)
                     .font(KitsuneVisualTheme.kitsune.itemTitleFont)
                     .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
-                Text(description)
-                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
-                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
-                    .multilineTextAlignment(.leading)
             }
         }
         .padding(.vertical, 2)
@@ -939,10 +914,6 @@ struct AlternativeUIView: View {
                 Text(title)
                     .font(KitsuneVisualTheme.kitsune.itemTitleFont)
                     .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
-                Text(description)
-                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
-                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
-                    .multilineTextAlignment(.leading)
             }
             Spacer()
             trailing()
@@ -955,10 +926,6 @@ struct AlternativeUIView: View {
                 Text(title)
                     .font(KitsuneVisualTheme.kitsune.itemTitleFont)
                     .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
-                Text(description)
-                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
-                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
-                    .multilineTextAlignment(.leading)
             }
             Spacer()
             Toggle("", isOn: isOn)
@@ -981,10 +948,6 @@ struct AlternativeUIView: View {
                     Text(title)
                         .font(.subheadline)
                         .fontWeight(.medium)
-                    Text(description)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.leading)
                 }
                 Spacer()
                 Text(String(format: "%.2f", value.wrappedValue))
@@ -1022,10 +985,6 @@ struct AlternativeUIView: View {
                 Text(element.displayName)
                     .font(.subheadline)
                     .fontWeight(.medium)
-                Text(element.settingsDescription)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.leading)
                 Text(isMediaDetailElementVisible(element) ? "Visible" : "Hidden")
                     .font(.caption)
                     .foregroundColor(.secondary)

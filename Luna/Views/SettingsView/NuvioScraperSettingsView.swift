@@ -71,16 +71,20 @@ struct NuvioScraperSettingsView: View {
                 ))
                 .disabled(!canAdminister || manager.scraper(withID: scraper.id)?.manifestEnabled != true)
             }
+            .lunaSettingsCardRow()
             if isLoading {
                 Section { ProgressView("Reading provider settings…") }
+                .lunaSettingsCardRow()
             } else if let loadError {
                 Section("Couldn't Load Settings") {
                     Text(loadError)
                     Button("Retry") { Task { await loadFields() } }
                         .disabled(!canAdminister)
                 }
+                .lunaSettingsCardRow()
             } else if fields.isEmpty {
                 Section { Text("This provider does not expose any configurable options.") }
+                .lunaSettingsCardRow()
             } else {
                 ForEach(Array(groupedFields.enumerated()), id: \.offset) { _, group in
                     Section {
@@ -88,6 +92,7 @@ struct NuvioScraperSettingsView: View {
                     } header: {
                         if let title = group.title { Text(title) }
                     }
+                    .lunaSettingsCardRow()
                     .disabled(!canAdminister)
                 }
             }

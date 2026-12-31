@@ -434,6 +434,39 @@ final class PlaybackCoordinator {
               !presented.isBeingDismissed {
             host = presented
         }
+#if os(iOS)
+        // Rotation-closes-player (repeat, many reports): the usual
+        // host is the stream-results sheet. A player presented from
+        // that adaptive sheet dies with it when UIKit reconfigures
+        // or dismisses the sheet for the new size class during
+        // rotation, no matter what the player itself does in
+        // viewWillTransition/viewDidDisappear. Decouple the player
+        // from any sheet host: dismiss the sheet first (the
+        // auto-mode path already did this) and present from the
+        // controller underneath, so rotation has no sheet to take
+        // the player down with. Closing the player returns to the
+        // detail page instead of the stream list.
+        if host.presentingViewController != nil,
+           host.modalPresentationStyle == .pageSheet
+            || host.modalPresentationStyle == .formSheet
+            || host.modalPresentationStyle == .automatic {
+            let underneath = host.presentingViewController
+            Logger.shared.breadcrumb(
+                "PlaybackCoordinator: dismissing sheet host before player presentation so rotation cannot dismiss the player with it"
+            )
+            host.dismiss(animated: false) { [weak self] in
+                guard let self, let underneath else { return }
+                self.presentPlayer(
+                    controller,
+                    from: underneath,
+                    animated: animated,
+                    attempt: attempt + 1
+                )
+            }
+            return
+        }
+        controller.isModalInPresentation = true
+#endif
         let hostReady = host.viewIfLoaded?.window != nil
             && !host.isBeingDismissed
             && host.presentedViewController == nil

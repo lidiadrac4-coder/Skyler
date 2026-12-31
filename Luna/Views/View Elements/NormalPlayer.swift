@@ -80,6 +80,8 @@ private enum IOSAVPlayerControlStyle {
         // Bare gold icon/caption on the real glass rail or orb
         // behind it — no flat filled circle, no double lining.
         configuration.baseBackgroundColor = .clear
+    } else {
+        configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.46)
         configuration.cornerStyle = .capsule
         if title != nil {
             let font = serifFont(size: titlePointSize)
@@ -544,9 +546,16 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         guard isExplicitlyClosing else {
             let transition = transitionCoordinator
             let restorePlayerCoverage = { [weak self] in
-                guard let self,
-                      !self.isBeingDismissed,
-                      self.viewIfLoaded?.window != nil else { return }
+                guard let self else { return }
+                guard !self.isBeingDismissed,
+                      self.viewIfLoaded?.window != nil else {
+                    // Player really gone: release coverage so the
+                    // settings gear returns (user, 2026-12-31).
+                    if self.viewIfLoaded?.window == nil {
+                        self.postPlayerInterfaceCoverage(covered: false)
+                    }
+                    return
+                }
                 self.hasViewDisappeared = false
                 self.postPlayerInterfaceCoverage(covered: true)
                 self.applyPlaybackLockState(capturingOrientationIfNeeded: false)
@@ -2719,9 +2728,10 @@ private extension NormalPlayer {
 #if os(iOS)
 extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
     func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
-        // Adaptive dismissal must never win against a rotation.
-        if isInSizeTransition, !hasFinalizedPlaybackSession { return false }
-        return !PlayerPlaybackLockSettings.isLocked()
+        // Adaptive dismissal must never close the player: not on
+        // rotation, not on a size-class change, not ever. The
+        // close button (and lock rules) are the only way out.
+        return hasFinalizedPlaybackSession
     }
 
     func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
@@ -4072,6 +4082,13 @@ private final class IOSAVPlayerMediaControlsController {
         timelineSlider.setThumbImage(
             IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 42), for: .highlighted
         )
+    } else {
+        timelineSlider.setThumbImage(
+            UIImage(systemName: "circle.fill")?
+                .withConfiguration(UIImage.SymbolConfiguration(pointSize: 13, weight: .medium))
+                .withTintColor(IOSAVPlayerControlStyle.iconColor, renderingMode: .alwaysOriginal),
+            for: .normal
+        )
         timelineSlider.accessibilityLabel = "Playback position"
         timelineSlider.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -4110,6 +4127,8 @@ private final class IOSAVPlayerMediaControlsController {
         controlRail.effect = nil
         controlRail.layer.borderWidth = 0
         controlRail.layer.borderColor = nil
+    } else {
+        IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
 
         // Performance overlay: glass panel, top-left below the top bar.
         // Visible whenever its setting is on, controls shown or not.
@@ -4608,6 +4627,8 @@ private final class IOSAVPlayerMediaControlsController {
             : IOSAVPlayerControlStyle.cream.withAlphaComponent(0.55)
         configuration.background.strokeWidth = 0
         configuration.baseBackgroundColor = .clear
+    } else {
+        configuration.baseForegroundColor = enabled ? .systemGreen : .white
         performanceButton.configuration = configuration
     }
 

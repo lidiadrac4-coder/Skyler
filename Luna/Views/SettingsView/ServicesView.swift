@@ -806,9 +806,6 @@ struct ServicesView: View {
 
                     Toggle("Remember Last Choice per Show", isOn: administrableBinding($rememberPlaybackSelectionEnabled))
                         .accessibilityIdentifier("settings.services.rememberLastChoice")
-                    Text("Reuse the last matching source, search result, and stream for each season. If it is missing or ambiguous, choose manually. Choices stay on this device and in this profile.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     Button("Clear Remembered Choices") {
                         guard isAdministrable else { return }
                         ProfileSettingsStore.active.removeObject(forKey: RememberedPlaybackSettings.storageKey)
@@ -816,9 +813,8 @@ struct ServicesView: View {
 
                     Toggle("Auto-Select Episodes", isOn: administrableBinding($servicesAutoSelectEpisodesEnabled))
                         .id(ServicesSettingsSearchTarget.autoSelectEpisodes.anchorID)
-                } footer: {
-                    Text("Auto-Select Episodes also applies when choosing a source manually.")
                 }
+                .lunaSettingsCardRow()
 
                 Section {
                     Toggle("Auto Quality", isOn: autoModeQualityEnabledBinding)
@@ -833,17 +829,12 @@ struct ServicesView: View {
                         .id(ServicesSettingsSearchTarget.autoQualityPreference.anchorID)
                     }
 
-                    Text(autoModeQualityPreference.settingsDescription)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-
                     Toggle("Auto Mode Error Intelligence", isOn: administrableBinding($autoModeErrorIntelligenceEnabled))
                         .id(ServicesSettingsSearchTarget.autoModeErrorIntelligence.anchorID)
                 } header: {
                     Text("Selection")
-                } footer: {
-                    Text("Turn Auto Quality off when you want to choose stream quality yourself. Error Intelligence skips sources that are known to be unavailable.")
                 }
+                .lunaSettingsCardRow()
                 .disabled(!servicesAutoModeEnabled)
 
                 Section {
@@ -862,9 +853,6 @@ struct ServicesView: View {
                     .disabled(selectedAutoModeSourceIds.isDisjoint(with: currentPlatformAutoModeSourceIDs))
 
                     if autoModeItems.isEmpty {
-                        Text("Enable at least one stream-capable source to set its priority.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
                     } else {
                         ForEach(autoModeItems.indices, id: \.self) { index in
                             let item = autoModeItems[index]
@@ -901,13 +889,8 @@ struct ServicesView: View {
                     }
                 } header: {
                     Text("Sources")
-                } footer: {
-#if os(tvOS)
-                    Text("Auto Mode checks included, enabled sources from top to bottom. Use the arrow buttons to set priority. Include All and Exclude All also update installed sources that are currently disabled on this Apple TV, without changing sources that exist only on another platform.")
-#else
-                    Text("Auto Mode checks included, enabled sources from top to bottom. Drag to set priority. Include All and Exclude All also update installed sources that are currently disabled on this device, without changing sources that exist only on another platform.")
-#endif
                 }
+                .lunaSettingsCardRow()
                 .disabled(!servicesAutoModeEnabled)
             }
             .lunaExperimentalSettingsRows()
@@ -983,6 +966,7 @@ struct ServicesView: View {
                 }
                 .disabled(!isAdministrable)
             }
+            .lunaSettingsCardRow()
 #endif
 
             // One unified card for the general source settings
@@ -1013,12 +997,8 @@ struct ServicesView: View {
                     Label("Extra Source Settings", systemImage: "slider.horizontal.3")
                 }
                 .disabled(!isAdministrable)
-            } footer: {
-                Text("Automatically check for source updates when the app is opened. Choose how Luna automatically selects sources, episodes, and stream quality. "
-                     + (isAdministrable
-                        ? "Configure the stream list layout, language, quality, and source rules."
-                        : "The stream list layout, language, quality, and source rules. These are shared by everyone on this device, so a kids profile cannot change them. Switch to a grown-up profile to make those changes."))
             }
+            .lunaSettingsCardRow()
 
             Section(header: unifiedSectionHeader) {
                 if !hasAnyInstalledSources {
@@ -1141,6 +1121,7 @@ struct ServicesView: View {
 #endif
                 }
             }
+            .lunaSettingsCardRow()
             }
             .lunaExperimentalSettingsRows()
             .onAppear {
@@ -1197,6 +1178,7 @@ struct ServicesView: View {
                     EmptyView()
                 }
             }
+            .lunaSettingsCardRow()
             if isAdministrable {
                 Section("Source Order") {
                     Button("Move Up") { moveUnifiedItem(withID: item.id, direction: -1) }
@@ -1204,6 +1186,7 @@ struct ServicesView: View {
                     Button("Move Down") { moveUnifiedItem(withID: item.id, direction: 1) }
                         .disabled(index >= count - 1)
                 }
+                .lunaSettingsCardRow()
             }
         }
         .lunaExperimentalSettingsRows()
@@ -1961,6 +1944,8 @@ struct ServiceRow: View {
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") { showingSettings = false }
+                                    .buttonStyle(.lunaLiquidGlassProminent)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
                         }
@@ -2044,6 +2029,7 @@ private struct AddServiceInputModifier: ViewModifier {
                             } header: {
                                 Text("Enter the direct JSON file URL")
                             }
+                            .lunaSettingsCardRow()
                         }
                         .lunaPageTitle("Add Service")
                         .lunaExperimentalSettingsRows()
@@ -2063,6 +2049,8 @@ private struct AddServiceInputModifier: ViewModifier {
                                     isPresented = false
                                     onAdd()
                                 }
+                                .buttonStyle(.lunaLiquidGlassProminent)
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
                         }
@@ -2433,6 +2421,7 @@ private struct AddStremioAddonInputModifier: ViewModifier {
                             } header: {
                                 Text("Enter the Stremio addon manifest URL")
                             }
+                            .lunaSettingsCardRow()
                         }
                         .lunaPageTitle("Add Stremio Addon")
                         .lunaExperimentalSettingsRows()
@@ -2452,6 +2441,8 @@ private struct AddStremioAddonInputModifier: ViewModifier {
                                     isPresented = false
                                     onAdd()
                                 }
+                                .buttonStyle(.lunaLiquidGlassProminent)
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
                         }
@@ -2498,6 +2489,7 @@ private struct ReconfigureStremioAddonModifier: ViewModifier {
                             } header: {
                                 Text("Paste the new configured addon URL")
                             }
+                            .lunaSettingsCardRow()
                         }
                         .lunaPageTitle("Reconfigure Addon")
                         .lunaExperimentalSettingsRows()
@@ -2517,6 +2509,8 @@ private struct ReconfigureStremioAddonModifier: ViewModifier {
                                     isPresented = false
                                     onReconfigure()
                                 }
+                                .buttonStyle(.lunaLiquidGlassProminent)
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
                         }
@@ -2703,10 +2697,10 @@ private struct ExtraServiceSettingsView: View {
                         }
                     }
                     .disabled(!isAdministrable)
-                    GlassSectionFooter(isAdministrable
-                         ? "Master switches that block all add-on subtitles or catalogs, no matter how individual sources are configured. The built-in OpenSubtitles v3 provider is never affected. Add-on catalogs are only used to resolve streaming sources; there is no homepage catalogue feed."
-                         : "Master switches that block all add-on subtitles or catalogs. This is a kids profile, so it can see them but not change them. Switch to a grown-up profile to make those changes.")
-                        .padding(.horizontal, 14)
+                    if !isAdministrable {
+                        GlassSectionFooter("This is a kids profile, so it can see these switches but not change them. Switch to a grown-up profile to make those changes.")
+                            .padding(.horizontal, 14)
+                    }
 
                     GlassSection(header: "Ranking") {
                         VStack(spacing: 0) {
@@ -2761,8 +2755,6 @@ private struct ExtraServiceSettingsView: View {
                         }
                     }
                     .disabled(!isAdministrable)
-                    GlassSectionFooter("Service results at or above this percentage are prioritized by similarity. When dropping is enabled, weaker search matches are hidden, Auto Mode skips them, and SkyStream title matching uses the same percentage with an 85% minimum. Stremio and Nuvio stream lookups use title IDs and are unaffected by this percentage.")
-                        .padding(.horizontal, 14)
 
                     GlassSection(header: "Stream Rules") {
                         VStack(spacing: 0) {
@@ -2913,8 +2905,6 @@ private struct ExtraServiceSettingsView: View {
                         }
                     }
                     .disabled(!isAdministrable)
-                    GlassSectionFooter("Best-effort stream rules for the selected sources. An Include list requires at least one matching audio language when languages are identified, including streams that also offer other languages. Untagged streams stay available unless Hide Streams Without Language Data is enabled. Exclude always takes priority, even when a stream has an included language. Dual or Multi Audio alone does not identify a language. Labeled subtitle languages are ignored. When Assume Original Language for Untagged Streams is enabled, a stream with no language data is evaluated using the media's TMDB original language before Include and Exclude rules run. When Treat Dubbed Anime Streams as English is enabled, anime streams labeled dubbed or dub are assumed English only when no audio language is identified. Quality and language detection use stream tags, filenames, and labels; a stream URL contributes only its path, and two-letter codes must be reported as language data or appear as deliberate release tags.")
-                        .padding(.horizontal, 14)
                 }
                 .padding(.vertical, 16)
             }

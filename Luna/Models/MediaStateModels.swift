@@ -1393,7 +1393,6 @@ enum MediaStateSettingRegistry {
         "mediaDetailSimilarTitlesEnabled",
         "mediaDetailTitleArtworkEnabled",
         "mediaDetailAlternatePosterEnabled",
-        "mpvPlayerSkinTintControlsOnly",
         "experimentalMediaDesignPreset",
         "experimentalHeroHeightScale",
         "experimentalSectionSpacingScale",
@@ -1433,15 +1432,6 @@ enum MediaStateSettingRegistry {
         "localNotificationIncludeAnimeSpecials",
 
 
-        "mpvPlayerSkin",
-        "mpvPlayerSkinCustomPrimaryColor",
-        "mpvPlayerSkinCustomSecondaryColor",
-        "mpvPlayerSkinAnimationsEnabled",
-        "mpvPlayerSkinAnimationStyle.default",
-        "mpvPlayerSkinAnimationStyle.blackAndGold",
-        "mpvPlayerSkinAnimationStyle.prismatic",
-        "mpvPlayerSkinAnimationStyle.cyberpunk",
-        "mpvPlayerSkinAnimationStyle.custom",
 
         "playerDoubleTapSeekEnabled",
         "playerBrightnessGestureEnabled",
@@ -1577,7 +1567,19 @@ enum MediaStateSettingRegistry {
         "servicesStreamFrameColor",
         "servicesStreamFrameWidth",
         "servicesStreamCardCornerRadius",
-        "servicesHideAddonMessages"
+        "servicesHideAddonMessages",
+        // Player Skin (removed 2026-12-31; fixed Pandora design).
+        "mpvPlayerSkin",
+        "mpvPlayerSkinCustomPrimaryColor",
+        "mpvPlayerSkinCustomSecondaryColor",
+        "mpvPlayerSkinAnimationsEnabled",
+        "mpvPlayerSkinTintControlsOnly",
+        "mpvPlayerSkinAnimationStyle.default",
+        "mpvPlayerSkinAnimationStyle.blackAndGold",
+        "mpvPlayerSkinAnimationStyle.prismatic",
+        "mpvPlayerSkinAnimationStyle.cyberpunk",
+        "mpvPlayerSkinAnimationStyle.custom",
+        "mpvLiquidGlassControlsEnabled"
     ]
 
     static func isLegacyDroppableKey(_ key: String) -> Bool {
@@ -1632,11 +1634,9 @@ enum MediaStateSettingValueValidator {
         "servicesDropMismatchedResults",
         "mediaDetailSimilarTitlesEnabled", "mediaDetailTitleArtworkEnabled",
         "mediaDetailAlternatePosterEnabled",
-        "mpvPlayerSkinTintControlsOnly",
         "subtitles_closedCaptionBackground",
         "localNotificationIncludeAnimeSpecials", "mediaDetailAgeRatingEnabled",
         "showUnairedEpisodes", "libraryShowBookmarksSection",
-        "mpvPlayerSkinAnimationsEnabled",
         "playerDoubleTapSeekEnabled", "playerBrightnessGestureEnabled",
         "playerVolumeGestureEnabled", "playerTwoFingerTapPlayPauseEnabled",
         "playerCenterTapPlayPauseEnabled", "playerPlaybackLockEnabled",
@@ -1658,12 +1658,6 @@ enum MediaStateSettingValueValidator {
         "readerSelectedAppearance": ["system", "light", "dark"],
         "readerNovelReadingMode": ["scroll", "paged"],
         "selectedSimilarityAlgorithm": ["hybrid", "jaro_winkler", "levenshtein"],
-        "mpvPlayerSkin": ["default", "blackAndGold", "prismatic", "cyberpunk", "custom", "cypberpunk"],
-        "mpvPlayerSkinAnimationStyle.default": ["glow", "spectrum", "sweep", "aurora"],
-        "mpvPlayerSkinAnimationStyle.blackAndGold": ["glow", "spectrum", "sweep", "aurora"],
-        "mpvPlayerSkinAnimationStyle.prismatic": ["glow", "spectrum", "sweep", "aurora"],
-        "mpvPlayerSkinAnimationStyle.cyberpunk": ["glow", "spectrum", "sweep", "aurora"],
-        "mpvPlayerSkinAnimationStyle.custom": ["glow", "spectrum", "sweep", "aurora"],
         "readerFontFamily": [
             "-apple-system", "Georgia", "Menlo", "ui-rounded",
             "Times New Roman", "Helvetica", "Charter", "New York", "serif", "sans-serif"
@@ -1704,7 +1698,6 @@ enum MediaStateSettingValueValidator {
     ]
 
     private static let archivedColorKeys: Set<String> = [
-        "mpvPlayerSkinCustomPrimaryColor", "mpvPlayerSkinCustomSecondaryColor",
         "readerAtmosphereSolidColor", "readerThemeGradientColor", "readerAccentColor",
         "readerAppearanceCustomColors"
     ]

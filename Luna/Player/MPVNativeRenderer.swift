@@ -335,6 +335,13 @@ private typealias MPVOpenGLGetProcAddress = @convention(c) (UnsafeMutableRawPoin
 
 private let lunaMPVOpenGLESHandle = dlopen("/System/Library/Frameworks/OpenGLES.framework/OpenGLES", RTLD_LAZY)
 private let lunaGLBGRA = GLenum(0x80E1)
+/// Sized internal format for the mpv render FBO. Passing unsized
+/// GL_RGBA made libmpv_render create its texture with
+/// glTexStorage2D(GL_RGBA), which is INVALID_ENUM on GLES3
+/// ("after creating texture: OpenGL error INVALID_ENUM" on every
+/// playback, user 2026-12-31). GL_RGBA8 is the sized equivalent
+/// of the RGBA8888 drawable.
+private let lunaGLRGBA8 = Int32(0x8058)
 private let lunaMPVPiPOpenGLFlipY: Int32 = 0
 
 private let lunaMPVGetOpenGLProcAddress: MPVOpenGLGetProcAddress = { _, name in
@@ -634,7 +641,7 @@ private final class MPVPiPBridge {
             fbo: Int32(framebuffer),
             w: Int32(width),
             h: Int32(height),
-            internal_format: Int32(GL_RGBA)
+            internal_format: lunaGLRGBA8
         )
         var flipY = lunaMPVPiPOpenGLFlipY
         let renderResult = render(&fbo, &flipY)
@@ -1781,7 +1788,7 @@ final class MPVNativeRenderer: PlayerRenderer {
                 fbo: Int32(framebuffer),
                 w: Int32(glView.drawableWidth),
                 h: Int32(glView.drawableHeight),
-                internal_format: Int32(GL_RGBA)
+                internal_format: lunaGLRGBA8
             )
             var flipY: Int32 = 1
             _ = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)

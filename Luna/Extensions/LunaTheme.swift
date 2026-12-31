@@ -659,6 +659,7 @@ extension View {
         // (screenshot 2026-12-29).
         self
             .lunaHideScrollIndicators()
+            .labelStyle(.lunaPandora)
             .kitsuneToggleStyleIfNeeded()
             .textFieldStyle(LunaLiquidGlassTextFieldStyle())
             .lunaNoScrollEdgeBlur()
@@ -681,31 +682,40 @@ extension View {
     @ViewBuilder
     func lunaExperimentalSettingsRows() -> some View {
         #if os(iOS)
+        // Container level only. listRowBackground/listRowInsets are
+        // per-row modifiers: attached to the List they never reached
+        // the rows, so deeper Settings sections rendered as flat
+        // opaque black inset-grouped cards while GlassSection pages
+        // showed blue Pandora glass (repeat, 2026-12-31). The card
+        // surface itself is applied per section by
+        // lunaSettingsCardRow() below.
         self
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
-                .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
                 .listRowSeparator(.visible)
                 .listRowSeparatorTint(KitsuneVisualTheme.kitsune.border.opacity(0.28))
-                .listRowBackground(
-                    LunaLiquidGlassSurface(
-                        shape: Rectangle(),
-                        tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.30),
-                        showsLining: false,
-                        realGlass: true
-                    )
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
-                            .frame(width: 0.9)
-                    }
-                    .overlay(alignment: .trailing) {
-                        Rectangle()
-                            .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
-                            .frame(width: 0.9)
-                    }
-                )
+        #else
+        self
+        #endif
+    }
+
+    /// Pandora liquid-glass card surface for one List/Form section
+    /// (apply to the Section, so every row in the subject group
+    /// shares it and the group reads as one unified card matching
+    /// GlassSection on the first Settings page). Material + indigo
+    /// tint + specular sheen, NOT glassEffect: inside a List cell
+    /// there is no backdrop artwork behind the row background for
+    /// glassEffect to sample, so real glass rendered flat black.
+    /// Gold lining runs down both sides; inset-grouped clipping
+    /// rounds the card's outer corners.
+    @ViewBuilder
+    func lunaSettingsCardRow() -> some View {
+        #if os(iOS)
+        self
+            .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
+            .listRowSeparatorTint(KitsuneVisualTheme.kitsune.border.opacity(0.28))
+            .listRowBackground(LunaSettingsCardRowBackground())
         #else
         self
         #endif
@@ -737,6 +747,42 @@ extension View {
         #else
         self
         #endif
+    }
+}
+
+/// Row background for lunaSettingsCardRow(): translucent indigo
+/// material glass with specular sheen and gold side lining, the
+/// same tint GlassCardGroup uses over the backdrop.
+struct LunaSettingsCardRowBackground: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay {
+                Rectangle()
+                    .fill(Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.42))
+            }
+            .overlay {
+                Rectangle()
+                    .fill(LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.16),
+                            Color.white.opacity(0.04),
+                            Color.clear
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
+                    ))
+            }
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
+                    .frame(width: 0.9)
+            }
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
+                    .frame(width: 0.9)
+            }
     }
 }
 

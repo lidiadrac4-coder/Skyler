@@ -38,8 +38,6 @@ struct PlayerLanguageSelectionView: View {
                     GlassSection(header: "Saved Language Variant") {
                         languageButton(savedVariant)
                     }
-                    GlassSectionFooter("Your saved variant stays selected until you choose another language.")
-                        .padding(.horizontal, 14)
                 }
                 GlassSection(header: "Languages") {
                     LazyVStack(spacing: 0) {
@@ -74,6 +72,8 @@ struct PlayerLanguageSelectionView: View {
                     dismiss()
                 }
                 .disabled(!canSelect)
+                .buttonStyle(.lunaLiquidGlassProminent)
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("player-language-done")
             }
             .lunaHideSharedToolbarBackground()
@@ -197,8 +197,6 @@ struct StreamLanguageSelectionView: View {
                             }
                         }
                     }
-                    GlassSectionFooter("These saved rules are not recognized languages. They stay active until you remove them.")
-                        .padding(.horizontal, 14)
                 }
 
                 if !savedVariants.isEmpty {
@@ -233,8 +231,6 @@ struct StreamLanguageSelectionView: View {
                             }
                         }
                     }
-                    GlassSectionFooter("Select a saved variant to remove it.")
-                        .padding(.horizontal, 14)
                 }
 
                 GlassSection(header: "Languages") {
@@ -270,7 +266,7 @@ struct StreamLanguageSelectionView: View {
                         }
                     }
                 }
-                GlassSectionFooter("\(selectedLanguages.count) of \(maximumSelectionCount) rules selected. Changes save immediately.")
+                GlassSectionFooter("\(selectedLanguages.count) of \(maximumSelectionCount) rules selected.")
                     .padding(.horizontal, 14)
 
                 if visibleLanguages.isEmpty,
@@ -319,8 +315,6 @@ struct StreamLanguageSelectionView: View {
                             }
                         }
                     }
-                    GlassSectionFooter("Dual and Multi Audio describe multiple tracks without identifying their languages.")
-                        .padding(.horizontal, 14)
                 }
             }
             .padding(.vertical, 16)
@@ -340,6 +334,8 @@ struct StreamLanguageSelectionView: View {
                     dismiss()
                 }
                 .disabled(!canSelect)
+                .buttonStyle(.lunaLiquidGlassProminent)
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("stream-language-done")
             }
             .lunaHideSharedToolbarBackground()

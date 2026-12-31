@@ -17,6 +17,7 @@ struct MangayomiMediaSettingsView: View {
                         Text("Saved Mangayomi settings could not be read. They have been preserved.")
                             .foregroundColor(.orange)
                     }
+                    .lunaSettingsCardRow()
                 }
                 Section {
                     TextField("Anime repository URL", text: $repositoryURL)
@@ -26,9 +27,8 @@ struct MangayomiMediaSettingsView: View {
                     }
                     .disabled(busy || repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("mangayomi.addRepository")
-                } footer: {
-                    Text("Add a Mangayomi anime index, then install the sources you want to use. Source setup is included in backups; automatic cloud sync is not available yet.")
                 }
+                .lunaSettingsCardRow()
                 Section("Repositories") {
                     ForEach(manager.state.repositories) { repository in
                         NavigationLink {
@@ -48,6 +48,7 @@ struct MangayomiMediaSettingsView: View {
                         }
                     }
                 }
+                .lunaSettingsCardRow()
                 Section("Installed Sources") {
                     ForEach(manager.state.installed) { source in
                         NavigationLink {
@@ -61,8 +62,10 @@ struct MangayomiMediaSettingsView: View {
                         }
                     }
                 }
+                .lunaSettingsCardRow()
                 if let failure {
                     Section { Text(failure).foregroundColor(.orange) }
+                    .lunaSettingsCardRow()
                 }
             }
             .lunaExperimentalSettingsRows()
@@ -72,6 +75,7 @@ struct MangayomiMediaSettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .buttonStyle(.lunaLiquidGlassProminent)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
             }
@@ -121,6 +125,7 @@ private struct MangayomiMediaRepositoryView: View {
                     }
                 }
             }
+            .lunaSettingsCardRow()
             Section {
                 ForEach(sources.filter { source in
                     (language == "all" || source.language == language)
@@ -150,8 +155,10 @@ private struct MangayomiMediaRepositoryView: View {
                     }
                 }
             }
+            .lunaSettingsCardRow()
             if let failure {
                 Section { Text(failure).foregroundColor(.orange) }
+                .lunaSettingsCardRow()
             }
         }
         .lunaExperimentalSettingsRows()
@@ -189,21 +196,25 @@ struct MangayomiMediaSourceView: View {
                     }
                     .disabled(busy)
                 }
+                .lunaSettingsCardRow()
                 if !schema.isEmpty {
                     Section("Source Preferences") {
                         ForEach(schema.indices, id: \.self) { index in
                             preferenceRow(schema[index])
                         }
                     }
+                    .lunaSettingsCardRow()
                 }
                 Section {
                     Button("Remove Source", role: .destructive) {
                         do { try manager.remove(id: sourceID); dismiss() } catch { failure = error.localizedDescription }
                     }
                 }
+                .lunaSettingsCardRow()
             }
             if let failure {
                 Section { Text(failure).foregroundColor(.orange) }
+                .lunaSettingsCardRow()
             }
         }
         .lunaExperimentalSettingsRows()
@@ -251,6 +262,7 @@ struct MangayomiMediaSourceView: View {
                         ))
                     }
                 }
+                .lunaSettingsCardRow()
             }
         }
     }

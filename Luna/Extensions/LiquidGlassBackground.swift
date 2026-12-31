@@ -280,6 +280,9 @@ struct LunaLiquidGlassButtonStyle: ButtonStyle {
                 ? Color(red: 0.05, green: 0.05, blue: 0.13)
                 : KitsuneVisualTheme.kitsune.primaryText
         return configuration.label
+            // Toolbar Done buttons truncated to "D..." inside the
+            // iOS 26 toolbar capsule (repeat, 2026-12-31).
+            .lineLimit(1)
             .foregroundStyle(foreground)
             .tint(foreground)
             .padding(.horizontal, 14)

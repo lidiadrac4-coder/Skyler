@@ -240,7 +240,6 @@ struct StorageView: View {
                         .disabled(isClearing || (isLoading && cacheSizeBytes == 0))
                     }
                 }
-                GlassSectionFooter("Cache includes images and other temporary files that can be removed.")
 
                 if showsStorageBreakdown {
                     GlassSection(header: "Storage Breakdown") {
@@ -275,7 +274,6 @@ struct StorageView: View {
                 }
 
 #if os(macOS)
-                GlassSectionFooter("Download sizes include Luna's owned folders on all registered disks. Unavailable means a folder or saved index could not be read; reconnect the disk or check Download Folders, then refresh.")
 #endif
                 GlassSection(header: "Auto-Clear Cache") {
                     VStack(spacing: 0) {
@@ -288,7 +286,7 @@ struct StorageView: View {
                         if autoClearCacheEnabled {
                             GlassDivider()
 
-                            GlassDetailRow(icon: "gauge.with.dots.needle.bottom.50percent", iconColor: .yellow, title: "Threshold", subtitle: "Cache will be cleared when size exceeds \(formatThreshold(sanitizedAutoClearCacheThresholdMB)).") {
+                            GlassDetailRow(icon: "gauge.with.dots.needle.bottom.50percent", iconColor: .yellow, title: "Threshold") {
                                 Menu {
                                     ForEach(cacheThresholdOptions, id: \.self) { value in
                                         Button {
@@ -315,7 +313,6 @@ struct StorageView: View {
                         }
                     }
                 }
-                GlassSectionFooter("Automatically clear cache when it exceeds the specified size.")
 
                 if let errorMessage {
                     GlassSection(header: "Error") {
@@ -533,7 +530,7 @@ struct DownloadsSettingsView: View {
                     .pickerStyle(.menu)
                 }
                 GlassDivider()
-                GlassDetailRow(icon: "film", iconColor: .purple, title: "Concurrent HLS Downloads", subtitle: "HLS packaging also uses the overall download limit. Higher limits use more memory and power; current downloads finish when a limit is lowered.") {
+                GlassDetailRow(icon: "film", iconColor: .purple, title: "Concurrent HLS Downloads") {
                     Picker("Concurrent HLS Downloads", selection: Binding(
                         get: { DownloadConcurrencySettings.sanitized(concurrentHLSDownloads, defaultValue: 1) },
                         set: { value in
@@ -553,7 +550,7 @@ struct DownloadsSettingsView: View {
 #if os(iOS) && !targetEnvironment(macCatalyst)
                 if #available(iOS 26.0, *), PlatformCapabilities.current.supportsHLSBackgroundDownloads {
                     GlassDivider()
-                    GlassDetailRow(icon: "arrow.down.circle", iconColor: .blue, title: "Background Downloads", subtitle: "Direct HTTP video files and HLS downloads use background transfers. On iOS 26+, Luna requests Apple's ongoing system progress UI with live updates; iOS may still interrupt work under system pressure.") {
+                    GlassDetailRow(icon: "arrow.down.circle", iconColor: .blue, title: "Background Downloads") {
                         Toggle("Background Downloads", isOn: Binding(
                             get: { backgroundDownloadsEnabled },
                             set: { value in
@@ -569,7 +566,7 @@ struct DownloadsSettingsView: View {
                 }
 #endif
                 GlassDivider()
-                GlassDetailRow(icon: "forward.end", iconColor: .orange, title: "Skip Filler in Download All", subtitle: "Skip only episodes explicitly marked as filler. Mixed, unknown, and unavailable classifications are included. Individual downloads stay available.") {
+                GlassDetailRow(icon: "forward.end", iconColor: .orange, title: "Skip Filler in Download All") {
                     Toggle("Skip Filler in Download All", isOn: Binding(
                         get: { downloadSkipFillerEnabled },
                         set: { value in

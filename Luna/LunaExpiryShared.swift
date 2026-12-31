@@ -102,6 +102,48 @@ enum LunaExpiryShared {
         return provisioningProfileExpiry(fromProfileData: data)
     }
 
+    struct EmbeddedProvisioningProfileInfo {
+        let expiry: Date?
+        let teamIdentifier: String?
+        let provisionedDevices: [String]
+    }
+
+    /// Team + provisioned device UDIDs from the embedded profile.
+    /// Refresh App uses these when pairing does not expose a UDID
+    /// and no manual UDID is saved: the profile Luna is running
+    /// under already names this device (user, 2026-12-31: signing
+    /// valid, connection works, Refresh still stopped).
+    static func embeddedProvisioningProfileInfo(bundle: Bundle = .main) -> EmbeddedProvisioningProfileInfo? {
+        guard let url = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let dictionary = provisioningProfileDictionary(fromProfileData: data) else {
+            return nil
+        }
+        let team = (dictionary["TeamIdentifier"] as? [String])?.first
+            ?? dictionary["TeamIdentifier"] as? String
+        return EmbeddedProvisioningProfileInfo(
+            expiry: dictionary["ExpirationDate"] as? Date,
+            teamIdentifier: team,
+            provisionedDevices: dictionary["ProvisionedDevices"] as? [String] ?? []
+        )
+    }
+
+    static func provisioningProfileDictionary(fromProfileData data: Data) -> [String: Any]? {
+        guard let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8),
+                                     options: [],
+                                     in: start.lowerBound..<data.endIndex) else {
+            return nil
+        }
+        let plistData = data[start.lowerBound..<end.upperBound]
+        guard let plist = try? PropertyListSerialization.propertyList(
+                from: plistData, options: [], format: nil),
+              let dictionary = plist as? [String: Any] else {
+            return nil
+        }
+        return dictionary
+    }
+
     static func provisioningProfileExpiry(fromProfileData data: Data) -> Date? {
         // Locate the embedded XML plist between the CMS header/footer.
         guard let start = data.range(of: Data("<?xml".utf8)),
