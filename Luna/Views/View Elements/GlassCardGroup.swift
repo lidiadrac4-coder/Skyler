@@ -73,7 +73,6 @@ struct KitsuneSettingsIcon: View {
 }
 
 struct GlassSettingsRow<Trailing: View>: View {
-    @ObservedObject private var theme = LunaTheme.shared
     let icon: String
     let iconColor: Color
     let title: String
@@ -96,12 +95,8 @@ struct GlassSettingsRow<Trailing: View>: View {
             settingsIcon
 
             Text(title)
-                .font(theme.usesKitsuneTheme
-                    ? KitsuneVisualTheme.kitsune.itemTitleFont
-                    : .body)
-                .foregroundColor(theme.usesKitsuneTheme
-                    ? KitsuneVisualTheme.kitsune.primaryText
-                    : (isTvOS ? Color.primary : .white))
+                .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                .foregroundColor(isTvOS ? .primary : KitsuneVisualTheme.kitsune.primaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
 
@@ -115,21 +110,191 @@ struct GlassSettingsRow<Trailing: View>: View {
 
     @ViewBuilder
     private var settingsIcon: some View {
-        if theme.usesKitsuneTheme {
-            KitsuneSettingsIcon(icon: icon)
-        } else {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(iconColor)
-                .frame(width: 32, height: 32)
-                .background(
-                    LunaLiquidGlassSurface(
-                        shape: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                        tint: Color.white.opacity(0.10),
-                        realGlass: true
-                    )
-                )
+        KitsuneSettingsIcon(icon: icon)
+    }
+}
+
+extension GlassSettingsRow where Trailing == AnyView {
+    init(icon: String, iconColor: Color = .white, title: String) {
+        self.icon = icon
+        self.iconColor = iconColor
+        self.title = title
+#if os(tvOS)
+        self.trailing = AnyView(
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.secondary)
+        )
+#else
+        self.trailing = AnyView(
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color.white.opacity(0.3))
+        )
+#endif
+    }
+}
+
+struct GlassSection<Content: View>: View {
+    let header: String?
+    let content: Content
+
+    init(header: String? = nil, @ViewBuilder content: () -> Content) {
+        self.header = header
+        self.content = content()
+    }
+
+    var body: some View {
+        GlassCardGroup {
+            VStack(alignment: .leading, spacing: 0) {
+                if let header {
+                    Text(header)
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 16)
+                        .padding(.bottom, 10)
+
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    KitsuneVisualTheme.kitsune.border.opacity(0.55),
+                                    KitsuneVisualTheme.kitsune.border.opacity(0.15)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(height: 0.6)
+                        .padding(.horizontal, 18)
+                }
+                content
+            }
         }
+        .padding(.horizontal, 14)
+    }
+}
+
+struct GlassDivider: View {
+    var leadingInset: CGFloat = 68
+
+    var body: some View {
+        Rectangle()
+            .fill(
+                LinearGradient(
+                    colors: [
+                        KitsuneVisualTheme.kitsune.border.opacity(0.50),
+                        KitsuneVisualTheme.kitsune.border.opacity(0.12)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .frame(height: 0.6)
+            .padding(.leading, leadingInset)
+            .padding(.trailing, 18)
+    }
+}
+
+struct GlassRowIcon: View {
+    let icon: String
+    var iconColor: Color = .white
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundColor(iconColor)
+            .frame(width: 32, height: 32)
+            .background(
+                LunaLiquidGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: 8, style: .continuous),
+                    tint: Color.white.opacity(0.10),
+                    realGlass: true
+                )
+            )
+    }
+}
+
+struct GlassDetailRow<Trailing: View>: View {
+    let icon: String?
+    let iconColor: Color
+    let title: String
+    let subtitle: String?
+    let trailing: () -> Trailing
+
+    init(
+        icon: String? = nil,
+        iconColor: Color = .white,
+        title: String,
+        subtitle: String? = nil,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.icon = icon
+        self.iconColor = iconColor
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let icon {
+                GlassRowIcon(icon: icon, iconColor: iconColor)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundColor(isTvOS ? .primary : KitsuneVisualTheme.kitsune.primaryText)
+
+                if let subtitle {
+                    Text(subtitle)
+                        .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                        .foregroundColor(isTvOS ? .secondary : KitsuneVisualTheme.kitsune.secondaryText)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Spacer(minLength: 12)
+            trailing()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, isTvOS ? 14 : 12)
+        .contentShape(Rectangle())
+    }
+}
+
+struct GlassSectionFooter: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(isTvOS ? .system(size: 27) : .caption)
+            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.92))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(
+                LunaLiquidGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                    tint: Color(red: 0.06, green: 0.07, blue: 0.18).opacity(0.42),
+                    realGlass: true
+                )
+            )
+    }
+}
+
+extension View {
+    func glassCard(cornerRadius: CGFloat? = nil) -> some View {
+        applyLiquidGlassBackground(cornerRadius: cornerRadius ?? LunaRadius.card, realGlass: true)
     }
 }
 
@@ -137,16 +302,13 @@ struct LunaSectionHeader: View {
     let title: String
     var count: Int? = nil
     var showsChevron: Bool = false
-    @ObservedObject private var theme = LunaTheme.shared
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(theme.usesKitsuneTheme
-                    ? KitsuneVisualTheme.kitsune.headingFont(size: 26)
-                    : LunaType.sectionHeader)
-                .foregroundStyle(theme.usesKitsuneTheme
-                    ? LinearGradient(
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 26))
+                .foregroundStyle(
+                    LinearGradient(
                         colors: [
                             KitsuneVisualTheme.kitsune.primaryText,
                             KitsuneVisualTheme.kitsune.accent
@@ -154,9 +316,9 @@ struct LunaSectionHeader: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    : LinearGradient(colors: [.white, .white], startPoint: .top, endPoint: .bottom))
+                )
                 .shadow(
-                    color: theme.usesKitsuneTheme ? Color.black.opacity(0.7) : .clear,
+                    color: Color.black.opacity(0.7),
                     radius: 4,
                     x: 0,
                     y: 1
