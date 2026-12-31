@@ -2008,8 +2008,7 @@ struct ModulesSearchResultsSheet: View {
                     index: offset,
                     item: item,
                     stremioStreams: visibleStremioStreams(for: addon),
-                    stremioFailureOutcome: !ServicesStreamAppearanceSettings.hidesAddonMessages()
-                        && outcome?.explainsAnEmptyList == true ? outcome : nil
+                    stremioFailureOutcome: outcome?.explainsAnEmptyList == true ? outcome : nil
                 )
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
             case .skyStream(let provider):
@@ -2026,8 +2025,7 @@ struct ModulesSearchResultsSheet: View {
                     item: item,
                     nuvioOptions: visibleNuvioOptions(for: scraper),
                     nuvioIsSearching: nuvioSearchingSourceIds.contains(scraper.id),
-                    nuvioFailureOutcome: !ServicesStreamAppearanceSettings.hidesAddonMessages()
-                        && outcome?.isFailure == true ? outcome : nil
+                    nuvioFailureOutcome: outcome?.isFailure == true ? outcome : nil
                 )
 #endif
             }
