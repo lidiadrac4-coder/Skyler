@@ -6,6 +6,7 @@
 //
 
 import AVKit
+import CoreMedia
 import SwiftUI
 import Combine
 #if canImport(Darwin)
@@ -4467,10 +4468,13 @@ private final class IOSAVPlayerMediaControlsController {
                     self.performanceFrameRate = Float(1.0 / minDuration.seconds)
                 }
             }
+            let trackFormatDescriptions = track.formatDescriptions.compactMap {
+                $0 as? CMFormatDescription
+            }
             if self.performanceHasDolbyVision == nil,
-               !track.formatDescriptions.isEmpty {
+               !trackFormatDescriptions.isEmpty {
                 self.performanceHasDolbyVision =
-                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
+                    Self.formatDescriptionsIndicateDolbyVision(trackFormatDescriptions)
             }
             if self.isPerformanceOverlayShown {
                 self.performanceLabel.attributedText = self.performanceOverlayText()
@@ -4507,9 +4511,12 @@ private final class IOSAVPlayerMediaControlsController {
                     performanceNaturalSize = size
                 }
             }
-            if performanceHasDolbyVision == nil, !track.formatDescriptions.isEmpty {
+            let trackFormatDescriptions = track.formatDescriptions.compactMap {
+                $0 as? CMFormatDescription
+            }
+            if performanceHasDolbyVision == nil, !trackFormatDescriptions.isEmpty {
                 performanceHasDolbyVision =
-                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
+                    Self.formatDescriptionsIndicateDolbyVision(trackFormatDescriptions)
             }
             if performanceFrameRate > 0, performanceHasDolbyVision != nil,
                performanceNaturalSize.width > 0 {
