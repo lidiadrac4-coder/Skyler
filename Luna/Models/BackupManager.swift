@@ -3350,13 +3350,13 @@ class BackupManager {
             case .activeProfileChanged:
                 return "The active profile or profile roster changed while the backup was being captured. Try exporting again."
             case .profileRosterUnreadable:
-                return "The saved profile roster could not be read, so Luna refused to export an authoritative fallback roster. Restore a valid backup or edit the profile roster, then try again."
+                return "The saved profile roster could not be read, so Pandora refused to export an authoritative fallback roster. Restore a valid backup or edit the profile roster, then try again."
             case .activeProfileCompatibilityDomainsUnreadable(let domains):
-                return "The active profile's \(domains.joined(separator: ", ")) data could not be read. Luna refused to create a backup whose legacy compatibility copy could erase healthy data when restored by an older version."
+                return "The active profile's \(domains.joined(separator: ", ")) data could not be read. Pandora refused to create a backup whose legacy compatibility copy could erase healthy data when restored by an older version."
             case .privateCloudConfigurationIncomplete:
-                return "A private cloud configuration domain could not be captured completely, so Luna left the existing cloud snapshot unchanged."
+                return "A private cloud configuration domain could not be captured completely, so Pandora left the existing cloud snapshot unchanged."
             case .cloudSourcesUnreadable:
-                return "Luna could not read the configured services and addons completely. The cloud snapshot was not updated, so the previous complete backup remains available."
+                return "Pandora could not read the configured services and addons completely. The cloud snapshot was not updated, so the previous complete backup remains available."
             }
         }
     }

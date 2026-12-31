@@ -154,7 +154,7 @@ enum ServiceStoreScope {
     ) throws -> StoreFileSnapshot {
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent(
-            "Luna-ServiceRestore-\(UUID().uuidString)",
+            "Pandora-ServiceRestore-\(UUID().uuidString)",
             isDirectory: true
         )
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)

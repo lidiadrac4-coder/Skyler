@@ -3288,7 +3288,7 @@ struct ModulesSearchResultsSheet: View {
         }
         if retained.count < ordered.count {
             Logger.shared.log(
-                "Stremio: \(ordered.count - retained.count) of \(ordered.count) stream(s) truncated by Luna cap=maxRetainedRawStremioStreamsPerAddon(\(Self.maxRetainedRawStremioStreamsPerAddon)); an addon that looks short after this was cut by Luna, not by its own response",
+                "Stremio: \(ordered.count - retained.count) of \(ordered.count) stream(s) truncated by Pandora cap=maxRetainedRawStremioStreamsPerAddon(\(Self.maxRetainedRawStremioStreamsPerAddon)); an addon that looks short after this was cut by Pandora, not by its own response",
                 type: "Stremio"
             )
         }
@@ -3657,7 +3657,7 @@ struct ModulesSearchResultsSheet: View {
             return "Some \(service.metadata.sourceName) streams could not be checked."
         }
 #if os(tvOS)
-        return "\(service.metadata.sourceName) is behind a Cloudflare check Apple TV cannot complete. Use this source in Luna on iPhone or iPad."
+        return "\(service.metadata.sourceName) is behind a Cloudflare check Apple TV cannot complete. Use this source in Pandora on iPhone or iPad."
 #else
         return "Cloudflare verification is needed for \(service.metadata.sourceName)."
 #endif
@@ -4945,7 +4945,7 @@ struct ModulesSearchResultsSheet: View {
         case .stremio(let addon):
             guard shouldSearchStremio else {
                 Logger.shared.log(
-                    "Stremio: Auto Mode quality preflight skipped by Luna for a special with no AniList, Kitsu or TMDB episode mapping addon=\(addon.manifest.name); this addon was never asked",
+                    "Stremio: Auto Mode quality preflight skipped by Pandora for a special with no AniList, Kitsu or TMDB episode mapping addon=\(addon.manifest.name); this addon was never asked",
                     type: "Stremio"
                 )
                 return AutoModeQualityPreflightResult(
@@ -6626,8 +6626,8 @@ struct ModulesSearchResultsSheet: View {
             let context = effectivePlaybackContext
             Logger.shared.log(
                 "Nuvio search skipped for TMDB \(identifier): season=\(season.map(String.init) ?? "nil") "
-                    + "episode=\(episode.map(String.init) ?? "nil"). Luna never asked the \(scrapers.count) "
-                    + "installed provider(s) for this episode, so an empty sheet here is Luna's doing, "
+                    + "episode=\(episode.map(String.init) ?? "nil"). Pandora never asked the \(scrapers.count) "
+                    + "installed provider(s) for this episode, so an empty sheet here is Pandora's doing, "
                     + "not the providers'. context=\(context == nil ? "none" : "present") "
                     + "hasAnimeMediaId=\(context?.hasAnimeMediaId ?? false) "
                     + "contextLocal=S\(context?.localSeasonNumber.description ?? "-")E\(context?.localEpisodeNumber.description ?? "-") "
@@ -7443,7 +7443,7 @@ struct ModulesSearchResultsSheet: View {
         } ?? skyStreamPickerOptions.count
         return Text(
             skyStreamPickerOptions.count > shownCount
-                ? "Choose a verified VOD stream to \(actionVerb.lowercased()). \(skyStreamPickerOptions.count - shownCount) of the \(skyStreamPickerOptions.count) streams Luna kept are hidden by your stream filters or are not usable for this action."
+                ? "Choose a verified VOD stream to \(actionVerb.lowercased()). \(skyStreamPickerOptions.count - shownCount) of the \(skyStreamPickerOptions.count) streams Pandora kept are hidden by your stream filters or are not usable for this action."
                 : "Choose a verified VOD stream to \(actionVerb.lowercased())"
         )
     }
@@ -7630,7 +7630,7 @@ struct ModulesSearchResultsSheet: View {
         } ?? nuvioPickerOptions.count
         return Text(
             nuvioPickerOptions.count > shownCount
-                ? "Choose a stream to \(actionVerb.lowercased()). \(nuvioPickerOptions.count - shownCount) of the \(nuvioPickerOptions.count) streams Luna kept are hidden by your stream filters or are not usable for this action."
+                ? "Choose a stream to \(actionVerb.lowercased()). \(nuvioPickerOptions.count - shownCount) of the \(nuvioPickerOptions.count) streams Pandora kept are hidden by your stream filters or are not usable for this action."
                 : "Choose a stream to \(actionVerb.lowercased())"
         )
     }
@@ -7675,7 +7675,7 @@ struct ModulesSearchResultsSheet: View {
         guard let streamURL = URL(string: stream.option.url) else {
             handleNuvioPlaybackPreparationFailure(
                 scraper,
-                message: "The plugin returned a stream URL Luna could not read.",
+                message: "The plugin returned a stream URL Pandora could not read.",
                 autoModeLaunch: autoModeLaunch
             )
             return
@@ -9053,7 +9053,7 @@ struct ModulesSearchResultsSheet: View {
 
     private var pendingCloudflareExplanation: String {
 #if os(tvOS)
-        return "This source is behind a Cloudflare check Apple TV cannot complete. Use it in Luna on your iPhone or iPad."
+        return "This source is behind a Cloudflare check Apple TV cannot complete. Use it in Pandora on your iPhone or iPad."
 #else
         return "This source is behind a Cloudflare security check. Tap Verify Cloudflare to complete it."
 #endif

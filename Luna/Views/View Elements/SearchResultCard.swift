@@ -466,6 +466,17 @@ struct SearchResultCard: View {
             VStack(spacing: 8) {
                 posterArtwork
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    // Silver lining, identical to bookmark posters /
+                    // collection posters / collection-content
+                    // thumbnails (LibraryView BookmarkItemCard /
+                    // CollectionCard): same gradient, 1.2pt width and
+                    // 14pt corner radius. This card is shared by the
+                    // Browse grids (Movies/TV/Anime) and Search
+                    // results, so both get the lining; poster size
+                    // and layout are unchanged.
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
                     .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
                     .heroSource(id: heroID, namespace: heroNamespace)
                     .accessibilityLabel(result.displayTitle)

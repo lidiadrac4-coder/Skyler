@@ -430,15 +430,15 @@ class StremioAddonManager: ObservableObject {
         }
         if !names.isEmpty {
             Logger.shared.log(
-                "Stremio download headers dropped by Luna droppedKeys=[\(names.sorted().joined(separator: ","))]"
-                    + " caps=64/128B/16KiB/64KiB; a 403 on the download after this is Luna's header set, not the addon's",
+                "Stremio download headers dropped by Pandora droppedKeys=[\(names.sorted().joined(separator: ","))]"
+                    + " caps=64/128B/16KiB/64KiB; a 403 on the download after this is Pandora's header set, not the addon's",
                 type: "Stremio"
             )
         }
         if !unusable.isEmpty {
             Logger.shared.log(
                 "Stremio download headers unusable names=[\(unusable.sorted().joined(separator: ","))];"
-                    + " the addon supplied a header name or value Luna cannot put on the wire, so this is the addon's data, not an Luna cap",
+                    + " the addon supplied a header name or value Pandora cannot put on the wire, so this is the addon's data, not a Pandora cap",
                 type: "Stremio"
             )
         }
@@ -975,7 +975,7 @@ class StremioAddonManager: ObservableObject {
             if let lastError {
                 if let lunaRefusal = lunaRefusalReason(lastError) {
                     Logger.shared.log(
-                        "Stremio addon=\(addon.manifest.name) returned nothing because Luna refused its response: \(lunaRefusal). This empty result is an Luna problem, not a dead addon.",
+                        "Stremio addon=\(addon.manifest.name) returned nothing because Pandora refused its response: \(lunaRefusal). This empty result is a Pandora problem, not a dead addon.",
                         type: "Stremio"
                     )
                     return ([], .appFailure(lunaRefusal))
@@ -1058,16 +1058,16 @@ class StremioAddonManager: ObservableObject {
     private static func lunaRefusalReason(_ error: Error?) -> String? {
         guard let error else { return nil }
         if error is BoundedURLSessionError {
-            return "the response was larger than Luna's own limit"
+            return "the response was larger than Pandora's own limit"
         }
         if let compatibility = error as? ServiceCompatibilityError,
            compatibility == .responseTooLarge {
-            return "the response was larger than Luna's own limit"
+            return "the response was larger than Pandora's own limit"
         }
         if let envelope = error as? SkyStreamJSONEnvelopeError {
             switch envelope {
             case .excessiveDepth, .excessiveTokens, .excessiveContainerValues, .excessiveTokenBytes:
-                return "its response went past Luna's own JSON envelope limits"
+                return "its response went past Pandora's own JSON envelope limits"
             case .empty, .malformedStructure:
                 return nil
             }

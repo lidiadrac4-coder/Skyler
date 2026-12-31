@@ -205,7 +205,7 @@ struct NuvioPluginManagerView: View {
                 Label("Changes are blocked", systemImage: "exclamationmark.triangle.fill")
                     .font(.headline)
                     .foregroundColor(.orange)
-                Text("Luna could not read the installed Nuvio data, so it preserved the original bytes instead of replacing them. Restore a valid backup or explicitly reset Nuvio plugin data before making changes.")
+                Text("Pandora could not read the installed Nuvio data, so it preserved the original bytes instead of replacing them. Restore a valid backup or explicitly reset Nuvio plugin data before making changes.")
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.65))
                 Button(role: .destructive) {

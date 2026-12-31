@@ -66,7 +66,7 @@ extension SkyStreamRepositoryError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "SkyStream repositories are available in Luna for iPhone, iPad, Apple TV, and Mac."
+            return "SkyStream repositories are available in Pandora for iPhone, iPad, Apple TV, and Mac."
         case .unsupportedInput:
             return "The URL did not return a SkyStream repository, plugin list, or .sky package."
         case .invalidRepositoryManifest:

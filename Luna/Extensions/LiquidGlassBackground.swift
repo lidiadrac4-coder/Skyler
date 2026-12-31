@@ -19,7 +19,8 @@ extension View {
         fallbackMaterial: Material = .ultraThinMaterial,
         interactive: Bool = true,
         showsLining: Bool = true,
-        realGlass: Bool = false
+        realGlass: Bool = false,
+        fallbackSheen: Bool = true
     ) -> some View {
         // Scrolling surfaces (rows/cards, interactive == false) must
         // NOT each carry a live glassEffect/material blur: dozens of
@@ -47,10 +48,10 @@ extension View {
                     }
                     .glassEffect(.regular.tint(tint).interactive(), in: shape)
             } else {
-                lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining)
+                lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining, fallbackSheen: fallbackSheen)
             }
 #else
-            lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining)
+            lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining, fallbackSheen: fallbackSheen)
 #endif
         } else if realGlass {
             // Settings cards/rows: real liquid-glass texture (user:
@@ -69,10 +70,10 @@ extension View {
                     }
                     .glassEffect(.regular.tint(tint), in: shape)
             } else {
-                lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining)
+                lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining, fallbackSheen: fallbackSheen)
             }
 #else
-            lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining)
+            lunaLiquidGlassFallback(in: shape, tint: tint, fallbackMaterial: fallbackMaterial, showsLining: showsLining, fallbackSheen: fallbackSheen)
 #endif
         } else {
             lunaGlassLook(in: shape, tint: tint, showsLining: showsLining)
@@ -98,7 +99,8 @@ extension View {
         in shape: S,
         tint: Color,
         fallbackMaterial: Material,
-        showsLining: Bool = true
+        showsLining: Bool = true,
+        fallbackSheen: Bool = true
     ) -> some View {
         self
             .background {
@@ -107,17 +109,24 @@ extension View {
                     .overlay(shape.fill(tint))
                     .overlay {
                         // Specular sheen across the top half.
-                        shape.fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.28),
-                                    Color.white.opacity(0.06),
-                                    Color.clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .center
+                        // Suppressed for stacked section rows
+                        // (fallbackSheen: false): a sheen restarting
+                        // at every row top is the visible banding
+                        // that split one section card into slate
+                        // stripes on deeper Settings pages.
+                        if fallbackSheen {
+                            shape.fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(0.28),
+                                        Color.white.opacity(0.06),
+                                        Color.clear
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
                             )
-                        )
+                        }
                     }
                     .overlay {
                         if showsLining {
@@ -221,10 +230,14 @@ struct LunaLiquidGlassSurface<S: InsettableShape>: View {
     /// Real glassEffect texture for settings cards/rows (bounded
     /// count on screen); default keeps the blur-free texture.
     var realGlass: Bool = false
+    /// Pre-iOS 26 material fallback only: stacked section rows pass
+    /// false so the fallback is one translucent material + tint with
+    /// no per-row sheen banding. No effect on real glass.
+    var fallbackSheen: Bool = true
 
     var body: some View {
         Color.clear
-            .lunaLiquidGlass(in: shape, tint: tint, interactive: interactive, showsLining: showsLining, realGlass: realGlass)
+            .lunaLiquidGlass(in: shape, tint: tint, interactive: interactive, showsLining: showsLining, realGlass: realGlass, fallbackSheen: fallbackSheen)
     }
 }
 

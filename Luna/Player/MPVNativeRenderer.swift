@@ -941,6 +941,15 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var currentHeaders: [String: String]?
     private var pendingInitialSeek: Double?
     private var videoSize: CGSize = .zero
+    // Last real values read from MPV properties for the performance
+    // overlay; transient zero/nil reads during a video reconfigure
+    // must not blank Resolution/FPS/Dolby Vision back to unknown.
+    private var lastKnownOverlaySize: CGSize = .zero
+    private var lastKnownOverlayFPS: Double?
+    private var lastKnownOverlayCodec: String?
+    private var lastKnownOverlayHardwareDecoder: String?
+    private var lastKnownOverlayRangeText: String?
+    private var lastKnownOverlayIsHDR = false
     private var cachedDuration: Double = 0
     private var cachedPosition: Double = 0
     private var isPaused = true
@@ -1253,6 +1262,12 @@ final class MPVNativeRenderer: PlayerRenderer {
         cachedPosition = 0
         cachedDuration = 0
         updateVideoSize(width: 0, height: 0, allowZero: true)
+        lastKnownOverlaySize = .zero
+        lastKnownOverlayFPS = nil
+        lastKnownOverlayCodec = nil
+        lastKnownOverlayHardwareDecoder = nil
+        lastKnownOverlayRangeText = nil
+        lastKnownOverlayIsHDR = false
         isReadyToSeek = false
         loadGeneration += 1
         playbackEndGeneration = nil
@@ -1325,6 +1340,98 @@ final class MPVNativeRenderer: PlayerRenderer {
         let size = currentVideoSize()
         let pipSummary = pipBridge.performanceSnapshot()
         return "MPV \(currentMode) \(isPaused ? "paused" : "playing")\(isLoading ? " loading" : "")\npos \(String(format: "%.1f", cachedPosition))/\(String(format: "%.1f", cachedDuration))\nfg \(foregroundFramesPerSecond)fps target PiP 24fps target\nvideo \(String(format: "%.0fx%.0f", size.width, size.height))\n\(pipSummary)"
+    }
+
+    /// Real overlay data straight from MPV properties, sampled on
+    /// every overlay refresh (1s while visible), with fallbacks in
+    /// order and last-known caching across reconfigures. Property
+    /// names: video-params/w|h (coded size), dwidth/dheight
+    /// (display size), estimated-vf-fps -> container-fps -> fps,
+    /// video-params/gamma|primaries|sig-peak for HDR, the selected
+    /// video track's codec (dvhe/dvh1/... for Dolby Vision) and
+    /// hwdec-current. Nothing is fabricated: unknown stays nil/zero.
+    func currentPlaybackDiagnostics() -> MetalPlaybackDiagnostics? {
+        guard let handle = mpv else { return nil }
+        func intProperty(_ names: [String]) -> Int64 {
+            for name in names {
+                var value: Int64 = 0
+                if getProperty(handle: handle, name: name, format: MPV_FORMAT_INT64, value: &value) >= 0,
+                   value > 0 {
+                    return value
+                }
+                if let text = getStringProperty(handle: handle, name: name),
+                   let parsed = Int64(text.trimmingCharacters(in: .whitespaces)), parsed > 0 {
+                    return parsed
+                }
+            }
+            return 0
+        }
+        func doubleProperty(_ names: [String]) -> Double? {
+            for name in names {
+                var value = Double(0)
+                if getProperty(handle: handle, name: name, format: MPV_FORMAT_DOUBLE, value: &value) >= 0,
+                   value.isFinite, value > 0 {
+                    return value
+                }
+                if let text = getStringProperty(handle: handle, name: name),
+                   let parsed = Double(text.trimmingCharacters(in: .whitespaces)),
+                   parsed.isFinite, parsed > 0 {
+                    return parsed
+                }
+            }
+            return nil
+        }
+
+        let width = intProperty(["video-params/w", "dwidth", "width"])
+        let height = intProperty(["video-params/h", "dheight", "height"])
+        if width > 0, height > 0 {
+            lastKnownOverlaySize = CGSize(width: CGFloat(width), height: CGFloat(height))
+        } else if videoSize.width > 0, videoSize.height > 0 {
+            lastKnownOverlaySize = videoSize
+        }
+        if let fps = doubleProperty(["estimated-vf-fps", "container-fps", "fps"]) {
+            lastKnownOverlayFPS = fps
+        }
+
+        let tracks = fetchTrackList()
+        let videoTrack = tracks.first(where: { $0.type == "video" && $0.selected })
+            ?? tracks.first(where: { $0.type == "video" })
+        let codec = [videoTrack?.codec, getStringProperty(handle: handle, name: "video-codec")]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty })
+        if let codec { lastKnownOverlayCodec = codec }
+        if let hwdec = getStringProperty(handle: handle, name: "hwdec-current")?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !hwdec.isEmpty {
+            lastKnownOverlayHardwareDecoder = hwdec
+        }
+
+        let gamma = (getStringProperty(handle: handle, name: "video-params/gamma") ?? "").lowercased()
+        let primaries = (getStringProperty(handle: handle, name: "video-params/primaries") ?? "").lowercased()
+        let signalPeak = doubleProperty(["video-params/sig-peak"]) ?? 0
+        if !gamma.isEmpty || !primaries.isEmpty || signalPeak > 0 {
+            let isHDR = signalPeak > 1.0
+                || gamma.contains("pq") || gamma.contains("2084") || gamma.contains("hlg")
+                || primaries.contains("2020")
+            lastKnownOverlayIsHDR = isHDR
+            lastKnownOverlayRangeText = isHDR ? (gamma.contains("hlg") ? "HDR HLG" : "HDR PQ") : "SDR"
+        }
+        let pixelFormat = (getStringProperty(handle: handle, name: "video-params/pixelformat") ?? "").lowercased()
+
+        return MetalPlaybackDiagnostics(
+            sourceSize: lastKnownOverlaySize,
+            framesPerSecond: lastKnownOverlayFPS,
+            renderSize: lastKnownOverlaySize,
+            isHDR: lastKnownOverlayIsHDR,
+            dynamicRangeText: lastKnownOverlayRangeText ?? "SDR",
+            videoCodec: lastKnownOverlayCodec,
+            videoHasDolbyVisionRPU: nil,
+            highBitDepthActive: lastKnownOverlayIsHDR
+                || pixelFormat.contains("10") || pixelFormat.contains("12")
+                || pixelFormat.contains("16"),
+            subtitleCodec: tracks.first(where: { $0.type == "sub" && $0.selected })?.codec,
+            hardwareDecoder: lastKnownOverlayHardwareDecoder,
+            pictureInPictureBackingText: "Software"
+        )
     }
 
     func prepareForPictureInPictureStart() {
@@ -2882,6 +2989,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     func resumeForegroundRendering(reason: String) { }
     func pictureInPictureDebugSnapshot() -> String { "mpv unavailable" }
     func performanceOverlaySnapshot() -> String { "MPV unavailable" }
+    func currentPlaybackDiagnostics() -> MetalPlaybackDiagnostics? { nil }
     func play() { }
     func pausePlayback() { }
     func togglePause() { }
@@ -3063,6 +3171,17 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private var lastKnownSourceHeight: Int = 0
 
     private var lastKnownSourceWidth: Int = 0
+    // Last real overlay values from the diagnostics snapshot.
+    // During a video reconfigure / track switch the snapshot can
+    // transiently report 0 size, 0 fps, empty codec/hwdec and nil
+    // Dolby Vision RPU; the overlay must keep showing the last
+    // real values for this load instead of blanking to unknown.
+    private var lastKnownOverlayFPS: Double?
+    private var lastKnownOverlayCodec: String?
+    private var lastKnownOverlayDolbyVisionRPU: Bool?
+    private var lastKnownOverlayHardwareDecoder: String?
+    private var lastKnownOverlayRangeText: String?
+    private var lastKnownOverlayIsHDR = false
     private var videoReconfigureCount: Int = 0
     private var videoReconfigureSuppressedCount: Int = 0
     private static let videoReconfigureSlowThresholdMs: Double = 8.0
@@ -3897,6 +4016,12 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         lastHDRConfigurationSignature = ""
         lastKnownSourceHeight = 0
         lastKnownSourceWidth = 0
+        lastKnownOverlayFPS = nil
+        lastKnownOverlayCodec = nil
+        lastKnownOverlayDolbyVisionRPU = nil
+        lastKnownOverlayHardwareDecoder = nil
+        lastKnownOverlayRangeText = nil
+        lastKnownOverlayIsHDR = false
 
         lastAppliedNeuralShaderSignature = ""
         lastAppliedScalers = ""
@@ -4165,20 +4290,47 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         let d = gpuRenderer.diagnosticsSnapshot()
         let transfer = d.videoTransferFunction.lowercased()
         let primaries = d.videoColorPrimaries.lowercased()
-        let isHDR = d.videoSignalPeak > 1.0
-            || transfer.contains("pq")
-            || transfer.contains("2084")
-            || transfer.contains("hlg")
-            || primaries.contains("2020")
-        let rangeText = isHDR ? (transfer.contains("hlg") ? "HDR HLG" : "HDR PQ") : "SDR"
+        // Only update the cached range when the snapshot actually
+        // carries colour metadata; an empty transient snapshot must
+        // not flip HDR back to a fabricated "SDR".
+        if !transfer.isEmpty || !primaries.isEmpty || d.videoSignalPeak > 0 {
+            let isHDR = d.videoSignalPeak > 1.0
+                || transfer.contains("pq")
+                || transfer.contains("2084")
+                || transfer.contains("hlg")
+                || primaries.contains("2020")
+            lastKnownOverlayIsHDR = isHDR
+            lastKnownOverlayRangeText = isHDR ? (transfer.contains("hlg") ? "HDR HLG" : "HDR PQ") : "SDR"
+        }
+        let isHDR = lastKnownOverlayIsHDR
+        let rangeText = lastKnownOverlayRangeText ?? "SDR"
         let pixelFormat = d.videoPixelFormat.lowercased()
         let highBitDepth = isHDR
             || pixelFormat.contains("10")
             || pixelFormat.contains("12")
             || pixelFormat.contains("16")
-        let renderSize: CGSize = (d.videoWidth > 0 && d.videoHeight > 0)
-            ? CGSize(width: d.videoWidth, height: d.videoHeight)
+        if d.videoWidth > 0 { lastKnownSourceWidth = d.videoWidth }
+        if d.videoHeight > 0 { lastKnownSourceHeight = d.videoHeight }
+        let sourceSize: CGSize = (lastKnownSourceWidth > 0 && lastKnownSourceHeight > 0)
+            ? CGSize(width: CGFloat(lastKnownSourceWidth), height: CGFloat(lastKnownSourceHeight))
+            : .zero
+        let renderSize: CGSize = sourceSize != .zero
+            ? sourceSize
             : gpuRenderer.inlineLayer.drawableSize
+        if d.estimatedFramesPerSecond.isFinite, d.estimatedFramesPerSecond > 0 {
+            lastKnownOverlayFPS = d.estimatedFramesPerSecond
+        }
+        if let codec = d.videoCodec?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !codec.isEmpty {
+            lastKnownOverlayCodec = codec
+        }
+        if let rpu = d.videoHasDolbyVisionRPU {
+            lastKnownOverlayDolbyVisionRPU = rpu
+        }
+        let hardwareDecoder = d.hardwareDecoder.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !hardwareDecoder.isEmpty {
+            lastKnownOverlayHardwareDecoder = hardwareDecoder
+        }
         // Do not query the live MPV track list from the UI's one-second
         // performance-overlay refresh. The track query can contend with the
         // playback core and stall video presentation on some devices.
@@ -4186,9 +4338,9 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         let pictureInPictureBackingText: String
         switch d.selectedPictureInPictureBackend {
         case .singleSessionGPUDirectIOSurface:
-            pictureInPictureBackingText = "GPU-backed · Direct"
+            pictureInPictureBackingText = "GPU-backed \u{00B7} Direct"
         case .singleSessionGPUAsynchronousMetalBlit:
-            pictureInPictureBackingText = "GPU-backed · Metal blit"
+            pictureInPictureBackingText = "GPU-backed \u{00B7} Metal blit"
         case .compatibilityDualSession:
             pictureInPictureBackingText = "Software"
         case nil:
@@ -4197,22 +4349,19 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
             pictureInPictureBackingText = "Unknown"
         }
         return MetalPlaybackDiagnostics(
-            sourceSize: (d.videoWidth > 0 && d.videoHeight > 0)
-                ? CGSize(width: d.videoWidth, height: d.videoHeight) : .zero,
-            framesPerSecond: (d.estimatedFramesPerSecond.isFinite && d.estimatedFramesPerSecond > 0)
-                ? d.estimatedFramesPerSecond : nil,
+            sourceSize: sourceSize,
+            framesPerSecond: lastKnownOverlayFPS,
             renderSize: renderSize,
             isHDR: isHDR,
             dynamicRangeText: rangeText,
-            videoCodec: d.videoCodec,
-            videoHasDolbyVisionRPU: d.videoHasDolbyVisionRPU,
+            videoCodec: lastKnownOverlayCodec,
+            videoHasDolbyVisionRPU: lastKnownOverlayDolbyVisionRPU,
             highBitDepthActive: highBitDepth,
             subtitleCodec: subtitleCodec,
-            hardwareDecoder: d.hardwareDecoder,
+            hardwareDecoder: lastKnownOverlayHardwareDecoder,
             pictureInPictureBackingText: pictureInPictureBackingText
         )
     }
-
     func canStartSampleBufferPictureInPicture() -> Bool {
         true
     }
@@ -5670,6 +5819,16 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
     private var lastPositionUpdateAt: CFTimeInterval = 0
     private let positionUpdateInterval: CFTimeInterval = 0.5
     private var lastLoggedSampleBufferState = ""
+    // Last real overlay values for this load (see GPU bridge).
+    // This renderer's diagnostics expose no source fps, codec or
+    // Dolby Vision RPU field, so FPS is measured from the real
+    // rendered-frame counter and Resolution is the last real
+    // frame size; codec/RPU stay nil (truly unknown here).
+    private var lastKnownOverlayFrameSize: CGSize = .zero
+    private var lastOverlayFrameCountSample: (count: Int, time: CFTimeInterval)?
+    private var measuredOverlayFPS: Double?
+    private var lastKnownOverlayRangeText: String?
+    private var lastKnownOverlayIsHDR = false
     private var lastLoggedDiagnosticsFrameCount = 0
     private var lastLoggedDiagnosticsFailures = 0
     private var lastSubtitleTrackSignature = ""
@@ -5819,6 +5978,11 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
         sampleBufferNativeLoadGeneration = nil
         lastSubtitleTrackSignature = ""
         lastNotifiedSubtitleTrackID = nil
+        lastKnownOverlayFrameSize = .zero
+        lastOverlayFrameCountSample = nil
+        measuredOverlayFPS = nil
+        lastKnownOverlayRangeText = nil
+        lastKnownOverlayIsHDR = false
         applyPreset(preset)
         isReadyToSeek = false
         isLoading = true
@@ -6053,21 +6217,40 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
         let diag = sampleRenderer.diagnosticsSnapshot()
         let transfer = diag.videoTransferFunction.lowercased()
         let primaries = diag.videoColorPrimaries.lowercased()
-        let isHDR = diag.videoSignalPeak > 1.0
-            || transfer.contains("pq")
-            || transfer.contains("2084")
-            || transfer.contains("hlg")
-            || primaries.contains("2020")
-        let rangeText = isHDR ? (transfer.contains("hlg") ? "HDR HLG" : "HDR PQ") : "SDR"
+        if !transfer.isEmpty || !primaries.isEmpty || diag.videoSignalPeak > 0 {
+            let isHDR = diag.videoSignalPeak > 1.0
+                || transfer.contains("pq")
+                || transfer.contains("2084")
+                || transfer.contains("hlg")
+                || primaries.contains("2020")
+            lastKnownOverlayIsHDR = isHDR
+            lastKnownOverlayRangeText = isHDR ? (transfer.contains("hlg") ? "HDR HLG" : "HDR PQ") : "SDR"
+        }
+        if diag.lastFrameSize.width > 0, diag.lastFrameSize.height > 0 {
+            lastKnownOverlayFrameSize = diag.lastFrameSize
+        }
+        // Measured rendered FPS from the frame counter delta
+        // between overlay refreshes (sampled every second while
+        // the overlay is visible). A paused/zero delta keeps the
+        // last measured value instead of blanking to unknown.
+        let now = CACurrentMediaTime()
+        if let previous = lastOverlayFrameCountSample {
+            let elapsed = now - previous.time
+            let frames = diag.frameCount - previous.count
+            if elapsed >= 0.2, elapsed <= 5.0, frames > 0 {
+                measuredOverlayFPS = Double(frames) / elapsed
+            }
+        }
+        lastOverlayFrameCountSample = (count: diag.frameCount, time: now)
         // Keep diagnostics snapshots non-invasive; subtitle track enumeration
         // is handled by the player's normal track-refresh path.
         let subtitleCodec: String? = nil
         return MetalPlaybackDiagnostics(
-            sourceSize: diag.lastFrameSize,
-            framesPerSecond: nil,
-            renderSize: diag.lastFrameSize,
-            isHDR: isHDR,
-            dynamicRangeText: rangeText,
+            sourceSize: lastKnownOverlayFrameSize,
+            framesPerSecond: measuredOverlayFPS,
+            renderSize: lastKnownOverlayFrameSize,
+            isHDR: lastKnownOverlayIsHDR,
+            dynamicRangeText: lastKnownOverlayRangeText ?? "SDR",
             videoCodec: nil,
             videoHasDolbyVisionRPU: nil,
             highBitDepthActive: diag.highBitDepthRenderingActive,
@@ -6076,7 +6259,6 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
             pictureInPictureBackingText: "Software"
         )
     }
-
     func canStartSampleBufferPictureInPicture() -> Bool {
         true
     }

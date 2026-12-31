@@ -80,7 +80,7 @@ enum CastMediaPolicy {
         }
         let receiverSafeHeaders: Set<String> = ["user-agent", "accept", "accept-encoding"]
         if !usesCustomReceiver && headers.keys.contains(where: { !receiverSafeHeaders.contains($0.lowercased()) }) {
-            return "This source requires custom request headers. Configure Luna's registered Web Receiver to cast it to Chromecast."
+            return "This source requires custom request headers. Configure Pandora's registered Web Receiver to cast it to Chromecast."
         }
         let host = (url.host ?? "").lowercased()
         if host == "localhost" || host.hasSuffix(".localhost") || host == "127.0.0.1" || host == "::1" || host == "[::1]" {
@@ -95,7 +95,7 @@ enum CastMediaPolicy {
 
         let metadata = GCKMediaMetadata()
         let cleanedTitle = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
-        metadata.setString(cleanedTitle.isEmpty ? "Luna" : cleanedTitle, forKey: kGCKMetadataKeyTitle)
+        metadata.setString(cleanedTitle.isEmpty ? "Pandora" : cleanedTitle, forKey: kGCKMetadataKeyTitle)
 
         let builder = GCKMediaInformationBuilder(contentURL: url)
         builder.contentType = contentType
@@ -137,7 +137,7 @@ final class LunaCastCoordinator: NSObject, @preconcurrency GCKSessionManagerList
         }
         guard let mediaInformation = CastMediaPolicy.mediaInformation(url: url, title: title, headers: headers) else {
             pendingMediaInformation = nil
-            return "Luna could not prepare this stream for casting."
+            return "Pandora could not prepare this stream for casting."
         }
         pendingMediaInformation = mediaInformation
         if GCKCastContext.sharedInstance().sessionManager.currentSession != nil {

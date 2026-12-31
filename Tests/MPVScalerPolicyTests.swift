@@ -632,7 +632,7 @@ final class V221RendererLifecycleTests: XCTestCase {
             UInt8(truncatingIfNeeded: Double(duration).bitPattern >> ($0 * 8))
         })
         let info = number(0x2AD7B1, 1_000_000) + element(0x4489, durationBytes)
-            + text(0x4D80, "Luna fixture") + text(0x5741, "Luna fixture")
+            + text(0x4D80, "Pandora fixture") + text(0x5741, "Pandora fixture")
         let videoSettings = number(0xB0, UInt64(dimensions.width)) + number(0xBA, UInt64(dimensions.height))
         var tracks = element(0xAE, number(0xD7, 1) + number(0x73C5, 1) + number(0x83, 1)
             + text(0x86, "V_MPEG4/ISO/AVC") + element(0x63A2, configuration) + element(0xE0, videoSettings))

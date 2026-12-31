@@ -2172,7 +2172,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
            let tvShow, let selectedSeason {
             let sourceEpisodes = animeEpisodeContextIndex.episodes(seasonNumber: selectedSeason.seasonNumber)
             guard !sourceEpisodes.isEmpty else {
-                downloadPreparationError = "Luna could not load the episode air dates. Try again when episode details are available."
+                downloadPreparationError = "Pandora could not load the episode air dates. Try again when episode details are available."
                 return
             }
             seasonLoadTask?.cancel()
@@ -2221,7 +2221,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.isDownloadingAll = false
                         self.seasonLoadTask = nil
                         if !(error is CancellationError) {
-                            self.downloadPreparationError = "Luna could not load the episode air dates. Nothing was queued. Please try again."
+                            self.downloadPreparationError = "Pandora could not load the episode air dates. Nothing was queued. Please try again."
                         }
                     }
                 }

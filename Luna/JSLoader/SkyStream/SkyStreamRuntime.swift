@@ -99,7 +99,7 @@ extension SkyStreamRuntimeError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "SkyStream plugins can run in Luna for iPhone, iPad, Apple TV, and Mac."
+            return "SkyStream plugins can run in Pandora for iPhone, iPad, Apple TV, and Mac."
         case .invalidConfiguration:
             return "The SkyStream runtime configuration is invalid."
         case .invalidScriptHash:
@@ -117,7 +117,7 @@ extension SkyStreamRuntimeError: LocalizedError {
         case .missingExport(let operation):
             return "The SkyStream plugin does not export \(operation.rawValue)."
         case .incompatibleCaptchaRequirement:
-            return "This plugin requires generic interactive CAPTCHA solving, which Luna does not support."
+            return "This plugin requires generic interactive CAPTCHA solving, which Pandora does not support."
         case .operationTimedOut(let operation):
             return "The SkyStream \(operation.rawValue) call timed out."
         case .runtimePreparationTimedOut:
@@ -133,7 +133,7 @@ extension SkyStreamRuntimeError: LocalizedError {
         case .runtimePoolExhausted:
             return "All SkyStream runtime contexts are currently busy."
         case .runtimeQuarantined:
-            return "This SkyStream package was stopped after its JavaScript became unresponsive. Restart Luna before trying it again."
+            return "This SkyStream package was stopped after its JavaScript became unresponsive. Restart Pandora before trying it again."
         case .storageQuotaExceeded:
             return "The SkyStream plugin exceeded its storage quota."
         case .unsupportedCrypto:
@@ -1601,7 +1601,7 @@ public actor SkyStreamRuntimePool {
            !runtimeCircuitIsOpen {
             runtimeCircuitIsOpen = true
             Logger.shared.log(
-                "SkyStream runtime circuit opened by Luna poisoned=\(poisonedRuntimeReservationCount) cap=maximumPoisonedRuntimes=\(Self.maximumPoisonedRuntimes); every SkyStream invocation is refused until a package is reinstalled or updated, so an unresponsive SkyStream after this is an Luna latch, not a dead package",
+                "SkyStream runtime circuit opened by Pandora poisoned=\(poisonedRuntimeReservationCount) cap=maximumPoisonedRuntimes=\(Self.maximumPoisonedRuntimes); every SkyStream invocation is refused until a package is reinstalled or updated, so an unresponsive SkyStream after this is a Pandora latch, not a dead package",
                 type: "Plugin"
             )
             revokeAllSourceAdmissions()
@@ -1616,7 +1616,7 @@ public actor SkyStreamRuntimePool {
         poisonedRuntimeReservationCount = 0
         guard wasOpen else { return }
         Logger.shared.log(
-            "SkyStream runtime circuit closed by Luna package=\(packageName); a reinstall or update is the recovery boundary, so SkyStream can run again without relaunching the app",
+            "SkyStream runtime circuit closed by Pandora package=\(packageName); a reinstall or update is the recovery boundary, so SkyStream can run again without relaunching the app",
             type: "Plugin"
         )
     }
@@ -2175,7 +2175,7 @@ private final class SkyStreamProviderRuntime: @unchecked Sendable {
             let mapped: SkyStreamRuntimeError
             if safeMessage == "CAPTCHA_UNSUPPORTED" {
                 mapped = .incompatibleCaptchaRequirement
-            } else if safeMessage == "Plugin result exceeded the Luna boundary." {
+            } else if safeMessage == "Plugin result exceeded the Pandora boundary." {
                 mapped = .resultTooLarge
             } else {
                 mapped = .pluginRejected(safeMessage)
@@ -2656,7 +2656,7 @@ private extension SkyStreamProviderRuntime {
             if rawHeaders.count > 64 {
                 Logger.shared.log(
                     "SkyStream bridge request headers stopped at cap=64 offered=\(rawHeaders.count);"
-                        + " the remainder never reaches the request, and this is Luna's limit,"
+                        + " the remainder never reaches the request, and this is Pandora's limit,"
                         + " not the package's header set",
                     type: "Plugin"
                 )
@@ -3638,7 +3638,7 @@ private extension SkyStreamProviderRuntime {
         globalThis.__lunaSkyExportNames = Object.keys(globalThis.__lunaSkyExports)
             .filter(function (name) { return typeof globalThis.__lunaSkyExports[name] === "function"; });
 
-        // Luna never calls or retains the catalog entry point.
+        // Pandora never calls or retains the catalog entry point.
         try { delete globalThis.getHome; } catch (_) {}
     })();
     """#
@@ -5167,7 +5167,7 @@ private enum SkyStreamRuntimeMapper {
         if object.count > 64 {
             Logger.shared.log(
                 "SkyStream headers stopped at cap=64 offered=\(object.count) purpose=\(purpose);"
-                    + " the remainder never reaches the request, and this is Luna's limit,"
+                    + " the remainder never reaches the request, and this is Pandora's limit,"
                     + " not the package's header set",
                 type: "Plugin"
             )

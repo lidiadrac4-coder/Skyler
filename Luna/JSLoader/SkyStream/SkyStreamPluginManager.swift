@@ -164,7 +164,7 @@ extension SkyStreamPluginManagerError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "SkyStream plugins are available in Luna for iPhone, iPad, Apple TV, and Mac."
+            return "SkyStream plugins are available in Pandora for iPhone, iPad, Apple TV, and Mac."
         case .managerNotLoaded:
             return "SkyStream is still loading its saved state."
         case .stateLoadFailed:
@@ -192,7 +192,7 @@ extension SkyStreamPluginManagerError: LocalizedError {
         case .persistenceFailed:
             return "The SkyStream package was validated but its state could not be saved."
         case .capacityLimitReached(let kind, let maximum):
-            return "Luna supports at most \(maximum) SkyStream \(kind). Remove one before adding another."
+            return "Pandora supports at most \(maximum) SkyStream \(kind). Remove one before adding another."
         case .persistedStateBudgetExceeded(let maximumBytes):
             let maximumMiB = maximumBytes / (1_024 * 1_024)
             return "The saved SkyStream repositories and packages exceed the \(maximumMiB) MB storage limit. Remove a saved repository or an installed package before adding another."
@@ -4039,7 +4039,7 @@ public final class SkyStreamPluginManager: ObservableObject {
         }
         if let oldDomain = existing?.selectedDomainURL,
            installed.selectedDomainURL != oldDomain {
-            lastNoticeMessage = "\(installed.manifest.name) no longer offers the selected mirror. Luna switched to the package default."
+            lastNoticeMessage = "\(installed.manifest.name) no longer offers the selected mirror. Pandora switched to the package default."
             log("selected domain disappeared; default restored", packageName: installed.id)
         }
         log("plugin installed", packageName: installed.id)
@@ -4253,7 +4253,7 @@ public final class SkyStreamPluginManager: ObservableObject {
         guard let snapshot = try? decoder.decode(SkyStreamBackupSnapshot.self, from: data),
               snapshot.isSafeCloudSnapshot else {
 #if os(tvOS)
-            lastErrorMessage = "Saved SkyStream cloud configuration could not be read. Luna preserved it for recovery."
+            lastErrorMessage = "Saved SkyStream cloud configuration could not be read. Pandora preserved it for recovery."
             stateLoadDidFail = true
             isLoaded = false
             log("preserved an unreadable pending safe-cloud snapshot")
@@ -4643,7 +4643,7 @@ public final class SkyStreamPluginManager: ObservableObject {
     ) async throws -> [SkyStreamPluginProvider] {
         guard !providers.isEmpty, providers.count <= 64 else {
             throw SkyStreamPluginManagerError.packageIncompatible(
-                "The dynamic provider list is empty or exceeds Luna's provider limit."
+                "The dynamic provider list is empty or exceeds Pandora's provider limit."
             )
         }
         var result: [SkyStreamPluginProvider] = []
@@ -4764,7 +4764,7 @@ public final class SkyStreamPluginManager: ObservableObject {
             limitedReasons.append(
                 SkyStreamCompatibilityReason(
                     code: .unsupportedRuntimeFeature,
-                    message: "This package evaluates JavaScript at runtime. Luna blocks that, so some streams may not resolve."
+                    message: "This package evaluates JavaScript at runtime. Pandora blocks that, so some streams may not resolve."
                 )
             )
         }

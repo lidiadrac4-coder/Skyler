@@ -35,7 +35,7 @@ enum LunaExpiryShared {
 
     /// Records the earliest known signing expiry for the widget and
     /// asks WidgetKit to reload. Pass `nil` to clear (unknown expiry:
-    /// the widget then shows its "open Luna to refresh" state unless
+    /// the widget then shows its "open Pandora to refresh" state unless
     /// it can read its own embedded profile).
     static func recordExpiry(_ expiry: Date?) {
         let defaults = sharedDefaults

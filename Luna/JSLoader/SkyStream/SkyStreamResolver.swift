@@ -146,7 +146,7 @@ public enum SkyStreamResolverError: Error, Sendable, Equatable {
 extension SkyStreamResolverError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .unavailable: return "SkyStream resolution is available in Luna for iPhone, iPad, Apple TV, and Mac."
+        case .unavailable: return "SkyStream resolution is available in Pandora for iPhone, iPad, Apple TV, and Mac."
         case .providerNotFound: return "The SkyStream provider is no longer installed."
         case .providerDisabled: return "The SkyStream provider is disabled."
         case .unhealthySourceSkipped: return "Auto Mode skipped this recently unhealthy source."

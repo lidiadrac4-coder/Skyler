@@ -252,7 +252,7 @@ private struct LunaExpiryWidgetView: View {
             Text("Expiry unknown")
                 .font(.custom("Georgia", size: 19).weight(.bold))
                 .foregroundStyle(KitsuneWidgetPalette.cream)
-            Text("Open Luna to refresh")
+            Text("Open Pandora to refresh")
                 .font(.caption2)
                 .foregroundStyle(KitsuneWidgetPalette.lavender)
         }
@@ -261,10 +261,10 @@ private struct LunaExpiryWidgetView: View {
     private func statusLine(expiry: Date) -> String {
         let formatted = expiry.formatted(date: .abbreviated, time: .omitted)
         if entry.isExpired {
-            return "Signing expired \(formatted). Refresh Luna to reopen it."
+            return "Signing expired \(formatted). Refresh Pandora to reopen it."
         }
         if let days = entry.daysLeft, days <= 2 {
-            return "Expires \(formatted) — refresh Luna now."
+            return "Expires \(formatted) — refresh Pandora now."
         }
         return "Signing valid until \(formatted)."
     }
@@ -295,8 +295,8 @@ struct LunaExpiryWidget: Widget {
         StaticConfiguration(kind: kind, provider: LunaExpiryProvider()) { entry in
             LunaExpiryWidgetView(entry: entry)
         }
-        .configurationDisplayName("Luna Expiry")
-        .description("Days Luna has left before its sideload signing expires.")
+        .configurationDisplayName("Pandora Expiry")
+        .description("Days Pandora has left before its sideload signing expires.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

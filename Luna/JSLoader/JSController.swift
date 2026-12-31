@@ -1793,7 +1793,7 @@ class JSController: NSObject, ObservableObject, @unchecked Sendable {
 
     private func logWorkerPoolUnavailable() {
         Logger.shared.log(
-            "Service JavaScript worker budget exhausted by non-yielding code; service execution is disabled until Luna restarts",
+            "Service JavaScript worker budget exhausted by non-yielding code; service execution is disabled until Pandora restarts",
             type: "ServiceSandbox"
         )
     }

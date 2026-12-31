@@ -599,7 +599,7 @@ final class NuvioPluginStore {
         if let expectedScraperID,
            String(expectedScraperID.sha256.prefix(40)) != pieces[0] {
             Logger.shared.log(
-                "Nuvio refused provider code whose stored name belongs to a different provider expected=\(String(expectedScraperID.sha256.prefix(40))) named=\(pieces[0]); the code is not executed, so this provider stays unavailable by Luna's rule",
+                "Nuvio refused provider code whose stored name belongs to a different provider expected=\(String(expectedScraperID.sha256.prefix(40))) named=\(pieces[0]); the code is not executed, so this provider stays unavailable by Pandora's rule",
                 type: "Plugin"
             )
             return false

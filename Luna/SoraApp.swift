@@ -22,6 +22,13 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         LunaCastCoordinator.shared.configure()
 #if os(iOS)
+        // Pandora has one default icon only (user, 2026-12-31): if a
+        // previously chosen alternate icon is still applied, reset to
+        // the primary icon so nobody is stuck on an old fox icon.
+        if application.supportsAlternateIcons,
+           application.alternateIconName != nil {
+            application.setAlternateIconName(nil) { _ in }
+        }
         LocalFileLANServer.shared.start()
         if #available(iOS 26.0, *) {
             // Register the continued-processing wildcard during launch, before

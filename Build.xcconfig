@@ -5,7 +5,7 @@
 //  Created by Dominic on 04.11.25.
 //
 
-APP_NAME = Luna
+APP_NAME = Pandora
 INFOPLIST_KEY_CFBundleName = $(APP_NAME)
 DEVELOPMENT_TEAM = ANMK3Y568U
 BUNDLE_IDENTIFIER = app.Eclipse.Soupy

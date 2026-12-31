@@ -577,7 +577,7 @@ enum ServiceCompatibilityError: LocalizedError, Equatable {
         case .interactiveChallengeRequired:
             return "This source requires an interactive security challenge, which is unavailable on Apple TV."
         case .torrentTransportRequired:
-            return "This source only provides torrent transport, which Luna does not use on Apple TV."
+            return "This source only provides torrent transport, which Pandora does not use on Apple TV."
         case .unsupportedTransport:
             return "This source did not provide an HTTP or HTTPS resource that Apple TV can use."
         case .responseTooLarge:
