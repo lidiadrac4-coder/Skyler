@@ -80,8 +80,6 @@ private enum IOSAVPlayerControlStyle {
         // Bare gold icon/caption on the real glass rail or orb
         // behind it — no flat filled circle, no double lining.
         configuration.baseBackgroundColor = .clear
-    } else {
-        configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.46)
         configuration.cornerStyle = .capsule
         if title != nil {
             let font = serifFont(size: titlePointSize)
@@ -4074,13 +4072,6 @@ private final class IOSAVPlayerMediaControlsController {
         timelineSlider.setThumbImage(
             IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 42), for: .highlighted
         )
-    } else {
-        timelineSlider.setThumbImage(
-            UIImage(systemName: "circle.fill")?
-                .withConfiguration(UIImage.SymbolConfiguration(pointSize: 13, weight: .medium))
-                .withTintColor(IOSAVPlayerControlStyle.iconColor, renderingMode: .alwaysOriginal),
-            for: .normal
-        )
         timelineSlider.accessibilityLabel = "Playback position"
         timelineSlider.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -4119,8 +4110,6 @@ private final class IOSAVPlayerMediaControlsController {
         controlRail.effect = nil
         controlRail.layer.borderWidth = 0
         controlRail.layer.borderColor = nil
-    } else {
-        IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
 
         // Performance overlay: glass panel, top-left below the top bar.
         // Visible whenever its setting is on, controls shown or not.
@@ -4619,8 +4608,6 @@ private final class IOSAVPlayerMediaControlsController {
             : IOSAVPlayerControlStyle.cream.withAlphaComponent(0.55)
         configuration.background.strokeWidth = 0
         configuration.baseBackgroundColor = .clear
-    } else {
-        configuration.baseForegroundColor = enabled ? .systemGreen : .white
         performanceButton.configuration = configuration
     }
 
