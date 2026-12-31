@@ -1629,7 +1629,7 @@ private struct RatingSettingsEntryRow: View {
         if let result { return result.displayTitle }
         if legacyMatches.count == 1, let match = legacyMatches.first { return match.displayTitle }
         if entry.isMovie == nil { return "Legacy ID \(entry.tmdbID)" }
-        return "\(entry.isMovie == "Movie") · TMDB \(entry.tmdbID)"
+        return "\(entry.isMovie == true ? "Movie" : "Show") · TMDB \(entry.tmdbID)"
     }
 
     private var scope: String {
