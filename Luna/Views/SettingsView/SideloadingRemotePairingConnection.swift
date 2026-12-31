@@ -70,6 +70,39 @@ struct SideloadingInstalledApp: Identifiable {
     var id: String { bundleID }
 }
 
+/// One concrete way to reach the device: a verified Loopback
+/// transport (source address to bind) plus a RemotePairing port.
+/// The destination is always the reflection address 10.7.0.1; a
+/// Bonjour advert is only ever used for its port, never as a
+/// destination to send pairing material to.
+private struct SideloadingEndpoint {
+    let transportLabel: String
+    let bindAddress: String?
+    let port: UInt16
+
+    var spec: String {
+        if let bindAddress { return "10.7.0.1@\(bindAddress)" }
+        return "10.7.0.1"
+    }
+
+    var description: String {
+        "\(transportLabel) → 10.7.0.1:\(port)"
+    }
+}
+
+private struct SideloadingTransportAttempt {
+    let kind: SideloadingLoopbackVPNKind
+    let label: String
+    let bindAddress: String
+    let legacyIdentity: Bool
+}
+
+private struct SideloadingFallbackResult<T> {
+    let value: T
+    let endpoint: SideloadingEndpoint
+    let usedClassicLockdown: Bool
+}
+
 @MainActor
 final class SideloadingRemotePairingConnection: ObservableObject {
     static let shared = SideloadingRemotePairingConnection()
@@ -82,12 +115,42 @@ final class SideloadingRemotePairingConnection: ObservableObject {
     @Published private(set) var installStatus = "No IPA selected."
     @Published private(set) var deviceUDID: String?
 
-    private let deviceAddress = "10.7.0.1"
-    private let remotePairingPort: UInt16 = 49_152
+    private let defaultRemotePairingPort: UInt16 = 49_152
+    private let lastGoodPortKey = "luna.sideloading.remotePairingPort"
 
     func reportInstallStatus(_ message: String) { installStatus = message }
 
     private init() {}
+
+    /// Last port that completed authenticated RemotePairing. It is
+    /// only a preferred-port hint for the next attempt: it is never
+    /// trusted, a stale value falls through to Bonjour discovery and
+    /// the Rust neighbour-port scan, and any new success overwrites
+    /// it. A port number is not secret material.
+    private var lastGoodRemotePairingPort: UInt16? {
+        get {
+            let value = UserDefaults.standard.integer(forKey: lastGoodPortKey)
+            guard (1...65_535).contains(value) else { return nil }
+            return UInt16(value)
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(Int(newValue), forKey: lastGoodPortKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: lastGoodPortKey)
+            }
+        }
+    }
+
+    private func rememberRemotePairingPort(fromJSON json: String, fallback: UInt16) -> UInt16 {
+        let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        if let port = root?["remote_pairing_port"] as? Int, (1...65_535).contains(port) {
+            lastGoodRemotePairingPort = UInt16(port)
+            return UInt16(port)
+        }
+        lastGoodRemotePairingPort = fallback
+        return fallback
+    }
 
     func testConnection() async {
         guard !isConnecting else { return }
@@ -100,60 +163,67 @@ final class SideloadingRemotePairingConnection: ObservableObject {
         defer { Task { await loopback.endOperation() } }
 
         do {
-            let route = SideloadingLoopbackVPNStatus.detect()
-            guard route != .none else {
-                throw RSDConnectionError.loopbackRequired
+            let remote = try await pairedRemoteRecord()
+            let classic = try await SideloadingPairingVault.shared.loadRecord()
+            guard remote != nil || classic != nil else {
+                throw try await pairingMissingError()
             }
-            try await verifyLoopbackRoute(route: route)
-            if let pairing = try await SideloadingPairingVault.shared.loadRemotePairingRecord() {
-                statusText = "Authenticating the saved RemotePairing identity and opening the RSD tunnel…"
-                let json = try await performProbe(pairingFileData: pairing.pairingFileData)
-                let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-                guard let rsd = root?["rsd"] as? [String: Any],
-                      let rawServices = rsd["services"] as? [[String: Any]] else {
+            statusText = "Checking the Loopback route to this iPhone…"
+            let result = try await performWithFallbacks(
+                operationName: "connection test",
+                remote: remote.map { record in
+                    { (endpoint: SideloadingEndpoint) async throws -> String in try await self.performProbe(pairingFileData: record.pairingFileData, endpoint: endpoint) }
+                },
+                classic: classic.map { record in
+                    { (endpoint: SideloadingEndpoint) async throws -> String in try await self.performLockdownInventory(pairingFileData: record.serializedData, endpoint: endpoint) }
+                },
+                peerAltIRK: remote?.peerAltIRK,
+                progress: { self.statusText = $0 }
+            )
+            let json = result.value
+            let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+            if result.usedClassicLockdown {
+                guard let rawApps = root?["apps"] as? [[String: Any]] else {
                     throw RSDConnectionError.invalidResponse
                 }
-                services = rawServices.compactMap { item in
-                    guard let name = item["name"] as? String,
-                          let port = item["port"] as? Int else { return nil }
-                    return SideloadingRSDService(
-                        name: name,
-                        port: port,
-                        entitlement: item["entitlement"] as? String ?? "",
-                        usesRemoteXPC: item["uses_remote_xpc"] as? Bool ?? false
-                    )
-                }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-                if let tunnel = root?["tunnel"] as? [String: Any] {
-                    let address = tunnel["server_address"] as? String ?? deviceAddress
-                    let port = tunnel["server_rsd_port"] as? Int ?? Int(remotePairingPort)
-                    tunnelSummary = "\(address):\(port)"
-                }
-                statusText = "Authenticated RemotePairing and completed the RSD handshake. \(services.count) services discovered."
+                installedApps = decodeApps(rawApps)
+                deviceUDID = root?["device_udid"] as? String
+                let udid = root?["device_udid"] as? String ?? "device"
+                statusText = "Authenticated classic Lockdown for \(udid) via \(result.endpoint.transportLabel). Read \(installedApps.count) user-installed apps."
                 return
             }
-
-            guard let classicPairing = try await SideloadingPairingVault.shared.loadRecord() else {
-                throw RSDConnectionError.pairingFileMissing
-            }
-            statusText = "Authenticating the imported classic Lockdown pairing record…"
-            let json = try await performLockdownInventory(pairingFileData: classicPairing.serializedData)
-            let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-            guard let rawApps = root?["apps"] as? [[String: Any]] else {
+            let actualPort = rememberRemotePairingPort(fromJSON: json, fallback: result.endpoint.port)
+            guard let rsd = root?["rsd"] as? [String: Any],
+                  let rawServices = rsd["services"] as? [[String: Any]] else {
                 throw RSDConnectionError.invalidResponse
             }
-            installedApps = decodeApps(rawApps)
-            deviceUDID = root?["device_udid"] as? String
-            let udid = root?["device_udid"] as? String ?? "device"
-            statusText = "Authenticated classic Lockdown for \(udid). Read \(installedApps.count) user-installed apps."
-            return
+            services = rawServices.compactMap { item in
+                guard let name = item["name"] as? String,
+                      let port = item["port"] as? Int else { return nil }
+                return SideloadingRSDService(
+                    name: name,
+                    port: port,
+                    entitlement: item["entitlement"] as? String ?? "",
+                    usesRemoteXPC: item["uses_remote_xpc"] as? Bool ?? false
+                )
+            }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            if let tunnel = root?["tunnel"] as? [String: Any] {
+                let address = tunnel["server_address"] as? String ?? "10.7.0.1"
+                let port = tunnel["server_rsd_port"] as? Int ?? Int(actualPort)
+                tunnelSummary = "\(address):\(port)"
+            }
+            statusText = "Authenticated RemotePairing on port \(actualPort) via \(result.endpoint.transportLabel) and completed the RSD handshake. \(services.count) services discovered."
         } catch {
             statusText = error.localizedDescription
         }
     }
 
-    /// Installs a pre-signed IPA through the authenticated iOS 27 RSD tunnel.
-    /// Signing is deliberately not attempted here: an unsigned IPA must first be signed
-    /// with a valid Apple-issued certificate and provisioning profile.
+    /// Installs a pre-signed IPA through the authenticated device
+    /// connection. Signing is deliberately not attempted here: an
+    /// unsigned IPA must first be signed with a valid Apple-issued
+    /// certificate and provisioning profile. Retries only ever happen
+    /// after a pre-authentication "service unavailable" outcome, so
+    /// an install that may have started is never repeated.
     @discardableResult
     func installIPA(data: Data) async -> Bool {
         guard !isConnecting else {
@@ -172,24 +242,32 @@ final class SideloadingRemotePairingConnection: ObservableObject {
         defer { Task { await loopback.endOperation() } }
 
         do {
-            let route = SideloadingLoopbackVPNStatus.detect()
-            guard route != .none else {
-                throw RSDConnectionError.loopbackRequired
+            let remote = try await pairedRemoteRecord()
+            let classic = try await SideloadingPairingVault.shared.loadRecord()
+            guard remote != nil || classic != nil else {
+                throw try await pairingMissingError()
             }
-            try await verifyLoopbackRoute(route: route)
-            let result: String
-            if let pairing = try await SideloadingPairingVault.shared.loadRemotePairingRecord() {
-                result = try await performRSDInstall(data: data, pairingFileData: pairing.pairingFileData)
-            } else if let classic = try await SideloadingPairingVault.shared.loadRecord() {
-                result = try await performClassicInstall(data: data, pairingFileData: classic.serializedData)
-            } else {
-                throw RSDConnectionError.pairingFileMissing
-            }
-            let root = try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any]
+            let result = try await performWithFallbacks(
+                operationName: "installation",
+                remote: remote.map { record in
+                    { (endpoint: SideloadingEndpoint) async throws -> String in try await self.performRSDInstall(data: data, pairingFileData: record.pairingFileData, endpoint: endpoint) }
+                },
+                classic: classic.map { record in
+                    { (endpoint: SideloadingEndpoint) async throws -> String in try await self.performClassicInstall(data: data, pairingFileData: record.serializedData, endpoint: endpoint) }
+                },
+                peerAltIRK: remote?.peerAltIRK,
+                progress: { self.installStatus = $0 }
+            )
+            let root = try JSONSerialization.jsonObject(with: Data(result.value.utf8)) as? [String: Any]
             guard root?["result"] as? String == "installed" else {
                 throw RSDConnectionError.invalidResponse
             }
-            installStatus = "Installation completed over the authenticated device connection."
+            if result.usedClassicLockdown {
+                installStatus = "Installation completed over authenticated classic Lockdown via \(result.endpoint.transportLabel) (RemotePairing service was unavailable)."
+            } else {
+                let actualPort = rememberRemotePairingPort(fromJSON: result.value, fallback: result.endpoint.port)
+                installStatus = "Installation completed over authenticated RemotePairing port \(actualPort) via \(result.endpoint.transportLabel)."
+            }
             return true
         } catch {
             installStatus = error.localizedDescription
@@ -207,84 +285,331 @@ final class SideloadingRemotePairingConnection: ObservableObject {
         defer { Task { await loopback.endOperation() } }
 
         do {
-            let route = SideloadingLoopbackVPNStatus.detect()
-            guard route != .none else { throw RSDConnectionError.loopbackRequired }
-            try await verifyLoopbackRoute(route: route)
-            let json: String
-            if let pairing = try await SideloadingPairingVault.shared.loadRemotePairingRecord() {
-                statusText = "Querying installation_proxy over authenticated RSD…"
-                json = try await performInventory(pairingFileData: pairing.pairingFileData)
-            } else if let classicPairing = try await SideloadingPairingVault.shared.loadRecord() {
-                statusText = "Querying installation_proxy over classic Lockdown…"
-                json = try await performLockdownInventory(pairingFileData: classicPairing.serializedData)
-            } else {
-                throw RSDConnectionError.pairingFileMissing
+            let remote = try await pairedRemoteRecord()
+            let classic = try await SideloadingPairingVault.shared.loadRecord()
+            guard remote != nil || classic != nil else {
+                throw try await pairingMissingError()
             }
-            let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+            statusText = "Checking the Loopback route to this iPhone…"
+            let result = try await performWithFallbacks(
+                operationName: "installed-app inventory",
+                remote: remote.map { record in
+                    { (endpoint: SideloadingEndpoint) async throws -> String in try await self.performInventory(pairingFileData: record.pairingFileData, endpoint: endpoint) }
+                },
+                classic: classic.map { record in
+                    { (endpoint: SideloadingEndpoint) async throws -> String in try await self.performLockdownInventory(pairingFileData: record.serializedData, endpoint: endpoint) }
+                },
+                peerAltIRK: remote?.peerAltIRK,
+                progress: { self.statusText = $0 }
+            )
+            let root = try JSONSerialization.jsonObject(with: Data(result.value.utf8)) as? [String: Any]
             guard let rawApps = root?["apps"] as? [[String: Any]] else {
                 throw RSDConnectionError.invalidResponse
             }
             installedApps = decodeApps(rawApps)
             deviceUDID = root?["device_udid"] as? String ?? deviceUDID
-            statusText = "Read-only inventory complete: \(installedApps.count) user-installed apps."
+            if result.usedClassicLockdown {
+                statusText = "Read-only inventory complete over classic Lockdown via \(result.endpoint.transportLabel): \(installedApps.count) user-installed apps."
+            } else {
+                let actualPort = rememberRemotePairingPort(fromJSON: result.value, fallback: result.endpoint.port)
+                statusText = "Read-only inventory complete over RemotePairing port \(actualPort) via \(result.endpoint.transportLabel): \(installedApps.count) user-installed apps."
+            }
         } catch {
             statusText = error.localizedDescription
         }
     }
 
-    private func verifyLoopbackRoute(route: SideloadingLoopbackVPNKind) async throws {
-        // One long probe window per identity instead of short retries:
-        // after a responder (re)start the WireGuard app still encrypts
-        // with the previous session, Luna's responder now initiates a
-        // fresh handshake when that stale traffic arrives, and the
-        // probe's TCP retransmissions (1s, 3s, 7s…) then get reflected.
-        // Short 2.5s probes expired inside that recovery and reported a
-        // working tunnel as not leading to this iPhone. The identity
-        // that verified last is tried first so its session is not
-        // churned; LocalDevVPN needs no identity at all, so it is
-        // probed once. This only proves the route returns here — the
-        // pairing/RSD identity is still authenticated by the caller
-        // before anything is installed.
-        let server = SideloadingWireGuardServer.shared
-        let identities: [Bool]
-        if route == .localDevVPN {
-            identities = [false]
-        } else if let lastVerified = server.lastVerifiedLegacy {
-            identities = [lastVerified, !lastVerified]
-        } else {
-            identities = [false, true]
+    /// Only a record iOS actually paired with may authenticate. A
+    /// merely prepared host identity (interrupted pairing) must not
+    /// be presented as paired or block the classic record.
+    private func pairedRemoteRecord() async throws -> SideloadingRemotePairingRecord? {
+        guard let record = try await SideloadingPairingVault.shared.loadRemotePairingRecord(),
+              record.isPaired else { return nil }
+        return record
+    }
+
+    private func pairingMissingError() async throws -> RSDConnectionError {
+        if let record = try await SideloadingPairingVault.shared.loadRemotePairingRecord(),
+           !record.isPaired {
+            return .pairingNotCompleted
         }
-        var lastResult: Int32 = 1
-        for legacy in identities {
-            guard await server.activateResponder(legacy: legacy) else { continue }
-            _ = await server.waitUntilReady()
-            // A bind failure (code 2) is local and transient; retry it
-            // once. "Nothing came back" (code 1) already waited the
-            // full window, so move on to the other identity.
-            for attempt in 0..<2 {
-                if attempt > 0 {
-                    try? await Task.sleep(for: .milliseconds(700))
-                }
-                let address = deviceAddress
-                let result = await withCheckedContinuation { continuation in
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        let code = address.withCString { lunaLoopbackCheck($0, 8_000) }
-                        continuation.resume(returning: code)
-                    }
-                }
-                lastResult = result
-                if result == 0 {
-                    if route != .localDevVPN {
-                        server.markRouteVerified(legacy: legacy)
-                    }
-                    return
-                }
-                if result != 2 { break }
+        return .pairingFileMissing
+    }
+
+    // MARK: - Transport / endpoint fallback engine
+
+    /// Tries, in order: each Loopback transport that is actually up
+    /// (route-verified by reflection, source-bound so both-tunnels
+    /// is deterministic), the last-good/default RemotePairing port
+    /// (Rust additionally scans neighbouring ports), Bonjour-
+    /// advertised `_remotepairing._tcp` ports matched to the paired
+    /// device, then the other transport. Classic Lockdown is used
+    /// only when RemotePairing was *unavailable* (never reached an
+    /// authenticated service) and a classic record exists; an
+    /// identity rejection or a started operation never downgrades.
+    private func performWithFallbacks<T>(
+        operationName: String,
+        remote: (@escaping (SideloadingEndpoint) async throws -> T)?,
+        classic: (@escaping (SideloadingEndpoint) async throws -> T)?,
+        peerAltIRK: Data?,
+        progress: @escaping (String) -> Void
+    ) async throws -> SideloadingFallbackResult<T> {
+        let server = SideloadingWireGuardServer.shared
+        var transports = server.refreshDetectedTransports()
+        guard !transports.isEmpty else {
+            throw RSDConnectionError.loopbackRequired
+        }
+
+        var orderedKinds: [SideloadingLoopbackVPNKind] = []
+        if let last = server.lastVerifiedTransport,
+           (last == .wireGuard && transports.hasWireGuard)
+            || (last == .localDevVPN && transports.hasLocalDevVPN) {
+            orderedKinds.append(last)
+        }
+        // LocalDevVPN first when both are up and neither verified
+        // last: its presence means the user turned it on for this.
+        // WireGuard is still tried next, with Luna's responder
+        // running, instead of being masked by LocalDevVPN.
+        for kind in [SideloadingLoopbackVPNKind.localDevVPN, .wireGuard] {
+            let present = kind == .localDevVPN ? transports.hasLocalDevVPN : transports.hasWireGuard
+            if present, !orderedKinds.contains(kind) {
+                orderedKinds.append(kind)
             }
         }
-        // Leave the responder as it is: restarting it here would only
-        // invalidate the session again before the next attempt.
-        throw RSDConnectionError.loopbackCheckFailed(lastResult)
+
+        var verified: [SideloadingLoopbackVPNKind: SideloadingTransportAttempt] = [:]
+        var routeFailures: [String] = []
+        var attemptFailures: [String] = []
+        var tried: Set<String> = []
+        var bonjourPorts: [UInt16] = []
+        var bonjourNote: String?
+        var bonjourDone = false
+        var anyTransportVerified = false
+        var remoteWasUnavailable = false
+
+        func verifiedTransport(_ kind: SideloadingLoopbackVPNKind) async -> SideloadingTransportAttempt? {
+            if let cached = verified[kind] { return cached }
+            progress(kind == .localDevVPN
+                ? "Checking the LocalDevVPN route to this iPhone…"
+                : "Checking the WireGuard Loopback route to this iPhone…")
+            transports = server.refreshDetectedTransports()
+            let (attempt, failure) = await verifyTransport(kind: kind, transports: transports)
+            if let attempt {
+                verified[kind] = attempt
+                anyTransportVerified = true
+                return attempt
+            }
+            if let failure, !routeFailures.contains(failure) {
+                routeFailures.append(failure)
+            }
+            return nil
+        }
+
+        func attemptRemote(
+            transport: SideloadingTransportAttempt,
+            port: UInt16,
+            source: String
+        ) async throws -> SideloadingFallbackResult<T>? {
+            guard let remote else { return nil }
+            let key = "remote|\(transport.label)|\(transport.bindAddress)|\(port)"
+            guard !tried.contains(key) else { return nil }
+            tried.insert(key)
+            let endpoint = SideloadingEndpoint(
+                transportLabel: transport.label,
+                bindAddress: transport.bindAddress,
+                port: port
+            )
+            progress("Authenticating RemotePairing via \(endpoint.description) (\(source))…")
+            do {
+                let value = try await remote(endpoint)
+                return SideloadingFallbackResult(value: value, endpoint: endpoint, usedClassicLockdown: false)
+            } catch let error as RSDConnectionError where error.isUnavailable {
+                remoteWasUnavailable = true
+                attemptFailures.append("\(endpoint.description): \(error.displayMessage)")
+                return nil
+            } catch let error as RSDConnectionError {
+                throw error.withRecoveryGuidance()
+            }
+        }
+
+        if remote != nil {
+            let preferredPort = lastGoodRemotePairingPort ?? defaultRemotePairingPort
+            for kind in orderedKinds {
+                guard let transport = await verifiedTransport(kind) else { continue }
+                if let result = try await attemptRemote(
+                    transport: transport,
+                    port: preferredPort,
+                    source: lastGoodRemotePairingPort == nil ? "default port" : "last authenticated port"
+                ) {
+                    return result
+                }
+                if !bonjourDone {
+                    bonjourDone = true
+                    progress("RemotePairing did not answer on port \(preferredPort). Checking Bonjour for the advertised RemotePairing port…")
+                    let discovery = await SideloadingRemotePairingDiscovery.discover(peerAltIRK: peerAltIRK)
+                    bonjourPorts = discovery.ports
+                    bonjourNote = discovery.note
+                    if bonjourPorts.isEmpty, let bonjourNote {
+                        attemptFailures.append(bonjourNote)
+                    }
+                }
+                for port in bonjourPorts where port != preferredPort {
+                    if let result = try await attemptRemote(
+                        transport: transport,
+                        port: port,
+                        source: "Bonjour-advertised port"
+                    ) {
+                        return result
+                    }
+                }
+            }
+        }
+
+        // Classic Lockdown: primary when there is no paired
+        // RemotePairing record, otherwise only as an unavailable-
+        // service fallback. It authenticates with its own record;
+        // it is never used after an identity rejection.
+        if let classic, remote == nil || remoteWasUnavailable {
+            if remote != nil {
+                progress("RemotePairing service is unavailable. Trying the imported classic Lockdown pairing record…")
+            }
+            for kind in orderedKinds {
+                guard let transport = await verifiedTransport(kind) else { continue }
+                let key = "classic|\(transport.label)|\(transport.bindAddress)"
+                guard !tried.contains(key) else { continue }
+                tried.insert(key)
+                let endpoint = SideloadingEndpoint(
+                    transportLabel: transport.label,
+                    bindAddress: transport.bindAddress,
+                    port: 62_078
+                )
+                progress("Authenticating classic Lockdown via \(transport.label) → 10.7.0.1…")
+                do {
+                    let value = try await classic(endpoint)
+                    return SideloadingFallbackResult(value: value, endpoint: endpoint, usedClassicLockdown: true)
+                } catch let error as RSDConnectionError where error.isUnavailable {
+                    attemptFailures.append("\(transport.label) classic Lockdown: \(error.displayMessage)")
+                    continue
+                } catch let error as RSDConnectionError {
+                    throw error.withRecoveryGuidance()
+                }
+            }
+        }
+
+        if !anyTransportVerified {
+            throw RSDConnectionError.routeVerificationFailed(
+                transportsSummary: transports.summary,
+                failures: routeFailures
+            )
+        }
+        throw RSDConnectionError.serviceUnavailable(
+            operationName: operationName,
+            transportsSummary: transports.summary,
+            failures: attemptFailures + routeFailures
+        )
+    }
+
+    /// Verifies one transport by reflection, binding the probe to
+    /// that tunnel's interface address. Success only proves the
+    /// route returns to this iPhone; pairing identity is still
+    /// authenticated by the operation itself.
+    private func verifyTransport(
+        kind: SideloadingLoopbackVPNKind,
+        transports: SideloadingLoopbackTransports
+    ) async -> (SideloadingTransportAttempt?, String?) {
+        let server = SideloadingWireGuardServer.shared
+        switch kind {
+        case .localDevVPN:
+            guard let bindAddress = transports.localDevVPNAddresses.first else {
+                return (nil, "LocalDevVPN tunnel disappeared before it could be tested.")
+            }
+            // LocalDevVPN reflects inside its own tunnel; Luna's
+            // WireGuard responder is neither started nor stopped for
+            // this transport, so a simultaneous WireGuard tunnel
+            // keeps its responder.
+            let code = await loopbackProbe(bindAddress: bindAddress)
+            if code == 0 {
+                server.markRouteVerified(transport: .localDevVPN, legacy: false)
+                return (SideloadingTransportAttempt(
+                    kind: .localDevVPN,
+                    label: "LocalDevVPN",
+                    bindAddress: bindAddress,
+                    legacyIdentity: false
+                ), nil)
+            }
+            return (nil, "LocalDevVPN (\(bindAddress)): \(Self.loopbackProbeDescription(code))")
+        case .wireGuard:
+            guard let bindAddress = transports.wireGuardAddresses.first else {
+                return (nil, "WireGuard Loopback tunnel disappeared before it could be tested.")
+            }
+            // One long probe window per identity instead of short
+            // retries: after a responder (re)start the WireGuard app
+            // still encrypts with the previous session, Luna's
+            // responder initiates a fresh handshake when that stale
+            // traffic arrives, and the probe's TCP retransmissions
+            // (1s, 3s, 7s…) then get reflected. The identity that
+            // verified last is tried first so its session is not
+            // churned.
+            let identities: [Bool]
+            if let lastVerified = server.lastVerifiedLegacy {
+                identities = [lastVerified, !lastVerified]
+            } else {
+                identities = [false, true]
+            }
+            var lastCode: Int32 = 1
+            for legacy in identities {
+                guard await server.activateResponder(legacy: legacy) else { continue }
+                _ = await server.waitUntilReady()
+                for attempt in 0..<2 {
+                    if attempt > 0 {
+                        try? await Task.sleep(for: .milliseconds(700))
+                    }
+                    let code = await loopbackProbe(bindAddress: bindAddress)
+                    lastCode = code
+                    if code == 0 {
+                        server.markRouteVerified(transport: .wireGuard, legacy: legacy)
+                        return (SideloadingTransportAttempt(
+                            kind: .wireGuard,
+                            label: legacy ? "WireGuard Loopback (old Luna profile)" : "WireGuard Loopback",
+                            bindAddress: bindAddress,
+                            legacyIdentity: legacy
+                        ), nil)
+                    }
+                    // Code 2 is a local, transient probe failure;
+                    // retry it once. Nothing-back (1) already waited
+                    // the full window, and bind failure (3) means
+                    // the interface address is gone.
+                    if code != 2 { break }
+                }
+                if lastCode == 3 { break }
+            }
+            return (nil, "WireGuard Loopback (\(bindAddress)): \(Self.loopbackProbeDescription(lastCode))")
+        case .none, .both:
+            return (nil, nil)
+        }
+    }
+
+    private func loopbackProbe(bindAddress: String) async -> Int32 {
+        let spec = "10.7.0.1@\(bindAddress)"
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let code = spec.withCString { lunaLoopbackCheck($0, 8_000) }
+                continuation.resume(returning: code)
+            }
+        }
+    }
+
+    private static func loopbackProbeDescription(_ code: Int32) -> String {
+        switch code {
+        case 1:
+            return "traffic to 10.7.0.1 did not return to this iPhone"
+        case 2:
+            return "Luna could not run the Loopback route test"
+        case 3:
+            return "the tunnel interface address could not be bound (the tunnel may have dropped)"
+        default:
+            return "the Loopback route test returned an invalid result (\(code))"
+        }
     }
 
     private func decodeApps(_ rawApps: [[String: Any]]) -> [SideloadingInstalledApp] {
@@ -300,8 +625,10 @@ final class SideloadingRemotePairingConnection: ObservableObject {
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private func performClassicInstall(data: Data, pairingFileData: Data) async throws -> String {
-        let address = deviceAddress
+    // MARK: - Native calls (one endpoint each; fallback is above)
+
+    private func performClassicInstall(data: Data, pairingFileData: Data, endpoint: SideloadingEndpoint) async throws -> String {
+        let address = endpoint.spec
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var output: UnsafeMutablePointer<CChar>?
@@ -319,26 +646,14 @@ final class SideloadingRemotePairingConnection: ObservableObject {
                         }
                     }
                 }
-                if let error {
-                    let message = String(cString: error)
-                    lunaRSDStringFree(error)
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.core(message)) }
-                    return
-                }
-                guard let output else {
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.invalidResponse) }
-                    return
-                }
-                let json = String(cString: output)
-                lunaRSDStringFree(output)
-                Task { @MainActor in continuation.resume(returning: json) }
+                Self.resume(continuation, error: error, output: output)
             }
         }
     }
 
-    private func performRSDInstall(data: Data, pairingFileData: Data) async throws -> String {
-        let address = deviceAddress
-        let port = remotePairingPort
+    private func performRSDInstall(data: Data, pairingFileData: Data, endpoint: SideloadingEndpoint) async throws -> String {
+        let address = endpoint.spec
+        let port = endpoint.port
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var output: UnsafeMutablePointer<CChar>?
@@ -357,25 +672,13 @@ final class SideloadingRemotePairingConnection: ObservableObject {
                         }
                     }
                 }
-                if let error {
-                    let message = String(cString: error)
-                    lunaRSDStringFree(error)
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.core(message)) }
-                    return
-                }
-                guard let output else {
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.invalidResponse) }
-                    return
-                }
-                let json = String(cString: output)
-                lunaRSDStringFree(output)
-                Task { @MainActor in continuation.resume(returning: json) }
+                Self.resume(continuation, error: error, output: output)
             }
         }
     }
 
-    private func performLockdownInventory(pairingFileData: Data) async throws -> String {
-        let address = deviceAddress
+    private func performLockdownInventory(pairingFileData: Data, endpoint: SideloadingEndpoint) async throws -> String {
+        let address = endpoint.spec
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var output: UnsafeMutablePointer<CChar>?
@@ -389,122 +692,384 @@ final class SideloadingRemotePairingConnection: ObservableObject {
                         )
                     }
                 }
-                if let error {
-                    let message = String(cString: error)
-                    lunaRSDStringFree(error)
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.core(message)) }
-                    return
-                }
-                guard let output else {
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.invalidResponse) }
-                    return
-                }
-                let json = String(cString: output)
-                lunaRSDStringFree(output)
-                Task { @MainActor in continuation.resume(returning: json) }
+                Self.resume(continuation, error: error, output: output)
             }
         }
     }
 
-    private func performInventory(pairingFileData: Data) async throws -> String {
-        let deviceAddress = self.deviceAddress
-        let remotePairingPort = self.remotePairingPort
+    private func performInventory(pairingFileData: Data, endpoint: SideloadingEndpoint) async throws -> String {
+        let address = endpoint.spec
+        let port = endpoint.port
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var output: UnsafeMutablePointer<CChar>?
                 let error = pairingFileData.withUnsafeBytes { buffer in
-                    deviceAddress.withCString { address in
+                    address.withCString { ip in
                         lunaRSDListApps(
                             buffer.bindMemory(to: UInt8.self).baseAddress,
                             pairingFileData.count,
-                            address,
-                            remotePairingPort,
+                            ip,
+                            port,
                             &output
                         )
                     }
                 }
-                if let error {
-                    let message = String(cString: error)
-                    lunaRSDStringFree(error)
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.core(message)) }
-                    return
-                }
-                guard let output else {
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.invalidResponse) }
-                    return
-                }
-                let json = String(cString: output)
-                lunaRSDStringFree(output)
-                Task { @MainActor in continuation.resume(returning: json) }
+                Self.resume(continuation, error: error, output: output)
             }
         }
     }
 
-    private func performProbe(pairingFileData: Data) async throws -> String {
-        let deviceAddress = self.deviceAddress
-        let remotePairingPort = self.remotePairingPort
+    private func performProbe(pairingFileData: Data, endpoint: SideloadingEndpoint) async throws -> String {
+        let address = endpoint.spec
+        let port = endpoint.port
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var output: UnsafeMutablePointer<CChar>?
                 let error = pairingFileData.withUnsafeBytes { buffer in
-                    deviceAddress.withCString { address in
+                    address.withCString { ip in
                         lunaRSDProbe(
                             buffer.bindMemory(to: UInt8.self).baseAddress,
                             pairingFileData.count,
-                            address,
-                            remotePairingPort,
+                            ip,
+                            port,
                             &output
                         )
                     }
                 }
-
-                if let error {
-                    let message = String(cString: error)
-                    lunaRSDStringFree(error)
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.core(message)) }
-                    return
-                }
-                guard let output else {
-                    Task { @MainActor in continuation.resume(throwing: RSDConnectionError.invalidResponse) }
-                    return
-                }
-                let json = String(cString: output)
-                lunaRSDStringFree(output)
-                Task { @MainActor in continuation.resume(returning: json) }
+                Self.resume(continuation, error: error, output: output)
             }
         }
     }
+
+    private nonisolated static func resume(
+        _ continuation: CheckedContinuation<String, Error>,
+        error: UnsafeMutablePointer<CChar>?,
+        output: UnsafeMutablePointer<CChar>?
+    ) {
+        if let error {
+            let message = String(cString: error)
+            lunaRSDStringFree(error)
+            continuation.resume(throwing: RSDConnectionError.core(message))
+            return
+        }
+        guard let output else {
+            continuation.resume(throwing: RSDConnectionError.invalidResponse)
+            return
+        }
+        let json = String(cString: output)
+        lunaRSDStringFree(output)
+        continuation.resume(returning: json)
+    }
 }
+
+// MARK: - Bonjour RemotePairing discovery
+
+/// Browses `_remotepairing._tcp` for the port iOS currently
+/// advertises. Only the port is used, and only via the 10.7.0.1
+/// reflection route. When the paired device's altIRK is known, an
+/// advert must carry a matching `authTag` (SipHash-2-4 keyed by the
+/// altIRK over the advert identifier) before its port is tried, so
+/// another device on the LAN is never contacted with pairing
+/// material. Without an altIRK the port is still only dialled
+/// through reflection to this iPhone and still has to pass full
+/// pair-verify + identity validation in Rust.
+@MainActor
+private final class SideloadingRemotePairingDiscovery: NSObject,
+    @preconcurrency NetServiceBrowserDelegate,
+    @preconcurrency NetServiceDelegate
+{
+    struct Result {
+        let ports: [UInt16]
+        let note: String?
+    }
+
+    private struct Advert {
+        let port: UInt16
+        let identifier: String?
+        let authTag: String?
+    }
+
+    private var browser: NetServiceBrowser?
+    private var services: [NetService] = []
+    private var adverts: [Advert] = []
+    private var continuation: CheckedContinuation<Result, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    private var graceTask: Task<Void, Never>?
+    private var peerAltIRK: Data?
+
+    static func discover(peerAltIRK: Data?) async -> Result {
+        let discovery = SideloadingRemotePairingDiscovery()
+        return await discovery.run(peerAltIRK: peerAltIRK)
+    }
+
+    private func run(peerAltIRK: Data?) async -> Result {
+        self.peerAltIRK = peerAltIRK
+        return await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            let browser = NetServiceBrowser()
+            browser.delegate = self
+            browser.schedule(in: .main, forMode: .default)
+            self.browser = browser
+            browser.searchForServices(ofType: "_remotepairing._tcp.", inDomain: "local.")
+            timeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3.5))
+                self?.finish()
+            }
+        }
+    }
+
+    func netServiceBrowser(
+        _ browser: NetServiceBrowser,
+        didFind service: NetService,
+        moreComing: Bool
+    ) {
+        services.append(service)
+        service.delegate = self
+        service.schedule(in: .main, forMode: .default)
+        service.resolve(withTimeout: 2.5)
+    }
+
+    func netServiceBrowser(
+        _ browser: NetServiceBrowser,
+        didNotSearch errorDict: [String: NSNumber]
+    ) {
+        finish()
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        guard sender.port > 0, sender.port <= 65_535 else { return }
+        var txt: [String: String] = [:]
+        if let data = sender.txtRecordData() {
+            for (key, value) in NetService.dictionary(fromTXTRecord: data) {
+                if let text = String(data: value, encoding: .utf8) {
+                    txt[key] = text
+                }
+            }
+        }
+        adverts.append(Advert(
+            port: UInt16(sender.port),
+            identifier: txt["identifier"],
+            authTag: txt["authTag"]
+        ))
+        // Give other adverts a short grace window to arrive so a
+        // matched advert is not crowded out by an earlier one.
+        if graceTask == nil {
+            graceTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1.2))
+                self?.finish()
+            }
+        }
+    }
+
+    func netService(
+        _ sender: NetService,
+        didNotResolve errorDict: [String: NSNumber]
+    ) {}
+
+    private func finish() {
+        guard let continuation else { return }
+        self.continuation = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        graceTask?.cancel()
+        graceTask = nil
+        browser?.stop()
+        browser = nil
+        for service in services { service.stop() }
+        services = []
+
+        var ports: [UInt16] = []
+        var sawUnmatched = false
+        for advert in adverts {
+            if let peerAltIRK, peerAltIRK.count == 16 {
+                guard let identifier = advert.identifier,
+                      let authTag = advert.authTag,
+                      Self.authTagMatches(
+                        peerAltIRK: peerAltIRK,
+                        identifier: identifier,
+                        authTag: authTag
+                      ) else {
+                    sawUnmatched = true
+                    continue
+                }
+            }
+            if !ports.contains(advert.port) {
+                ports.append(advert.port)
+            }
+        }
+        let note: String?
+        if ports.isEmpty {
+            note = sawUnmatched
+                ? "Bonjour saw RemotePairing advert(s), but none matched this paired iPhone, so none were contacted."
+                : "Bonjour did not advertise a RemotePairing port (the service may not be running, or Local Network permission/Wi-Fi is off)."
+        } else {
+            note = nil
+        }
+        continuation.resume(returning: Result(ports: ports, note: note))
+    }
+
+    /// authTag = base64(first 6 bytes, reversed, of the little-endian
+    /// SipHash-2-4 output keyed by the peer altIRK over the advert
+    /// identifier).
+    static func authTagMatches(peerAltIRK: Data, identifier: String, authTag: String) -> Bool {
+        guard peerAltIRK.count == 16 else { return false }
+        let hash = sipHash24(key: [UInt8](peerAltIRK), message: [UInt8](identifier.utf8))
+        var bytes: [UInt8] = []
+        for shift in stride(from: 0, through: 56, by: 8) {
+            bytes.append(UInt8(truncatingIfNeeded: hash >> UInt64(shift)))
+        }
+        let expected = Data(Array(bytes.prefix(6).reversed())).base64EncodedString()
+        func normalized(_ value: String) -> String {
+            value
+                .replacingOccurrences(of: "-", with: "+")
+                .replacingOccurrences(of: "_", with: "/")
+                .replacingOccurrences(of: "=", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return normalized(expected) == normalized(authTag)
+    }
+
+    static func sipHash24(key: [UInt8], message: [UInt8]) -> UInt64 {
+        func loadLE(_ bytes: [UInt8], _ offset: Int) -> UInt64 {
+            var value: UInt64 = 0
+            for index in 0..<8 {
+                value |= UInt64(bytes[offset + index]) << UInt64(index * 8)
+            }
+            return value
+        }
+        func rotate(_ value: UInt64, _ bits: UInt64) -> UInt64 {
+            (value << bits) | (value >> (64 - bits))
+        }
+        let k0 = loadLE(key, 0)
+        let k1 = loadLE(key, 8)
+        var v0: UInt64 = 0x736f_6d65_7073_6575 ^ k0
+        var v1: UInt64 = 0x646f_7261_6e64_6f6d ^ k1
+        var v2: UInt64 = 0x6c79_6765_6e65_7261 ^ k0
+        var v3: UInt64 = 0x7465_6462_7974_6573 ^ k1
+
+        func compress() {
+            v0 = v0 &+ v1
+            v1 = rotate(v1, 13)
+            v1 ^= v0
+            v0 = rotate(v0, 32)
+            v2 = v2 &+ v3
+            v3 = rotate(v3, 16)
+            v3 ^= v2
+            v0 = v0 &+ v3
+            v3 = rotate(v3, 21)
+            v3 ^= v0
+            v2 = v2 &+ v1
+            v1 = rotate(v1, 17)
+            v1 ^= v2
+            v2 = rotate(v2, 32)
+        }
+
+        var offset = 0
+        while offset + 8 <= message.count {
+            let block = loadLE(message, offset)
+            v3 ^= block
+            compress()
+            compress()
+            v0 ^= block
+            offset += 8
+        }
+        var last: UInt64 = UInt64(message.count & 0xff) << 56
+        var index = offset
+        while index < message.count {
+            last |= UInt64(message[index]) << UInt64((index - offset) * 8)
+            index += 1
+        }
+        v3 ^= last
+        compress()
+        compress()
+        v0 ^= last
+        v2 ^= 0xff
+        compress()
+        compress()
+        compress()
+        compress()
+        return v0 ^ v1 ^ v2 ^ v3
+    }
+}
+
+// MARK: - Errors
 
 private enum RSDConnectionError: LocalizedError {
     case loopbackRequired
-    case wireGuardServerNotReady
     case pairingFileMissing
-    case loopbackCheckFailed(Int32)
+    case pairingNotCompleted
+    case routeVerificationFailed(transportsSummary: String, failures: [String])
+    case serviceUnavailable(operationName: String, transportsSummary: String, failures: [String])
     case invalidResponse
+    /// Raw Rust error, possibly carrying a `luna-unavailable-*`,
+    /// `luna-auth:` or `luna-handshake:` classification prefix.
     case core(String)
+
+    /// Only a pre-authentication unavailable outcome may fall
+    /// through to another port/transport or classic Lockdown.
+    var isUnavailable: Bool {
+        if case .core(let message) = self {
+            return message.hasPrefix("luna-unavailable")
+        }
+        return false
+    }
+
+    var isAuthFailure: Bool {
+        if case .core(let message) = self {
+            return message.hasPrefix("luna-auth:")
+        }
+        return false
+    }
+
+    var displayMessage: String {
+        switch self {
+        case .core(let message):
+            for prefix in ["luna-auth: ", "luna-handshake: "] where message.hasPrefix(prefix) {
+                return String(message.dropFirst(prefix.count))
+            }
+            if message.hasPrefix("luna-unavailable") {
+                if let separator = message.range(of: ": ") {
+                    return String(message[separator.upperBound...])
+                }
+            }
+            return message
+        default:
+            return errorDescription ?? "The device connection failed."
+        }
+    }
+
+    func withRecoveryGuidance() -> RSDConnectionError {
+        if isAuthFailure {
+            return .core(
+                "luna-auth: \(displayMessage) Recovery: this iPhone did not accept Luna's saved pairing identity, so no fallback was attempted. In Sideloading, forget the on-device pairing file, create it again and finish pairing in iOS Settings (Developer Mode → Pair with Luna), then retry. Do not delete the classic Lockdown record unless you also re-import it."
+            )
+        }
+        if case .core = self {
+            return .core(
+                "luna-handshake: \(displayMessage) Recovery: keep this iPhone unlocked on Wi-Fi with Developer Mode on, toggle the Loopback tunnel off/on (WireGuard or LocalDevVPN — if both are on, turn one off), close other sideloading apps, return to Luna and retry."
+            )
+        }
+        return self
+    }
 
     var errorDescription: String? {
         switch self {
         case .loopbackRequired:
-            return "Enable the Luna WireGuard Loopback tunnel or LocalDevVPN before testing the native device connection."
-        case .wireGuardServerNotReady:
-            return "Luna could not start its WireGuard Loopback server. Check the Loopback status in Sideloading settings."
+            return "Enable the Luna WireGuard Loopback tunnel or LocalDevVPN before testing the native device connection. Join Wi-Fi first (Loopback does not work on cellular or in Airplane Mode), then return to Luna and retry."
         case .pairingFileMissing:
             return "Import a classic Lockdown pairing file or create an on-device RemotePairing file first."
-        case .loopbackCheckFailed(let code):
-            switch code {
-            case 1:
-                return "The Loopback tunnel is enabled, but traffic to 10.7.0.1 did not return to this iPhone, even after Luna tried to re-establish the WireGuard session. Recovery: 1) Join Wi-Fi (WireGuard Loopback does not work on cellular or in Airplane Mode) and allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network. 2) In WireGuard, turn the Loopback tunnel off and on again; if it is an old Luna-Loopback tunnel, delete it and re-import the current profile from Luna\u{2019}s Loopback VPN section (an existing standard Loopback/SideStore tunnel also works). 3) Close other sideloading apps that may answer Loopback, return to Luna, then tap Test authenticated RSD connection."
-            case 2:
-                return "Luna could not test the Loopback route. Check the VPN connection and try again."
-            default:
-                return "The Loopback route test returned an invalid result."
-            }
+        case .pairingNotCompleted:
+            return "Pairing was not completed, so Luna is not paired in iOS Settings. Create the on-device pairing file again and finish pairing in iOS Settings (Developer Mode → Pair with Luna), or import a classic Lockdown pairing file."
+        case .routeVerificationFailed(let summary, let failures):
+            let detail = failures.isEmpty ? "" : " Tried: \(failures.joined(separator: "; "))."
+            return "The Loopback tunnel is enabled (\(summary)), but traffic to 10.7.0.1 did not return to this iPhone on any tunnel Luna tried.\(detail) Recovery: 1) Join Wi-Fi (WireGuard Loopback does not work on cellular or in Airplane Mode) and allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network. 2) If both WireGuard Loopback and LocalDevVPN are on, turn one off — Luna tries both, but iOS routing with both up is unreliable. 3) In WireGuard, turn the Loopback tunnel off and on again; if it is an old Luna-Loopback tunnel, delete it and re-import the current profile from Luna\u{2019}s Loopback VPN section (an existing standard Loopback/SideStore tunnel also works). For LocalDevVPN, open it and confirm its tunnel is connected. 4) Close other sideloading apps that may answer Loopback, return to Luna, then retry."
+        case .serviceUnavailable(let operationName, let summary, let failures):
+            let detail = failures.isEmpty ? "" : " Tried: \(failures.joined(separator: "; "))."
+            return "The Loopback route to this iPhone works (\(summary)), but the RemotePairing service did not answer for the \(operationName), so nothing was authenticated or installed.\(detail) Recovery: 1) Keep this iPhone unlocked, on Wi-Fi, with Developer Mode on (Settings \u{2192} Privacy & Security \u{2192} Developer Mode); RemotePairing does not run without it. 2) Toggle the Loopback tunnel off/on, and if both WireGuard Loopback and LocalDevVPN are on, turn one off and retry. 3) Allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network so it can Bonjour-discover the current RemotePairing port. 4) If it still refuses, restart this iPhone, re-enable one Loopback tunnel, then tap Test authenticated RSD connection before Refresh/Update."
         case .invalidResponse:
             return "The device returned an invalid RSD service list."
-        case .core(let message):
-            return message
+        case .core:
+            return displayMessage
         }
     }
 }

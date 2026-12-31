@@ -193,9 +193,8 @@ struct StorageView: View {
     @AppStorage("autoClearCacheEnabled", store: .standard) private var autoClearCacheEnabled = false
     @AppStorage("autoClearCacheThresholdMB", store: .standard) private var autoClearCacheThresholdMB: Double = CacheManager.defaultAutoClearThresholdMB
 
-    @StateObject private var accentColorManager = AccentColorManager.shared
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     private var sanitizedAutoClearCacheThresholdMB: Double {
         CacheManager.sanitizedAutoClearThresholdMB(autoClearCacheThresholdMB)
@@ -203,13 +202,7 @@ struct StorageView: View {
 
     private let cacheThresholdOptions: [Double] = [100, 250, 500, 1000, 2000, 5000]
 
-    private var showsStorageBreakdown: Bool {
-#if os(macOS)
-        true
-#else
-        ExperimentalFeatureState.isEnabledAtLaunch || ExperimentalFeatureState.isMPVAdvancedPlaybackAvailable
-#endif
-    }
+    private var showsStorageBreakdown: Bool { true }
 
 
     var body: some View {
@@ -515,8 +508,7 @@ struct DownloadsSettingsView: View {
 #if os(iOS) && !targetEnvironment(macCatalyst)
     @AppStorage(BackgroundDownloadSettings.enabledKey, store: .standard) private var backgroundDownloadsEnabled = true
 #endif
-    @StateObject private var accentColorManager = AccentColorManager.shared
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
 #if !os(tvOS)
     private var downloadSettingsSection: some View {

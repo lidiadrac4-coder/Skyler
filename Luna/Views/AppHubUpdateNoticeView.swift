@@ -50,15 +50,43 @@ enum OnboardingState {
 }
 
 #if !os(tvOS)
+private struct LunaStaggeredReveal<Content: View>: View {
+    let index: Int
+    let enabled: Bool
+    private let content: Content
+    @State private var revealed = false
+
+    init(index: Int, enabled: Bool = true, @ViewBuilder content: () -> Content) {
+        self.index = index
+        self.enabled = enabled
+        self.content = content()
+    }
+
+    var body: some View {
+        if enabled {
+            content
+                .opacity(revealed ? 1 : 0)
+                .offset(y: revealed ? 0 : 14)
+                .onAppear {
+                    guard !revealed else { return }
+                    withAnimation(.easeOut(duration: 0.5).delay(Double(index) * 0.10)) {
+                        revealed = true
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 struct AppHubUpdateNoticeView: View {
     let onFinished: () -> Void
 
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var entered = false
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     private var staggerEnabled: Bool { !reduceMotion }
 
@@ -71,7 +99,7 @@ struct AppHubUpdateNoticeView: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(spacing: 22) {
-                        SplashReveal(index: 0, enabled: staggerEnabled) {
+                        LunaStaggeredReveal(index: 0, enabled: staggerEnabled) {
                             VStack(spacing: 6) {
                                 Text("Welcome back")
                                     .font(.system(size: 28, weight: .semibold))
@@ -88,11 +116,11 @@ struct AppHubUpdateNoticeView: View {
                             }
                         }
 
-                        SplashReveal(index: 1, enabled: staggerEnabled) {
+                        LunaStaggeredReveal(index: 1, enabled: staggerEnabled) {
                             AppHubOnboardingDiagram(accent: accent)
                         }
 
-                        SplashReveal(index: 2, enabled: staggerEnabled) {
+                        LunaStaggeredReveal(index: 2, enabled: staggerEnabled) {
                             GlassSection {
                                 VStack(spacing: 0) {
                                     GlassDetailRow(
@@ -106,7 +134,7 @@ struct AppHubUpdateNoticeView: View {
                             }
                         }
 
-                        SplashReveal(index: 3, enabled: staggerEnabled) {
+                        LunaStaggeredReveal(index: 3, enabled: staggerEnabled) {
                             GlassSectionFooter("Drag the handle to move it up or down. Nothing else changed — your library, history and sources are where you left them.")
                         }
                     }
@@ -159,7 +187,7 @@ struct AppHubUpdateNoticeView: View {
             entered = true
             return
         }
-        withAnimation(SplashMotion.markSettle) { entered = true }
+        withAnimation(.spring(response: 0.72, dampingFraction: 0.78)) { entered = true }
     }
 
     private func finish() {

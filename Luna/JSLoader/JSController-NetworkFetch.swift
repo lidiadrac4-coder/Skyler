@@ -1225,6 +1225,8 @@ class NetworkFetchSimpleMonitor: NSObject, ObservableObject {
 
         let userAgent = URLSession.randomDesktopUserAgent
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), configuration: config)
+        webView?.scrollView.showsVerticalScrollIndicator = false
+        webView?.scrollView.showsHorizontalScrollIndicator = false
         webView?.navigationDelegate = self
 
         webView?.customUserAgent = userAgent
@@ -2011,6 +2013,8 @@ class NetworkFetchMonitor: NSObject, ObservableObject {
 
         let userAgent = URLSession.randomDesktopUserAgent
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), configuration: config)
+        webView?.scrollView.showsVerticalScrollIndicator = false
+        webView?.scrollView.showsHorizontalScrollIndicator = false
         webView?.navigationDelegate = self
 
         webView?.customUserAgent = userAgent

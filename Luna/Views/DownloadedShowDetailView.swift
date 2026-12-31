@@ -51,9 +51,7 @@ struct DownloadedShowDetailView: View {
             }
         }
         .lunaPageTitle(showTitle)
-        .background(SettingsGradientBackground(
-            allowsAnimatedBackground: ProfileSettingsStore.active.object(forKey: AmbientBackgroundSettings.downloadsBackgroundKey) == nil ? true : ProfileSettingsStore.active.bool(forKey: AmbientBackgroundSettings.downloadsBackgroundKey)
-        ).ignoresSafeArea())
+        .background(SettingsGradientBackground().ignoresSafeArea())
         .onAppear { refreshKidsAccess() }
         .onDisappear {
             kidsFilterTask?.cancel()
@@ -148,11 +146,9 @@ struct DownloadedShowDetailView: View {
                 .frame(width: 120 * iPadScaleSmall, height: 180 * iPadScaleSmall)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay {
-                    if theme.usesKitsuneTheme {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.65), lineWidth: 0.9)
-                            .allowsHitTesting(false)
-                    }
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.65), lineWidth: 0.9)
+                        .allowsHitTesting(false)
                 }
                 .shadow(radius: 8)
 
@@ -161,11 +157,11 @@ struct DownloadedShowDetailView: View {
                 // gradient, as the former top heading) in the place the
                 // regular bold title beside the poster used to occupy.
                 Text(showTitle)
-                    .font(theme.usesKitsuneTheme
+                    .font(true
                         ? KitsuneVisualTheme.kitsune.headingFont(size: 26)
                         : .title2.weight(.bold))
                     .foregroundStyle(
-                        theme.usesKitsuneTheme
+                        true
                             ? AnyShapeStyle(LinearGradient(
                                 colors: [
                                     KitsuneVisualTheme.kitsune.primaryText,
@@ -176,8 +172,8 @@ struct DownloadedShowDetailView: View {
                             ))
                             : AnyShapeStyle(Color.white)
                     )
-                    .shadow(color: Color.black.opacity(theme.usesKitsuneTheme ? 0.75 : 0), radius: 5, x: 0, y: 2)
-                    .shadow(color: Color(red: 0.05, green: 0.05, blue: 0.16).opacity(theme.usesKitsuneTheme ? 0.9 : 0), radius: 12, x: 0, y: 0)
+                    .shadow(color: Color.black.opacity(0.75), radius: 5, x: 0, y: 2)
+                    .shadow(color: Color(red: 0.05, green: 0.05, blue: 0.16).opacity(0.9), radius: 12, x: 0, y: 0)
                     .lineLimit(3)
                     .accessibilityAddTraits(.isHeader)
 
@@ -185,13 +181,13 @@ struct DownloadedShowDetailView: View {
                 let totalSeasons = seasons.count
 
                 Text("\(totalSeasons) season\(totalSeasons == 1 ? "" : "s") • \(totalEps) episode\(totalEps == 1 ? "" : "s")")
-                    .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .subheadline)
-                    .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
 
                 let totalSize = seasons.flatMap(\.episodes).reduce(Int64(0)) { $0 + $1.totalBytes }
                 Text(DownloadByteCountFormatter.string(fromByteCount: totalSize))
                     .font(.caption)
-                    .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
 
             }
 
@@ -205,11 +201,11 @@ struct DownloadedShowDetailView: View {
             // Always show the season label, including when only one season
             // has downloaded episodes in this show folder.
             Text("Season \(season.seasonNumber)")
-                .font(theme.usesKitsuneTheme
+                .font(true
                     ? KitsuneVisualTheme.kitsune.headingFont(size: 21)
                     : .headline.weight(.bold))
                 .foregroundStyle(
-                    theme.usesKitsuneTheme
+                    true
                         ? AnyShapeStyle(LinearGradient(
                             colors: [
                                 KitsuneVisualTheme.kitsune.primaryText,
@@ -220,7 +216,7 @@ struct DownloadedShowDetailView: View {
                         ))
                         : AnyShapeStyle(Color.white)
                 )
-                .shadow(color: Color.black.opacity(theme.usesKitsuneTheme ? 0.75 : 0), radius: 5, x: 0, y: 2)
+                .shadow(color: Color.black.opacity(0.75), radius: 5, x: 0, y: 2)
                 .padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
 
@@ -241,9 +237,8 @@ struct DownloadedShowDetailView: View {
 
     private func episodeCard(_ item: DownloadItem) -> some View {
         let isComplete = item.status == .completed
-        let kitsune = theme.usesKitsuneTheme
-        let primaryText = kitsune ? KitsuneVisualTheme.kitsune.primaryText : Color.white
-        let secondaryText = kitsune ? KitsuneVisualTheme.kitsune.secondaryText : Color.secondary
+        let primaryText = KitsuneVisualTheme.kitsune.primaryText
+        let secondaryText = KitsuneVisualTheme.kitsune.secondaryText
         return HStack(spacing: 12) {
             if isComplete {
                 Button(action: { playDownloadedItem(item) }) {
@@ -261,11 +256,11 @@ struct DownloadedShowDetailView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 Text("Episode \(item.episodeNumber ?? 0)")
-                    .font(kitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 17) : .subheadline.weight(.semibold))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
                     .foregroundColor(primaryText)
                 if let name = item.episodeName, !name.isEmpty {
                     Text(name)
-                        .font(kitsune ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
+                        .font(KitsuneVisualTheme.kitsune.descriptionFont)
                         .foregroundColor(secondaryText)
                         .lineLimit(1)
                 }
@@ -279,7 +274,7 @@ struct DownloadedShowDetailView: View {
                         .foregroundColor(secondaryText)
                     if item.status == .downloading || item.status == .paused {
                         ProgressView(value: item.progress)
-                            .tint(kitsune ? KitsuneVisualTheme.kitsune.accent : (item.status == .paused ? .orange : .blue))
+                            .tint(KitsuneVisualTheme.kitsune.accent)
                         Text("\(Int(item.progress * 100))% • \(item.formattedSize)")
                             .font(.caption2)
                             .foregroundColor(secondaryText)
@@ -300,7 +295,7 @@ struct DownloadedShowDetailView: View {
         .padding(14)
         // Real liquid glass with the single gold lining (the flat
         // blur-free texture read as a plain transparent card).
-        .applyLiquidGlassBackground(cornerRadius: 22, realGlass: kitsune)
+        .applyLiquidGlassBackground(cornerRadius: 22, realGlass: true)
         .contextMenu {
             if isComplete {
                 Button(action: { playDownloadedItem(item) }) {
@@ -324,18 +319,10 @@ struct DownloadedShowDetailView: View {
         }
     }
 
-    /// Gold-ring glass icon under Kitsune (not the plain blue/red
-    /// system glyphs); Classic keeps the filled system symbols.
+    /// Gold-ring glass icon under Pandora.
     @ViewBuilder
     private func episodeIcon(_ icon: String, fallback: String, color: Color, size: CGFloat = 38) -> some View {
-        if theme.usesKitsuneTheme {
-            KitsuneSettingsIcon(icon: icon, size: size)
-        } else {
-            Image(systemName: fallback)
-                .font(.title2)
-                .foregroundColor(color)
-                .frame(width: 36, height: 36)
-        }
+        KitsuneSettingsIcon(icon: icon, size: size)
     }
 
     private func episodeIsWatched(_ item: DownloadItem) -> Bool {

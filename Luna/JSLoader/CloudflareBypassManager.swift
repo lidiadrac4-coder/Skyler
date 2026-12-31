@@ -1014,6 +1014,8 @@ final class CloudflareBypassManager: ObservableObject {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
         activeBypassWebView = webView
         CloudflareBypassWindowController.shared.show()
         guard let window = CloudflareBypassWindowController.shared.debugWindow else {
@@ -1485,7 +1487,10 @@ final class CloudflareBypassManager: ObservableObject {
         // A zero-size frame is a well-known headless/automation tell (bot checks read
         // window.innerWidth/getBoundingClientRect). Give the view a real, device-sized frame
         // from the start even while it is only attached to the invisible silent host.
-        return WKWebView(frame: bounds, configuration: config)
+        let webView = WKWebView(frame: bounds, configuration: config)
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        return webView
     }
 
     @MainActor
@@ -1977,10 +1982,15 @@ private struct CloudflareBypassWebView: UIViewRepresentable {
     let webView: WKWebView
 
     func makeUIView(context: Context) -> WKWebView {
-        webView
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        return webView
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        uiView.scrollView.showsVerticalScrollIndicator = false
+        uiView.scrollView.showsHorizontalScrollIndicator = false
+    }
 }
 
 @MainActor

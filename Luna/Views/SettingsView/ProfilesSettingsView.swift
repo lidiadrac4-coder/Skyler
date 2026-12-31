@@ -386,7 +386,6 @@ struct ProfilePINEntryView: View {
     let onFinished: (Bool) -> Void
 
     @Environment(\.presentationMode) private var presentationMode
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @State private var digits = ""
     @State private var confirmDigits = ""
     @State private var isConfirming = false
@@ -395,7 +394,7 @@ struct ProfilePINEntryView: View {
     @StateObject private var macUnlockAttempt = MacProfileUnlockAttempt()
 #endif
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     private var title: String {
         switch mode {
@@ -578,7 +577,6 @@ struct ProfilePINEntryView: View {
 
 struct ProfilesSettingsView: View {
     @StateObject private var profileManager = ProfileManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
 
     @State private var editingProfile: Profile?
     @State private var isCreatingProfile = false
@@ -588,7 +586,7 @@ struct ProfilesSettingsView: View {
     @State private var authorizedRequest: ProfileAuthorizationRequest?
     @State private var sharesServices = ProfileSettingsStore.sharesServices
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     private var isAdministrable: Bool {
         profileManager.activeProfile?.isKidsProfile != true
@@ -935,7 +933,6 @@ struct ProfileEditorView: View {
     let mode: Mode
 
     @Environment(\.presentationMode) private var presentationMode
-    @StateObject private var accentColorManager = AccentColorManager.shared
 
     @State private var name: String = ""
     @State private var avatarSymbol: String = ProfileAvatar.defaultSymbol
@@ -945,7 +942,7 @@ struct ProfileEditorView: View {
     @State private var isSettingPIN = false
     @State private var hasPIN = false
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     private var kidsProfileSymbol: String {
         if #available(iOS 16.0, tvOS 16.0, *) {
@@ -1398,11 +1395,9 @@ struct ProfilePickerView: View {
     let onFinished: () -> Void
 
     @StateObject private var profileManager = ProfileManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @State private var pendingUnlock: Profile?
-    @Environment(\.lunaStartupOverlayVisible) private var startupOverlayVisible
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     var body: some View {
         ZStack {
@@ -1454,11 +1449,7 @@ struct ProfilePickerView: View {
             }
         }
         .onAppear {
-            guard !startupOverlayVisible, let autoUnlockProfile, pendingUnlock == nil else { return }
-            pendingUnlock = autoUnlockProfile
-        }
-        .onChangeComp(of: startupOverlayVisible) { _, visible in
-            guard !visible, let autoUnlockProfile, pendingUnlock == nil else { return }
+            guard let autoUnlockProfile, pendingUnlock == nil else { return }
             pendingUnlock = autoUnlockProfile
         }
     }

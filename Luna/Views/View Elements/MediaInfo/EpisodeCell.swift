@@ -89,22 +89,7 @@ struct EpisodeCell: View {
     @State private var downloadStateRefreshTask: Task<Void, Never>?
     @State private var progressValue: Double = 0
     @AppStorage(MediaDetailPlatformDefaults.horizontalEpisodeListKey) private var horizontalEpisodeList = MediaDetailPlatformDefaults.prefersHorizontalEpisodes
-    @AppStorage(MediaDetailEpisodeCardAppearanceSettings.colorDataKey) private var episodeCardColorData = Data()
-    @ObservedObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
-    private var isKitsune: Bool { theme.usesKitsuneTheme }
-
-    private var episodeCardTint: Color {
-        guard !episodeCardColorData.isEmpty,
-              let archived = try? PortableColorArchive.color(from: episodeCardColorData) else {
-            return Color.white.opacity(0.07)
-        }
-#if os(macOS)
-        return Color(nsColor: archived)
-#else
-        return Color(uiColor: archived)
-#endif
-    }
 
     private var horizontalCellWidth: CGFloat {
 #if os(macOS)
@@ -208,7 +193,7 @@ struct EpisodeCell: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(
-                            isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1
+                            KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 1
                         )
                 )
                 .shadow(color: .black.opacity(0.26), radius: 8, x: 0, y: 4)
@@ -236,8 +221,8 @@ struct EpisodeCell: View {
 
                     if !displayEpisodeTitle.isEmpty {
                         Text(displayEpisodeTitle)
-                            .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 18) : .headline)
-                            .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 18))
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
@@ -249,13 +234,9 @@ struct EpisodeCell: View {
             .padding(12)
             .applyLiquidGlassBackground(
                 cornerRadius: 26,
-                fallbackFill: isKitsune ? Color.clear : episodeCardTint,
+                fallbackFill: Color.clear,
                 fallbackMaterial: .ultraThinMaterial,
-                realGlass: true
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .stroke(isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
+                realGlass: false
             )
             .contentShape(Rectangle())
         }
@@ -372,17 +353,17 @@ struct EpisodeCell: View {
                         .padding(.vertical, 2)
                         .applyLiquidGlassBackground(
                             cornerRadius: 16,
-                            fallbackFill: accentColorManager.currentAccentColor.opacity(0.18),
+                            fallbackFill: Color.clear,
                             fallbackMaterial: .ultraThinMaterial,
-                            realGlass: true
+                            realGlass: false
                         )
                         .clipShape(Capsule())
                     }
 
                     if !displayEpisodeTitle.isEmpty {
                         Text(displayEpisodeTitle)
-                            .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 16) : .subheadline)
-                            .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 16))
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .lineLimit(1)
                             .frame(height: horizontalTitleHeight, alignment: .top)
                     } else {
@@ -397,13 +378,9 @@ struct EpisodeCell: View {
             .padding(10)
             .applyLiquidGlassBackground(
                 cornerRadius: 26,
-                fallbackFill: isKitsune ? Color.clear : episodeCardTint,
+                fallbackFill: Color.clear,
                 fallbackMaterial: .ultraThinMaterial,
-                realGlass: true
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .stroke(isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
+                realGlass: false
             )
             .contentShape(Rectangle())
         }
@@ -527,24 +504,24 @@ struct EpisodeCell: View {
                         .padding(.vertical, 2)
                         .applyLiquidGlassBackground(
                             cornerRadius: 16,
-                            fallbackFill: accentColorManager.currentAccentColor.opacity(0.18),
+                            fallbackFill: Color.clear,
                             fallbackMaterial: .ultraThinMaterial,
-                            realGlass: true
+                            realGlass: false
                         )
                         .clipShape(Capsule())
                     }
 
                     if !displayEpisodeTitle.isEmpty {
                         Text(displayEpisodeTitle)
-                            .font(isKitsune && !isTvOS ? KitsuneVisualTheme.kitsune.headingFont(size: 17) : (isTvOS ? .system(size: 29) : .subheadline))
+                            .font(!isTvOS ? KitsuneVisualTheme.kitsune.headingFont(size: 17) : (isTvOS ? .system(size: 29) : .subheadline))
                             .fontWeight(isTvOS ? .semibold : .medium)
                             .lineLimit(2)
-                            .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                     }
 
                 }
 
-                if isKitsune && !isTvOS {
+                if !isTvOS {
                     Spacer(minLength: 0)
                     Image(systemName: "play.fill")
                         .font(.system(size: 13, weight: .bold))
@@ -562,13 +539,9 @@ struct EpisodeCell: View {
                 // No glassTint: applyLiquidGlassBackground draws it as an
                 // overlay over the whole cell, which darkened artwork
                 // and text. Tint lives in the glass itself only.
-                fallbackFill: isKitsune ? Color.clear : episodeCardTint,
+                fallbackFill: Color.clear,
                 fallbackMaterial: .ultraThinMaterial,
-                realGlass: true
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .stroke(isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
+                realGlass: false
             )
             .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
         }

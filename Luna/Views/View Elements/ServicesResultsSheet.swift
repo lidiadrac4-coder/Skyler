@@ -706,8 +706,8 @@ enum AutoModeMediaTargetToken {
             value(context?.resolvedTMDBSeasonNumber),
             value(context?.resolvedTMDBEpisodeNumber),
             value(context?.animeAbsoluteEpisodeNumber),
-            context?.isSpecial == true ? "special" : "regular",
-            context?.titleOnlySearch == true ? "title-only" : "episode-search"
+            context?.isSpecial == "special",
+            context?.titleOnlySearch == "title-only"
         ].joined(separator: ":")
     }
 }
@@ -794,7 +794,6 @@ final class ModulesSearchResultsViewModel: ObservableObject {
 
     @Published var selectedResult: SearchItem?
     @Published var showingPlayAlert = false
-    @Published var expandedServices: Set<UUID> = []
     @Published var showingFilterEditor = false
     @Published var highQualityThreshold: Double = 0.9
 
@@ -1082,7 +1081,6 @@ struct ModulesSearchResultsSheet: View {
         let authority: ProviderPlaybackScopeAuthority
     }
 #endif
-    @AppStorage(ServicesSheetPresentationSettings.stremioStyleEnabledKey, store: ProfileSettingsStore.services) private var stremioStyleSheetEnabled = ServicesSheetPresentationSettings.defaultStremioStyleEnabled
     @AppStorage(ServicesResultRankingSettings.minimumSimilarityKey, store: ProfileSettingsStore.services) private var storedServiceResultMinimumSimilarity = ServicesResultRankingSettings.defaultMinimumSimilarity
     @AppStorage(ServicesResultRankingSettings.dropMismatchedResultsKey, store: ProfileSettingsStore.services) private var dropMismatchedServiceResults = ServicesResultRankingSettings.defaultDropMismatchedResults
     @State private var selectedStremioStyleSourceId: String?
@@ -1266,19 +1264,6 @@ struct ModulesSearchResultsSheet: View {
         return effectiveTitle
     }
 
-    private var episodeSeasonInfo: String {
-        guard let episode = selectedEpisode else { return "" }
-        if specialTitleOnlySearch {
-            return "Special"
-        }
-        if isAnimeContent || animeSeasonTitle != nil {
-            return "E\(episode.episodeNumber)"
-        }
-        return "S\(episode.seasonNumber)E\(episode.episodeNumber)"
-    }
-
-    private var mediaTypeText: String { isMovie ? "Movie" : "TV Show" }
-    private var mediaTypeColor: Color { isMovie ? .purple : .green }
     private var resolvedPosterURL: String? {
         posterPath.flatMap { path in
             let fullPath = path.hasPrefix("http") ? path : "https://image.tmdb.org/t/p/w500\(path)"
@@ -1529,17 +1514,6 @@ struct ModulesSearchResultsSheet: View {
         return "Search complete"
     }
 
-    private var searchStatusColor: Color {
-        isStremioStyleSearchActive ? sourceSecondaryColor : sourceAccentColor
-    }
-
-    private func lowerQualityResultsText(count: Int) -> String {
-        let percentage = ServicesHighQualityThresholdPolicy.percentage(
-            viewModel.highQualityThreshold
-        )
-        return "\(count) lower quality result\(count == 1 ? "" : "s") (<\(percentage)%)"
-    }
-
     private func nonPlaceholderAnimeTitle(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let trimmed, !trimmed.isEmpty, trimmed.lowercased() != "anime" else {
@@ -1550,76 +1524,12 @@ struct ModulesSearchResultsSheet: View {
 
     // Kitsune sheet palette: cream/serif text and gold accents over
     // the backdrop instead of system primary/secondary/accent.
-    private var kitsuneSheet: Bool { theme.usesKitsuneTheme && !isTvOS }
+    private var kitsuneSheet: Bool { !isTvOS }
     private var sourcePrimaryColor: Color { kitsuneSheet ? KitsuneVisualTheme.kitsune.primaryText : .primary }
     private var sourceSecondaryColor: Color { kitsuneSheet ? KitsuneVisualTheme.kitsune.secondaryText : .secondary }
     private var sourceAccentColor: Color { kitsuneSheet ? KitsuneVisualTheme.kitsune.accent : .accentColor }
     private var sourceTitleFont: Font { kitsuneSheet ? KitsuneVisualTheme.kitsune.headingFont(size: 17) : .subheadline.weight(.bold) }
     private var sourceBodyFont: Font { kitsuneSheet ? .system(size: 15, weight: .regular, design: .rounded) : .subheadline }
-    private var sourceHeaderFont: Font { kitsuneSheet ? KitsuneVisualTheme.kitsune.headingFont(size: 16) : .subheadline.weight(.medium) }
-
-    @ViewBuilder
-    private var searchInfoSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Searching for:")
-                    .font(.caption)
-                    .foregroundColor(kitsuneSheet ? KitsuneVisualTheme.kitsune.accent : sourceSecondaryColor)
-
-                Text(displayTitle)
-                    .font(kitsuneSheet ? KitsuneVisualTheme.kitsune.headingFont(size: 20) : .headline.weight(.semibold))
-                    .foregroundColor(sourcePrimaryColor)
-
-                if let episode = selectedEpisode, !episode.name.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(episode.name)
-                                .font(sourceTitleFont)
-                                .foregroundColor(sourcePrimaryColor)
-                            Spacer()
-                            Text(episodeSeasonInfo)
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(sourceAccentColor)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background {
-                                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: KitsuneVisualTheme.kitsune.accent.opacity(kitsuneSheet ? 0.22 : 0.10), realGlass: kitsuneSheet)
-                                }
-                        }
-
-                        if let overview = episode.overview, !overview.isEmpty {
-                            Text(overview)
-                                .font(.caption)
-                                .foregroundColor(sourceSecondaryColor)
-                        }
-                    }
-                }
-
-                statusBar
-            }
-            .padding(.vertical, 8)
-        }
-    }
-
-    @ViewBuilder
-    private var statusBar: some View {
-        HStack {
-            Text(mediaTypeText)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background {
-                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: (kitsuneSheet ? KitsuneVisualTheme.kitsune.accent : mediaTypeColor).opacity(0.22), realGlass: kitsuneSheet)
-                }
-                .foregroundColor(kitsuneSheet ? KitsuneVisualTheme.kitsune.accent : mediaTypeColor)
-
-            Spacer()
-
-                Text(searchStatusText)
-                    .font(.caption)
-                    .foregroundColor(searchStatusColor)
-        }
-    }
 
     @ViewBuilder
     private var noActiveServicesSection: some View {
@@ -1942,23 +1852,6 @@ struct ModulesSearchResultsSheet: View {
     }
 
     @ViewBuilder
-    private var unifiedResultsSections: some View {
-        ForEach(sortedResultItems) { item in
-            switch item {
-            case .service(let service):
-                serviceSection(service: service)
-            case .stremio(let addon):
-                stremioAddonSection(addon: addon)
-#if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
-            case .skyStream(let provider):
-                skyStreamSection(provider: provider)
-            case .nuvio(let scraper):
-                nuvioSection(scraper: scraper)
-#endif
-            }
-        }
-    }
-
     private func stremioStyleResultItems(from items: [ResultItem]) -> [ResultItem] {
         guard let selectedStremioStyleSourceId else { return items }
         return items.filter { $0.sourceId == selectedStremioStyleSourceId }
@@ -2115,7 +2008,7 @@ struct ModulesSearchResultsSheet: View {
                     index: offset,
                     item: item,
                     stremioStreams: visibleStremioStreams(for: addon),
-                    stremioFailureOutcome: !ServicesStreamAppearanceSettings.hidesAddonMessages() && outcome?.explainsAnEmptyList == true ? outcome : nil
+                    stremioFailureOutcome: outcome?.explainsAnEmptyList == outcome
                 )
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
             case .skyStream(let provider):
@@ -2132,7 +2025,7 @@ struct ModulesSearchResultsSheet: View {
                     item: item,
                     nuvioOptions: visibleNuvioOptions(for: scraper),
                     nuvioIsSearching: nuvioSearchingSourceIds.contains(scraper.id),
-                    nuvioFailureOutcome: !ServicesStreamAppearanceSettings.hidesAddonMessages() && outcome?.isFailure == true ? outcome : nil
+                    nuvioFailureOutcome: outcome?.isFailure == outcome
                 )
 #endif
             }
@@ -2250,7 +2143,7 @@ struct ModulesSearchResultsSheet: View {
                         stremioStyleStreamRow(stream: stream, addon: addon)
                     }
                 } else if visibleLimit > 0, let outcome = plan.stremioFailureOutcome {
-                    stremioOutcomeRow(outcome, asCard: true)
+                    stremioOutcomeRow(outcome)
                 }
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
             case .skyStream(let provider):
@@ -2499,7 +2392,7 @@ struct ModulesSearchResultsSheet: View {
                 .font(.caption.bold())
                 .foregroundColor(.white)
                 .frame(width: 34, height: 34)
-                .background(ServicesStreamAppearanceSettings.streamIconColor())
+                .background(Color.green)
                 .clipShape(Circle())
         }
     }
@@ -2515,83 +2408,7 @@ struct ModulesSearchResultsSheet: View {
     }
 
     @ViewBuilder
-    private func serviceSection(service: Service) -> some View {
-        let results = viewModel.moduleResults[service.id]
-        let hasSearched = viewModel.searchedServices.contains(service.id)
-        let isCurrentlySearching = (viewModel.isSearching && !hasSearched) || viewModel.pendingServiceRankings.contains(service.id)
-
-        if let results = results {
-            let filteredResults = filteredServiceResults(for: service.id)
-            let isAwaitingRanking = viewModel.pendingServiceRankings.contains(service.id)
-                && filteredResults.highQuality.isEmpty && filteredResults.lowQuality.isEmpty
-
-            Section(header: serviceHeader(for: service, highQualityCount: filteredResults.highQuality.count, lowQualityCount: filteredResults.lowQuality.count, isSearching: isAwaitingRanking)) {
-                healthWarningRow(sourceId: SourceHealth.serviceId(service))
-                if isAwaitingRanking {
-                    searchingRow
-                } else if results.isEmpty || (filteredResults.highQuality.isEmpty && filteredResults.lowQuality.isEmpty) {
-                    noResultsRow
-                } else {
-                    serviceResultsContent(filteredResults: filteredResults, service: service)
-                }
-            }
-        } else if isCurrentlySearching {
-            Section(header: serviceHeader(for: service, highQualityCount: 0, lowQualityCount: 0, isSearching: true)) {
-                healthWarningRow(sourceId: SourceHealth.serviceId(service))
-                searchingRow
-            }
-        } else if !viewModel.isSearching && !hasSearched {
-            Section(header: serviceHeader(for: service, highQualityCount: 0, lowQualityCount: 0, isSearching: false)) {
-                healthWarningRow(sourceId: SourceHealth.serviceId(service))
-                notSearchedRow
-            }
-        }
-    }
-
-    private func healthWarningText(for sourceId: String) -> String? {
-        switch healthStore.displayStates[sourceId] {
-        case .warning(let reason):
-            return reason
-        case .playbackIssue(let reason):
-            return reason
-        case .unchecked, .healthy, .stale, .none:
-            return nil
-        }
-    }
-
-    @ViewBuilder
-    private func healthWarningRow(sourceId: String) -> some View {
-        if let warning = healthWarningText(for: sourceId) {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                Text(warning)
-                    .font(.caption)
-                    .foregroundColor(sourceSecondaryColor)
-                    .lineLimit(2)
-                Spacer()
-            }
-            .padding(.vertical, 4)
-        }
-    }
-
-    private func filteredOutRow(count: Int) -> some View {
-        HStack(alignment: .top) {
-            Image(systemName: "line.3.horizontal.decrease.circle")
-                .foregroundColor(sourceAccentColor)
-            Text(
-                count == 1
-                    ? "1 stream returned, hidden by your stream filters"
-                    : "\(count) streams returned, all hidden by your stream filters"
-            )
-            .foregroundColor(sourceSecondaryColor)
-            Spacer()
-        }
-        .padding(.vertical, 8)
-    }
-
-    @ViewBuilder
-    private func stremioOutcomeRow(_ outcome: StremioAddonOutcome, asCard: Bool = false) -> some View {
+    private func stremioOutcomeRow(_ outcome: StremioAddonOutcome) -> some View {
         HStack(alignment: .top) {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundColor(sourceAccentColor)
@@ -2607,7 +2424,8 @@ struct ModulesSearchResultsSheet: View {
             Spacer()
         }
         .padding(.vertical, 8)
-        .modifier(StremioOutcomeCardModifier(enabled: asCard))
+        .stremioStyleStreamCard()
+        .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
     }
 
     private var noResultsRow: some View {
@@ -2622,120 +2440,6 @@ struct ModulesSearchResultsSheet: View {
 #if os(tvOS)
         .focusable()
 #endif
-    }
-
-    @ViewBuilder
-    private var searchingRow: some View {
-        HStack {
-            LunaLoadingIndicator()
-                .scaleEffect(0.8)
-            Text("Searching...")
-                .foregroundColor(sourceSecondaryColor)
-            Spacer()
-        }
-        .padding(.vertical, 8)
-#if os(tvOS)
-        .focusable()
-#endif
-    }
-
-    @ViewBuilder
-    private var notSearchedRow: some View {
-        HStack {
-            Image(systemName: "minus.circle")
-                .foregroundColor(.gray)
-            Text("Not searched")
-                .foregroundColor(sourceSecondaryColor)
-            Spacer()
-        }
-        .padding(.vertical, 8)
-#if os(tvOS)
-        .focusable()
-#endif
-    }
-
-    @ViewBuilder
-    private func serviceResultsContent(filteredResults: (highQuality: [SearchItem], lowQuality: [SearchItem]), service: Service) -> some View {
-        ForEach(filteredResults.highQuality, id: \.id) { searchResult in
-            EnhancedMediaResultRow(
-                result: searchResult,
-                originalTitle: effectiveTitle,
-                alternativeTitle: originalTitle,
-                episode: selectedEpisode,
-                onTap: {
-#if os(tvOS)
-                    Task { await playContent(searchResult) }
-#else
-                    viewModel.selectedResult = searchResult
-                    viewModel.showingPlayAlert = true
-#endif
-                }, highQualityThreshold: viewModel.highQualityThreshold, cachedSimilarity: serviceDisplaySimilarity(searchResult, serviceID: service.id)
-            )
-        }
-
-        if !filteredResults.lowQuality.isEmpty {
-            lowQualityResultsSection(filteredResults: filteredResults, service: service)
-        }
-    }
-
-    @ViewBuilder
-    private func lowQualityResultsSection(filteredResults: (highQuality: [SearchItem], lowQuality: [SearchItem]), service: Service) -> some View {
-        let isExpanded = viewModel.expandedServices.contains(service.id)
-
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                if isExpanded {
-                    viewModel.expandedServices.remove(service.id)
-                } else {
-                    viewModel.expandedServices.insert(service.id)
-                }
-            }
-        }) {
-            HStack {
-                Image(systemName: "questionmark.circle")
-                    .foregroundColor(.orange)
-
-                Text(lowerQualityResultsText(count: filteredResults.lowQuality.count))
-                    .font(.subheadline)
-
-#if !os(tvOS)
-                    .foregroundColor(sourceSecondaryColor)
-#endif
-
-                Spacer()
-
-                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.caption)
-#if !os(tvOS)
-                    .foregroundColor(sourceSecondaryColor)
-#endif
-            }
-            .padding(.vertical, 8)
-        }
-#if os(tvOS)
-        .buttonStyle(.bordered)
-#else
-        .buttonStyle(PlainButtonStyle())
-#endif
-
-        if isExpanded {
-            ForEach(filteredResults.lowQuality, id: \.id) { searchResult in
-                CompactMediaResultRow(
-                    result: searchResult,
-                    originalTitle: effectiveTitle,
-                    alternativeTitle: originalTitle,
-                    episode: selectedEpisode,
-                    onTap: {
-#if os(tvOS)
-                        Task { await playContent(searchResult) }
-#else
-                        viewModel.selectedResult = searchResult
-                        viewModel.showingPlayAlert = true
-#endif
-                    }, highQualityThreshold: viewModel.highQualityThreshold, cachedSimilarity: serviceDisplaySimilarity(searchResult, serviceID: service.id)
-                )
-            }
-        }
     }
 
     private var actionVerb: String { downloadMode ? "Download" : "Play" }
@@ -2852,19 +2556,14 @@ struct ModulesSearchResultsSheet: View {
     @ViewBuilder
     private var qualityThresholdAlertContent: some View {
         TextField(
-            stremioStyleSheetEnabled ? "Threshold (0.5 - 1.0)" : "Threshold (0.0 - 1.0)",
+            "Threshold (0.5 - 1.0)",
             value: thresholdEditorBinding,
             format: .number
         )
             .providerDecimalInput()
 
         Button("Save") {
-            if stremioStyleSheetEnabled {
-                storedServiceResultMinimumSimilarity = ServicesResultRankingSettings.clampedMinimumSimilarity(thresholdEditorValue)
-            } else {
-                viewModel.highQualityThreshold = ServicesHighQualityThresholdPolicy.sanitized(thresholdEditorValue)
-                ProfileSettingsStore.active.set(viewModel.highQualityThreshold, forKey: "highQualityThreshold")
-            }
+            storedServiceResultMinimumSimilarity = ServicesResultRankingSettings.clampedMinimumSimilarity(thresholdEditorValue)
         }
 
         Button("Cancel", role: .cancel) {}
@@ -2872,11 +2571,7 @@ struct ModulesSearchResultsSheet: View {
 
     @ViewBuilder
     private var qualityThresholdAlertMessage: some View {
-        if stremioStyleSheetEnabled {
-            Text("Set the ranking similarity used by Extra Source Settings to drop unmatched search results. Current: \(String(format: "%.2f", sanitizedThresholdEditorValue)) (\(thresholdEditorPercentage)%)")
-        } else {
-            Text("Set the minimum similarity score (0.0 to 1.0) for results to be considered high quality. Current: \(String(format: "%.2f", sanitizedThresholdEditorValue)) (\(thresholdEditorPercentage)%)")
-        }
+        Text("Set the ranking similarity used by Extra Source Settings to drop unmatched search results. Current: \(String(format: "%.2f", sanitizedThresholdEditorValue)) (\(thresholdEditorPercentage)%)")
     }
 
     @ViewBuilder
@@ -4052,9 +3747,7 @@ struct ModulesSearchResultsSheet: View {
         guard sheetWorkIsActive else { return }
         refreshVisibleStremioStreams()
         resetStremioStyleServiceResolution()
-        if stremioStyleSheetEnabled {
-            scheduleStremioStyleServiceResolution()
-        }
+        scheduleStremioStyleServiceResolution()
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
         if !autoModeOnly || showManualPicker {
             startSkyStreamSearch()
@@ -4184,7 +3877,6 @@ struct ModulesSearchResultsSheet: View {
     @MainActor
     private func scheduleStremioStyleServiceResolution() {
         guard sheetWorkIsActive,
-              stremioStyleSheetEnabled,
               !(autoModeOnly && !showManualPicker) else {
             resetStremioStyleServiceResolution()
             return
@@ -4218,7 +3910,6 @@ struct ModulesSearchResultsSheet: View {
     @MainActor
     private func scheduleStremioStyleServiceResolutionAfterSearchUpdate() {
         guard sheetWorkIsActive,
-              stremioStyleSheetEnabled,
               !(autoModeOnly && !showManualPicker) else {
             scheduleStremioStyleServiceResolution()
             return
@@ -4234,8 +3925,7 @@ struct ModulesSearchResultsSheet: View {
             }
             guard !Task.isCancelled,
                   self.manualSearchGeneration == searchGeneration,
-                  self.sheetWorkIsActive,
-                  self.stremioStyleSheetEnabled else {
+                  self.sheetWorkIsActive else {
                 return
             }
             self.stremioStyleServiceResolutionScheduleTask = nil
@@ -4245,7 +3935,7 @@ struct ModulesSearchResultsSheet: View {
 
     @MainActor
     private func startNextStremioStyleServiceResolutions() {
-        guard sheetWorkIsActive, stremioStyleSheetEnabled else { return }
+        guard sheetWorkIsActive else { return }
 
         while stremioStyleServiceResolutionWork.count < Self.maxConcurrentStremioStyleServiceResolutions {
             guard let candidate = stremioStyleServiceResolutionCandidates.first(where: { candidate in
@@ -4377,7 +4067,6 @@ struct ModulesSearchResultsSheet: View {
         result: SearchItem
     ) -> Bool {
         guard sheetWorkIsActive,
-              stremioStyleSheetEnabled,
               generation == stremioStyleServiceResolutionGeneration,
               let currentWork = stremioStyleServiceResolutionWork[service.id],
               currentWork.id == work.id,
@@ -4826,7 +4515,7 @@ struct ModulesSearchResultsSheet: View {
     @ViewBuilder
     private var autoModeProgressView: some View {
         ZStack {
-            SettingsGradientBackground(allowsAnimatedBackground: false)
+            SettingsGradientBackground()
                 .ignoresSafeArea()
             Color.black.opacity(kitsuneSheet ? 0.18 : 0.35)
                 .ignoresSafeArea()
@@ -5318,7 +5007,6 @@ struct ModulesSearchResultsSheet: View {
         let preference = AutoModeQualityPreference.current
         guard activeRememberedSelection == nil, let runToken = autoModeRunToken,
               runToken.requestToken == requestToken,
-              stremioStyleSheetEnabled,
               !showManualPicker,
               preference.startsWhenExactTargetArrives || preference.waitsForAllProviderResults,
               sheetWorkIsActive,
@@ -6074,49 +5762,27 @@ struct ModulesSearchResultsSheet: View {
     }
 
     private var showsResultsFilterMenu: Bool {
-        !stremioStyleSheetEnabled || shouldDropMismatchedServiceResults
+        shouldDropMismatchedServiceResults
     }
 
     @ViewBuilder
     private var resultsFilterMenuContent: some View {
-        if !stremioStyleSheetEnabled {
-            Section("Matching Algorithm") {
-                ForEach(SimilarityAlgorithm.allCases, id: \.self) { algorithm in
-                    Button(action: {
-                        algorithmManager.selectedAlgorithm = algorithm
-                    }) {
-                        HStack {
-                            Text(algorithm.displayName)
-                            if algorithmManager.selectedAlgorithm == algorithm {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         Section("Filter Settings") {
             Button(action: {
-                thresholdEditorValue = stremioStyleSheetEnabled
-                    ? ServicesHighQualityThresholdPolicy.sanitizedEditorValue(
-                        serviceResultMinimumSimilarity,
-                        usesRankingRange: true
-                    )
-                    : ServicesHighQualityThresholdPolicy.sanitized(
-                        viewModel.highQualityThreshold
-                    )
+                thresholdEditorValue = ServicesHighQualityThresholdPolicy.sanitizedEditorValue(
+                    serviceResultMinimumSimilarity,
+                    usesRankingRange: true
+                )
                 viewModel.showingFilterEditor = true
             }) {
                 HStack {
                     Image(systemName: "slider.horizontal.3")
-                    Text(stremioStyleSheetEnabled ? "Ranking Similarity" : "Quality Threshold")
+                    Text("Ranking Similarity")
                     Spacer()
-                    Text("\(ServicesHighQualityThresholdPolicy.percentage(stremioStyleSheetEnabled ? serviceResultMinimumSimilarity : viewModel.highQualityThreshold, usesRankingRange: stremioStyleSheetEnabled))%")
+                    Text("\(ServicesHighQualityThresholdPolicy.percentage(serviceResultMinimumSimilarity, usesRankingRange: true))%")
                         .foregroundColor(sourceSecondaryColor)
                 }
-                .tint(AccentColorManager.shared.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
             }
         }
     }
@@ -6131,14 +5797,14 @@ struct ModulesSearchResultsSheet: View {
     private var sanitizedThresholdEditorValue: Double {
         ServicesHighQualityThresholdPolicy.sanitizedEditorValue(
             thresholdEditorValue,
-            usesRankingRange: stremioStyleSheetEnabled
+            usesRankingRange: true
         )
     }
 
     private var thresholdEditorPercentage: Int {
         ServicesHighQualityThresholdPolicy.percentage(
             thresholdEditorValue,
-            usesRankingRange: stremioStyleSheetEnabled
+            usesRankingRange: true
         )
     }
 
@@ -6148,7 +5814,7 @@ struct ModulesSearchResultsSheet: View {
             set: { incoming in
                 thresholdEditorValue = ServicesHighQualityThresholdPolicy.sanitizedEditorValue(
                     incoming,
-                    usesRankingRange: stremioStyleSheetEnabled
+                    usesRankingRange: true
                 )
             }
         )
@@ -6180,7 +5846,7 @@ struct ModulesSearchResultsSheet: View {
                 dismissSheetWithoutPlaybackHandoff()
             }
             .buttonStyle(.borderedProminent)
-            .tint(AccentColorManager.shared.currentAccentColor)
+            .tint(KitsuneVisualTheme.kitsune.accent)
         }
         .padding(.vertical, 8)
         .listRowBackground(Color.clear)
@@ -6188,21 +5854,16 @@ struct ModulesSearchResultsSheet: View {
     }
 
     private var thresholdEditorBounds: ClosedRange<Double> {
-        stremioStyleSheetEnabled ? 0.5...1.0 : 0.0...1.0
+        ServicesResultRankingSettings.minimumSimilarityRange
     }
 
     private func saveThresholdEditorValue() {
-        if stremioStyleSheetEnabled {
-            storedServiceResultMinimumSimilarity = ServicesResultRankingSettings.clampedMinimumSimilarity(thresholdEditorValue)
-        } else {
-            viewModel.highQualityThreshold = ServicesHighQualityThresholdPolicy.sanitized(thresholdEditorValue)
-            ProfileSettingsStore.active.set(viewModel.highQualityThreshold, forKey: "highQualityThreshold")
-        }
+        storedServiceResultMinimumSimilarity = ServicesResultRankingSettings.clampedMinimumSimilarity(thresholdEditorValue)
     }
 
     private var tvThresholdEditorSheet: some View {
         VStack(spacing: 30) {
-            Text(stremioStyleSheetEnabled ? "Ranking Similarity" : "Quality Threshold")
+            Text("Ranking Similarity")
                 .font(.system(size: 40, weight: .bold))
 
             Text(String(format: "%.2f", sanitizedThresholdEditorValue))
@@ -6263,7 +5924,7 @@ struct ModulesSearchResultsSheet: View {
             Group {
                 if autoModeOnly && !showManualPicker {
                     autoModeProgressView
-                } else if stremioStyleSheetEnabled {
+                } else {
                     let sourceItems = sortedResultItems
                     let plans = stremioStyleSourcePlans(
                         for: stremioStyleResultItems(from: sourceItems)
@@ -6287,21 +5948,6 @@ struct ModulesSearchResultsSheet: View {
                         }
                     }
                     .listStyle(.plain)
-                    .modifier(LunaSourceSheetStyleModifier())
-                } else {
-                    List {
-#if os(tvOS)
-                        tvOSSheetActionsRow
-#endif
-                        searchInfoSection
-
-                        if !hasAnyActiveSources {
-                            noActiveServicesSection
-                        } else {
-                            unifiedResultsSections
-                        }
-                    }
-                    .lunaExperimentalSettingsRows()
                     .modifier(LunaSourceSheetStyleModifier())
                 }
             }
@@ -6487,13 +6133,6 @@ struct ModulesSearchResultsSheet: View {
 #endif
             }
         }
-        .onChangeComp(of: stremioStyleSheetEnabled) { _, enabled in
-            if enabled {
-                scheduleStremioStyleServiceResolution()
-            } else {
-                resetStremioStyleServiceResolution()
-            }
-        }
         .onChangeComp(of: storedServiceResultMinimumSimilarity) { _, _ in
             scheduleStremioStyleServiceResolution()
         }
@@ -6568,7 +6207,7 @@ struct ModulesSearchResultsSheet: View {
             tvThresholdEditorSheet
         }
 #else
-        .alert(stremioStyleSheetEnabled ? "Ranking Similarity" : "Quality Threshold", isPresented: $viewModel.showingFilterEditor) {
+        .alert("Ranking Similarity", isPresented: $viewModel.showingFilterEditor) {
             qualityThresholdAlertContent
         } message: {
             qualityThresholdAlertMessage
@@ -7363,195 +7002,6 @@ struct ModulesSearchResultsSheet: View {
         }
     }
 
-    @ViewBuilder
-    private func stremioAddonSection(addon: StremioAddon) -> some View {
-        let streams = visibleStremioStreams(for: addon)
-        let hasSearched = viewModel.stremioSearchedAddons.contains(addon.id)
-        let isCurrentlySearching = viewModel.isSearchingStremio && !hasSearched
-
-        if viewModel.stremioResults[addon.id] != nil {
-            Section(header: stremioAddonHeader(for: addon, streamCount: streams.count, isSearching: false)) {
-                healthWarningRow(sourceId: SourceHealth.stremioId(addon))
-                if streams.isEmpty {
-                    let outcome = viewModel.stremioOutcomes[addon.id]
-                    let returnedCount = viewModel.stremioResults[addon.id]?.count ?? 0
-                    if let outcome, outcome.explainsAnEmptyList {
-                        if !ServicesStreamAppearanceSettings.hidesAddonMessages() {
-                            stremioOutcomeRow(outcome)
-                        }
-                    } else if returnedCount > 0 {
-                        filteredOutRow(count: returnedCount)
-                    } else {
-                        noResultsRow
-                    }
-                } else {
-                    stremioMediaRow(streams: streams, addon: addon)
-                }
-            }
-        } else if isCurrentlySearching {
-            Section(header: stremioAddonHeader(for: addon, streamCount: 0, isSearching: true)) {
-                healthWarningRow(sourceId: SourceHealth.stremioId(addon))
-                searchingRow
-            }
-        } else if !viewModel.isSearchingStremio && !hasSearched {
-            Section(header: stremioAddonHeader(for: addon, streamCount: 0, isSearching: false)) {
-                healthWarningRow(sourceId: SourceHealth.stremioId(addon))
-                notSearchedRow
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func stremioAddonHeader(for addon: StremioAddon, streamCount: Int, isSearching: Bool) -> some View {
-        HStack {
-            if addon.manifest.logo != nil {
-                PinnedProviderImage(
-                    stremioResource: addon.manifest.logo,
-                    configuredBaseURL: addon.configuredURL
-                ) {
-                    Image(systemName: "play.circle")
-                        .foregroundColor(sourceSecondaryColor)
-                }
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 20, height: 20)
-            } else {
-                Image(systemName: "play.circle")
-                    .foregroundColor(sourceSecondaryColor)
-                    .frame(width: 20, height: 20)
-            }
-
-            Text(addon.manifest.name)
-                .font(sourceHeaderFont)
-                .foregroundColor(sourcePrimaryColor)
-
-            if healthWarningText(for: SourceHealth.stremioId(addon)) != nil {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                    .font(.caption)
-                    .padding(.leading, 4)
-            }
-
-            Spacer()
-
-            if isSearching {
-                LunaLoadingIndicator()
-                    .scaleEffect(0.6)
-                    .frame(width: 12, height: 12)
-            } else if streamCount > 0 {
-                Text("\(streamCount)")
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .foregroundColor(sourceAccentColor)
-                    .background {
-                        LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: KitsuneVisualTheme.kitsune.accent.opacity(kitsuneSheet ? 0.22 : 0.12), realGlass: kitsuneSheet)
-                    }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func stremioMediaRow(streams: [StremioStream], addon: StremioAddon) -> some View {
-        Button(action: {
-            if streams.count == 1, activeRememberedSelection == nil, let stream = streams.first {
-#if os(tvOS)
-                playStremioStream(stream, addon: addon)
-#else
-                viewModel.selectedStremioStream = stream
-                viewModel.selectedStremioAddon = addon
-                viewModel.showingStremioPlayAlert = true
-#endif
-            } else {
-                viewModel.stremioStreamOptions = streams
-                viewModel.selectedStremioAddon = addon
-                viewModel.showingStremioStreamPicker = true
-            }
-        }) {
-            HStack(spacing: 12) {
-                KFImage(resolvedPosterURL.flatMap { URL(string: $0) })
-                    .placeholder {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.gray.opacity(0.2))
-                            .overlay(
-                                Image(systemName: "photo")
-                                    .font(.title2)
-                                    .foregroundColor(.gray)
-                            )
-                    }
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 70, height: 95)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay {
-                        if kitsuneSheet {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.65), lineWidth: 0.9)
-                                .allowsHitTesting(false)
-                        }
-                    }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(displayTitle)
-                        .font(sourceTitleFont)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .foregroundColor(sourcePrimaryColor)
-
-                    if let episode = selectedEpisode {
-                        HStack {
-                            Image(systemName: "tv")
-                                .font(.caption)
-                                .foregroundColor(sourceSecondaryColor)
-
-                            Text("Episode \(episode.episodeNumber)")
-                                .font(.caption)
-                                .foregroundColor(sourceSecondaryColor)
-
-                            if !episode.name.isEmpty {
-                                Text("• \(episode.name)")
-                                    .font(.caption)
-                                    .foregroundColor(sourceSecondaryColor)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-
-                    HStack {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(sourceAccentColor)
-                                .frame(width: 6, height: 6)
-
-                            Text("\(streams.count) stream\(streams.count == 1 ? "" : "s")")
-                                .font(.caption2)
-                                .fontWeight(.medium)
-                                .foregroundColor(sourceAccentColor)
-                        }
-
-                        Spacer()
-
-                        if kitsuneSheet {
-                            KitsuneSettingsIcon(icon: downloadMode ? "arrow.down" : "play.fill", size: 36)
-                        } else {
-                            Image(systemName: "play.circle.fill")
-                                .font(.title2)
-                                .foregroundColor(sourceAccentColor)
-                        }
-                    }
-                }
-
-                Spacer()
-            }
-            .padding(.vertical, 8)
-        }
-#if os(tvOS)
-        .buttonStyle(TVGlassRowButtonStyle())
-#else
-        .buttonStyle(PlainButtonStyle())
-#endif
-    }
-
 #if os(tvOS)
     private var tvStremioStreamPicker: some View {
         VStack(spacing: 0) {
@@ -7612,7 +7062,7 @@ struct ModulesSearchResultsSheet: View {
             }
             .listStyle(.plain)
         }
-        .lunaSettingsStyle(allowsAnimatedBackground: false)
+        .lunaSettingsStyle()
         .frame(width: 1280, height: 900)
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("tv.streamPicker")
@@ -7786,7 +7236,7 @@ struct ModulesSearchResultsSheet: View {
             }
             .listStyle(.plain)
         }
-        .lunaSettingsStyle(allowsAnimatedBackground: false)
+        .lunaSettingsStyle()
         .frame(width: 1280, height: 900)
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("tv.pluginStreamPicker")
@@ -7893,145 +7343,6 @@ struct ModulesSearchResultsSheet: View {
     }
 
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
-
-    @ViewBuilder
-    private func skyStreamSection(provider: SkyStreamProviderDescriptor) -> some View {
-        let streams = visibleSkyStreamOptions(for: provider)
-        let hasSearched = skyStreamSearchedSourceIds.contains(provider.id)
-        let isSearching = skyStreamSearchingSourceIds.contains(provider.id)
-
-        Section(header: skyStreamHeader(for: provider, streamCount: streams.count, isSearching: isSearching)) {
-            healthWarningRow(sourceId: provider.id)
-
-            if isSearching && streams.isEmpty {
-                searchingRow
-            } else if hasSearched {
-                if streams.isEmpty {
-                    noResultsRow
-                } else {
-                    skyStreamMediaRow(streams: streams, provider: provider)
-                }
-            } else {
-                notSearchedRow
-            }
-        }
-    }
-
-    private func skyStreamHeader(
-        for provider: SkyStreamProviderDescriptor,
-        streamCount: Int,
-        isSearching: Bool
-    ) -> some View {
-        HStack {
-            Image(systemName: "shippingbox")
-                .foregroundColor(sourceSecondaryColor)
-                .frame(width: 20, height: 20)
-
-            Text(provider.displayName)
-                .font(sourceHeaderFont)
-                .foregroundColor(sourcePrimaryColor)
-
-            if healthWarningText(for: provider.id) != nil {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                    .font(.caption)
-                    .padding(.leading, 4)
-            }
-
-            Spacer()
-
-            if isSearching {
-                LunaLoadingIndicator()
-                    .scaleEffect(0.6)
-                    .frame(width: 12, height: 12)
-            } else if streamCount > 0 {
-                Text("\(streamCount)")
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .foregroundColor(sourceAccentColor)
-                    .background {
-                        LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: KitsuneVisualTheme.kitsune.accent.opacity(kitsuneSheet ? 0.22 : 0.12), realGlass: kitsuneSheet)
-                    }
-            }
-        }
-    }
-
-    private func skyStreamMediaRow(
-        streams: [ValidatedSkyStreamOption],
-        provider: SkyStreamProviderDescriptor
-    ) -> some View {
-        Button {
-            if streams.count == 1, activeRememberedSelection == nil, let stream = streams.first {
-                selectSkyStreamForConfirmation(stream, provider: provider)
-            } else {
-                selectedSkyStreamProvider = provider
-                skyStreamPickerOptions = streams
-                showingSkyStreamPicker = true
-            }
-        } label: {
-            HStack(spacing: 12) {
-                KFImage(resolvedPosterURL.flatMap { URL(string: $0) })
-                    .placeholder {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.gray.opacity(0.2))
-                            .overlay(
-                                Image(systemName: "photo")
-                                    .font(.title2)
-                                    .foregroundColor(.gray)
-                            )
-                    }
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 70, height: 95)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay {
-                        if kitsuneSheet {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.65), lineWidth: 0.9)
-                                .allowsHitTesting(false)
-                        }
-                    }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(displayTitle)
-                        .font(sourceTitleFont)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .foregroundColor(sourcePrimaryColor)
-
-                    if let episode = selectedEpisode {
-                        Text("Episode \(episode.episodeNumber)\(episode.name.isEmpty ? "" : " • \(episode.name)")")
-                            .font(.caption)
-                            .foregroundColor(sourceSecondaryColor)
-                            .lineLimit(1)
-                    }
-
-                    HStack {
-                        Text("\(streams.count) verified VOD stream\(streams.count == 1 ? "" : "s")")
-                            .font(.caption2)
-                            .fontWeight(.medium)
-                            .foregroundColor(sourceAccentColor)
-                        Spacer()
-                        if kitsuneSheet {
-                            KitsuneSettingsIcon(icon: downloadMode ? "arrow.down" : "play.fill", size: 36)
-                        } else {
-                            Image(systemName: "play.circle.fill")
-                                .font(.title2)
-                                .foregroundColor(sourceAccentColor)
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-        }
-#if os(tvOS)
-        .buttonStyle(TVGlassRowButtonStyle())
-#else
-        .buttonStyle(.plain)
-#endif
-    }
 
     private func stremioStyleSkyStreamRow(
         _ stream: ValidatedSkyStreamOption,
@@ -8149,248 +7460,6 @@ struct ModulesSearchResultsSheet: View {
         viewModel.isFetchingStreams = false
         viewModel.streamError = message
         viewModel.showingStreamError = true
-    }
-
-    @MainActor
-    private func nuvioSection(scraper: NuvioPluginScraper) -> some View {
-        let streams = visibleNuvioOptions(for: scraper)
-        let hasSearched = nuvioSearchedSourceIds.contains(scraper.id)
-        let isSearching = nuvioSearchingSourceIds.contains(scraper.id)
-
-        let outcome = nuvioOutcomes[scraper.id]
-        let retainedCount = (nuvioResults[scraper.id] ?? []).count
-
-        return Section(
-            header: nuvioHeader(
-                for: scraper,
-                streamCount: streams.count,
-                isSearching: isSearching,
-                outcome: outcome
-            )
-        ) {
-            healthWarningRow(sourceId: scraper.id)
-            if isSearching && streams.isEmpty {
-                searchingRow
-            } else if hasSearched {
-                if !streams.isEmpty {
-                    nuvioMediaRow(streams: streams, scraper: scraper)
-                } else if retainedCount > 0 {
-
-                    nuvioStatusRow(
-                        symbol: "line.3.horizontal.decrease.circle",
-                        tint: .gray,
-                        message: retainedCount == 1
-                            ? "1 result hidden by your filters"
-                            : "\(retainedCount) results hidden by your filters",
-                        detail: nil
-                    )
-                } else if let outcome {
-                    if !ServicesStreamAppearanceSettings.hidesAddonMessages() {
-                        nuvioOutcomeRow(outcome)
-                    }
-                } else {
-                    noResultsRow
-                }
-            } else {
-                notSearchedRow
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func nuvioOutcomeRow(_ outcome: NuvioProviderOutcome) -> some View {
-        nuvioStatusRow(
-            symbol: nuvioOutcomeSymbol(outcome),
-            tint: nuvioOutcomeTint(outcome),
-            message: outcome.displayMessage,
-            detail: outcome.displayDetail
-        )
-    }
-
-    @ViewBuilder
-    private func nuvioStatusRow(
-        symbol: String,
-        tint: Color,
-        message: String,
-        detail: String?
-    ) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol)
-                .foregroundColor(tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(message)
-                    .foregroundColor(sourceSecondaryColor)
-                if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundColor(sourceSecondaryColor.opacity(0.75))
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 8)
-    }
-
-    private func nuvioOutcomeSymbol(_ outcome: NuvioProviderOutcome) -> String {
-        switch outcome {
-        case .results:
-            return "checkmark.circle"
-        case .noResults:
-            return "exclamationmark.triangle"
-        case .unplayableOnly:
-            return "link.circle"
-        case .unsupportedMediaType, .notEnabled, .unresolvedCoordinate:
-            return "minus.circle"
-        case .sourceUnreachable:
-            return "bolt.horizontal.circle"
-        case .needsSetup:
-            return "gearshape"
-        case .providerError:
-            return "exclamationmark.triangle.fill"
-        case .timedOut:
-            return "clock"
-        case .appFailure:
-            return "exclamationmark.octagon.fill"
-        }
-    }
-
-    private func nuvioOutcomeTint(_ outcome: NuvioProviderOutcome) -> Color {
-        switch outcome.blame {
-        case .none:
-
-            if case .noResults = outcome { return .orange }
-            if case .needsSetup = outcome { return .accentColor }
-            return .gray
-        case .provider:
-            return .orange
-        case .luna:
-            return .red
-        }
-    }
-
-    private func nuvioHeader(
-        for scraper: NuvioPluginScraper,
-        streamCount: Int,
-        isSearching: Bool,
-        outcome: NuvioProviderOutcome?
-    ) -> some View {
-        HStack {
-            Image(systemName: "puzzlepiece.extension")
-                .foregroundColor(sourceSecondaryColor)
-                .frame(width: 20, height: 20)
-
-            Text(scraper.displayName)
-                .font(sourceHeaderFont)
-                .foregroundColor(sourcePrimaryColor)
-
-            if healthWarningText(for: scraper.id) != nil {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                    .font(.caption)
-                    .padding(.leading, 4)
-            }
-
-            Spacer()
-
-            if isSearching {
-                LunaLoadingIndicator()
-                    .scaleEffect(0.6)
-                    .frame(width: 12, height: 12)
-            } else if streamCount > 0 {
-                Text("\(streamCount)")
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .foregroundColor(sourceAccentColor)
-                    .background {
-                        LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: KitsuneVisualTheme.kitsune.accent.opacity(kitsuneSheet ? 0.22 : 0.12), realGlass: kitsuneSheet)
-                    }
-            } else if let outcome, outcome.isFailure {
-
-                Image(systemName: nuvioOutcomeSymbol(outcome))
-                    .font(.caption)
-                    .foregroundColor(nuvioOutcomeTint(outcome))
-            }
-        }
-    }
-
-    private func nuvioMediaRow(
-        streams: [ValidatedNuvioOption],
-        scraper: NuvioPluginScraper
-    ) -> some View {
-        Button {
-            if streams.count == 1, activeRememberedSelection == nil, let stream = streams.first {
-                selectNuvioForConfirmation(stream, scraper: scraper)
-            } else {
-                selectedNuvioScraper = scraper
-                nuvioPickerOptions = streams
-                showingNuvioPicker = true
-            }
-        } label: {
-            HStack(spacing: 12) {
-                KFImage(resolvedPosterURL.flatMap { URL(string: $0) })
-                    .placeholder {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.gray.opacity(0.2))
-                            .overlay(
-                                Image(systemName: "photo")
-                                    .font(.title2)
-                                    .foregroundColor(.gray)
-                            )
-                    }
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 70, height: 95)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay {
-                        if kitsuneSheet {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.65), lineWidth: 0.9)
-                                .allowsHitTesting(false)
-                        }
-                    }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(displayTitle)
-                        .font(sourceTitleFont)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .foregroundColor(sourcePrimaryColor)
-
-                    if let episode = selectedEpisode {
-                        Text("Episode \(episode.episodeNumber)\(episode.name.isEmpty ? "" : " • \(episode.name)")")
-                            .font(.caption)
-                            .foregroundColor(sourceSecondaryColor)
-                            .lineLimit(1)
-                    }
-
-                    HStack {
-                        Text("\(streams.count) stream\(streams.count == 1 ? "" : "s")")
-                            .font(.caption2)
-                            .fontWeight(.medium)
-                            .foregroundColor(sourceAccentColor)
-                            .lineLimit(1)
-                        Spacer()
-                        if kitsuneSheet {
-                            KitsuneSettingsIcon(icon: downloadMode ? "arrow.down" : "play.fill", size: 36)
-                        } else {
-                            Image(systemName: "play.circle.fill")
-                                .font(.title2)
-                                .foregroundColor(sourceAccentColor)
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-        }
-#if os(tvOS)
-        .buttonStyle(TVGlassRowButtonStyle())
-#else
-        .buttonStyle(.plain)
-#endif
     }
 
     private func stremioStyleNuvioRow(
@@ -9906,69 +8975,6 @@ struct ModulesSearchResultsSheet: View {
 #endif
 
     @ViewBuilder
-    private func serviceHeader(for service: Service, highQualityCount: Int, lowQualityCount: Int, isSearching: Bool = false) -> some View {
-        HStack {
-            PinnedProviderImage(URL(string: service.metadata.iconUrl)) {
-                Image(systemName: "tv.circle")
-                    .foregroundColor(sourceSecondaryColor)
-            }
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 20, height: 20)
-
-            Text(service.metadata.sourceName)
-                .font(sourceHeaderFont)
-                .foregroundColor(sourcePrimaryColor)
-
-            if viewModel.failedServices.contains(service.id) {
-                Image(systemName: "exclamationmark.octagon.fill")
-                    .foregroundColor(.red)
-                    .font(.caption)
-                    .padding(.leading, 6)
-            }
-
-            if healthWarningText(for: SourceHealth.serviceId(service)) != nil {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                    .font(.caption)
-                    .padding(.leading, 4)
-            }
-
-            Spacer()
-
-            HStack(spacing: 4) {
-                if isSearching {
-                    LunaLoadingIndicator()
-                        .scaleEffect(0.6)
-                        .frame(width: 12, height: 12)
-                } else {
-                    if highQualityCount > 0 {
-                        Text("\(highQualityCount)")
-                            .font(.caption2)
-                            .fontWeight(.semibold)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .foregroundColor(sourceAccentColor)
-                            .background {
-                                LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: KitsuneVisualTheme.kitsune.accent.opacity(kitsuneSheet ? 0.22 : 0.12), realGlass: kitsuneSheet)
-                            }
-                    }
-
-                    if lowQualityCount > 0 {
-                        Text("\(lowQualityCount)")
-                            .font(.caption2)
-                            .fontWeight(.semibold)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .foregroundColor(sourceAccentColor)
-                            .background {
-                                LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: KitsuneVisualTheme.kitsune.accent.opacity(kitsuneSheet ? 0.22 : 0.12), realGlass: kitsuneSheet)
-                            }
-                    }
-                }
-            }
-        }
-    }
-
     private func proceedWithSelectedEpisode(_ episode: EpisodeLink) {
         viewModel.showingEpisodePicker = false
 
@@ -11494,12 +10500,12 @@ private struct LunaSourceSheetStyleModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let kitsune = theme.usesKitsuneTheme && !isTvOS
+        let kitsune = !isTvOS
         content
             .kitsuneToggleStyleIfNeeded()
             .textFieldStyle(LunaLiquidGlassTextFieldStyle())
             .lunaHideScrollBackground()
-            .lunaGradientBackground(allowsAnimatedBackground: false)
+            .lunaGradientBackground()
             .lunaDarkToolbar()
             .modifier(LunaNavigationBarTintModifier())
 #if os(iOS)
@@ -11533,258 +10539,31 @@ private struct LunaSourceSheetStyleModifier: ViewModifier {
     }
 }
 
-private struct StremioOutcomeCardModifier: ViewModifier {
-    let enabled: Bool
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            content
-                .stremioStyleStreamCard()
-                .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
-        } else {
-            content
-        }
-    }
-}
-
-struct CompactMediaResultRow: View {
-    @ObservedObject private var theme = LunaTheme.shared
-    let result: SearchItem
-    let originalTitle: String
-    let alternativeTitle: String?
-    let episode: TMDBEpisode?
-    let onTap: () -> Void
-    let highQualityThreshold: Double
-    let cachedSimilarity: Double
-
-    private var similarityScore: Double { cachedSimilarity }
-
-    private func scoreColor(for similarityScore: Double) -> Color {
-        if theme.usesKitsuneTheme && !isTvOS {
-            if similarityScore >= highQualityThreshold { return KitsuneVisualTheme.kitsune.accent }
-            else if similarityScore >= 0.75 { return KitsuneVisualTheme.kitsune.secondaryText }
-            else { return .red }
-        }
-        if similarityScore >= highQualityThreshold { return .green }
-        else if similarityScore >= 0.75 { return .orange }
-        else { return .red }
-    }
-
-    var body: some View {
-        let score = similarityScore
-
-        return Button(action: onTap) {
-            HStack(spacing: 12) {
-                PinnedProviderImage(URL(string: result.imageUrl)) {
-                    Rectangle()
-                        .fill(Color.gray.opacity(0.3))
-                        .overlay(
-                            Image(systemName: "photo")
-                                .font(.caption)
-                                .foregroundColor(.gray)
-                        )
-                }
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 40, height: 55)
-                    .cornerRadius(6)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(result.title)
-                        .font(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.headingFont(size: 14) : .caption.weight(.medium))
-                        .foregroundColor(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.primaryText : .primary)
-                        .lineLimit(1)
-                        .multilineTextAlignment(.leading)
-
-                    HStack {
-                        Text("\(Int(score * 100))%")
-                            .font(.caption2)
-                            .fontWeight(.medium)
-                            .foregroundColor(scoreColor(for: score))
-
-                        Spacer()
-
-                        if theme.usesKitsuneTheme && !isTvOS {
-                            KitsuneSettingsIcon(icon: "play.fill", size: 28)
-                        } else {
-                            Image(systemName: "play.circle")
-                                .font(.caption)
-                        }
-                    }
-                }
-
-                Spacer()
-            }
-            .padding(.vertical, 4)
-        }
-#if os(tvOS)
-        .buttonStyle(TVGlassRowButtonStyle())
-#else
-        .buttonStyle(PlainButtonStyle())
-#endif
-    }
-
-    private func calculateSimilarity(original: String, result: String) -> Double {
-        return AlgorithmManager.shared.calculateSimilarity(original: original, result: result)
-    }
-}
-
 private extension View {
     @ViewBuilder
     func stremioStyleStreamCard() -> some View {
-        let cornerRadius = CGFloat(ServicesStreamAppearanceSettings.streamCardCornerRadius())
-        if LunaTheme.shared.usesKitsuneTheme && !isTvOS {
-            // Kitsune: real liquid-glass card with the single gold
-            // lining, not the flat stream-appearance fill/frame.
+        if !isTvOS {
+            // Pandora: real liquid-glass card with the single gold
+            // lining. Fixed appearance; there is no stream-results
+            // appearance setting anymore.
             self
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
                     LunaLiquidGlassSurface(
-                        shape: RoundedRectangle(cornerRadius: max(cornerRadius, 22), style: .continuous),
+                        shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
                         tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
                         realGlass: true
                     )
                 }
         } else {
+            // tvOS fixed defaults: primary at 0.07 opacity, 14pt
+            // corners, no frame.
             self
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(ServicesStreamAppearanceSettings.streamCardColor())
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay {
-                    if ServicesStreamAppearanceSettings.showsStreamFrame() {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(
-                                ServicesStreamAppearanceSettings.streamFrameColor(),
-                                lineWidth: ServicesStreamAppearanceSettings.streamFrameWidth()
-                            )
-                            .allowsHitTesting(false)
-                    }
-                }
+                .background(Color.primary.opacity(0.07))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-    }
-}
-
-struct EnhancedMediaResultRow: View {
-    @ObservedObject private var theme = LunaTheme.shared
-    let result: SearchItem
-    let originalTitle: String
-    let alternativeTitle: String?
-    let episode: TMDBEpisode?
-    let onTap: () -> Void
-    let highQualityThreshold: Double
-    let cachedSimilarity: Double
-
-    private var similarityScore: Double { cachedSimilarity }
-
-    private func scoreColor(for similarityScore: Double) -> Color {
-        if theme.usesKitsuneTheme && !isTvOS {
-            if similarityScore >= highQualityThreshold { return KitsuneVisualTheme.kitsune.accent }
-            else if similarityScore >= 0.75 { return KitsuneVisualTheme.kitsune.secondaryText }
-            else { return .red }
-        }
-        if similarityScore >= highQualityThreshold { return .green }
-        else if similarityScore >= 0.75 { return .orange }
-        else { return .red }
-    }
-
-    private func matchQuality(for similarityScore: Double) -> String {
-        if similarityScore >= highQualityThreshold { return "Excellent" }
-        else if similarityScore >= 0.75 { return "Good" }
-        else { return "Fair" }
-    }
-
-    var body: some View {
-        let score = similarityScore
-
-        return Button(action: onTap) {
-            HStack(spacing: 12) {
-                PinnedProviderImage(URL(string: result.imageUrl)) {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.gray.opacity(0.2))
-                        .overlay(
-                            Image(systemName: "photo")
-                                .font(.title2)
-                                .foregroundColor(.gray)
-                        )
-                }
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 70, height: 95)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay {
-                        if theme.usesKitsuneTheme && !isTvOS {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.65), lineWidth: 0.9)
-                                .allowsHitTesting(false)
-                        }
-                    }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(result.title)
-                        .font(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.headingFont(size: 17) : .subheadline.weight(.semibold))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .foregroundColor(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.primaryText : .primary)
-
-                    if let episode = episode {
-                        HStack {
-                            Image(systemName: "tv")
-                                .font(.caption)
-                                .foregroundColor(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
-
-                            Text("Episode \(episode.episodeNumber)")
-                                .font(.caption)
-                                .foregroundColor(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
-
-                            if !episode.name.isEmpty {
-                                Text("• \(episode.name)")
-                                    .font(.caption)
-                                    .foregroundColor(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-
-                    HStack {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(scoreColor(for: score))
-                                .frame(width: 6, height: 6)
-
-                            Text(matchQuality(for: score))
-                                .font(.caption2)
-                                .fontWeight(.medium)
-                                .foregroundColor(scoreColor(for: score))
-                        }
-
-                        Text("• \(Int(score * 100))% match")
-                            .font(.caption2)
-                            .foregroundColor(theme.usesKitsuneTheme && !isTvOS ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
-
-                        Spacer()
-
-                        if theme.usesKitsuneTheme && !isTvOS {
-                            KitsuneSettingsIcon(icon: "play.fill", size: 36)
-                        } else {
-                            Image(systemName: "play.circle.fill")
-                                .font(.title2)
-                                .tint(Color.accentColor)
-                        }
-                    }
-                }
-
-                Spacer()
-            }
-            .padding(.vertical, 8)
-        }
-#if os(tvOS)
-        .buttonStyle(TVGlassRowButtonStyle())
-#else
-        .buttonStyle(PlainButtonStyle())
-#endif
-    }
-
-    private func calculateSimilarity(original: String, result: String) -> Double {
-        return AlgorithmManager.shared.calculateSimilarity(original: original, result: result)
     }
 }

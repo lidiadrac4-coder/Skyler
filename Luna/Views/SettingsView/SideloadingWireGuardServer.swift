@@ -171,16 +171,53 @@ enum SideloadingLoopbackVPNKind: Equatable {
     case none
     case wireGuard
     case localDevVPN
+    /// Both tunnels are up at once. This must never collapse to
+    /// `.localDevVPN`: doing so stopped Luna's WireGuard responder
+    /// while iOS could still route 10.7.0.1 through the WireGuard
+    /// tunnel, which is exactly the repeated
+    /// "connection refused / does not lead to this iPhone" failure.
+    case both
+}
+
+/// Every Loopback transport that is currently up, with the tunnel
+/// interface address to bind as the source address for that transport.
+/// Binding the source is what lets Luna try each tunnel deliberately
+/// when both are up, instead of leaving the route to 10.7.0.1 to
+/// whichever utun iOS happens to prefer.
+struct SideloadingLoopbackTransports: Equatable {
+    var wireGuardAddresses: [String] = []
+    var localDevVPNAddresses: [String] = []
+
+    var hasWireGuard: Bool { !wireGuardAddresses.isEmpty }
+    var hasLocalDevVPN: Bool { !localDevVPNAddresses.isEmpty }
+    var hasBoth: Bool { hasWireGuard && hasLocalDevVPN }
+    var isEmpty: Bool { !hasWireGuard && !hasLocalDevVPN }
+    var isOnlyLocalDevVPN: Bool { hasLocalDevVPN && !hasWireGuard }
+
+    var kind: SideloadingLoopbackVPNKind {
+        switch (hasWireGuard, hasLocalDevVPN) {
+        case (true, true): return .both
+        case (true, false): return .wireGuard
+        case (false, true): return .localDevVPN
+        case (false, false): return .none
+        }
+    }
+
+    var summary: String {
+        var parts: [String] = []
+        if hasWireGuard { parts.append("WireGuard Loopback (\(wireGuardAddresses.joined(separator: ", ")))") }
+        if hasLocalDevVPN { parts.append("LocalDevVPN (\(localDevVPNAddresses.joined(separator: ", ")))") }
+        return parts.isEmpty ? "no Loopback tunnel" : parts.joined(separator: " + ")
+    }
 }
 
 enum SideloadingLoopbackVPNStatus {
-    static func detect() -> SideloadingLoopbackVPNKind {
+    static func detectTransports() -> SideloadingLoopbackTransports {
+        var transports = SideloadingLoopbackTransports()
         var head: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&head) == 0, let first = head else { return .none }
+        guard getifaddrs(&head) == 0, let first = head else { return transports }
         defer { freeifaddrs(head) }
 
-        var foundWireGuard = false
-        var foundLocalDevVPN = false
         var current: UnsafeMutablePointer<ifaddrs>? = first
         while let item = current {
             defer { current = item.pointee.ifa_next }
@@ -195,17 +232,28 @@ enum SideloadingLoopbackVPNStatus {
             // The standard profile uses 10.7.0.10 and LocalDevVPN uses
             // 10.7.1.1, but accept any address in either /24 (except the
             // 10.7.0.1 device address itself) so a profile variant is
-            // not reported as "no tunnel" while it is up.
+            // not reported as "no tunnel" while it is up. Both tunnels
+            // are recorded; neither masks the other.
             let addressText = String(cString: buffer)
             if addressText.hasPrefix("10.7.1.") {
-                foundLocalDevVPN = true
+                if !transports.localDevVPNAddresses.contains(addressText) {
+                    transports.localDevVPNAddresses.append(addressText)
+                }
             } else if addressText.hasPrefix("10.7.0."), addressText != "10.7.0.1" {
-                foundWireGuard = true
+                if !transports.wireGuardAddresses.contains(addressText) {
+                    transports.wireGuardAddresses.append(addressText)
+                }
             }
         }
-        if foundLocalDevVPN { return .localDevVPN }
-        if foundWireGuard { return .wireGuard }
-        return .none
+        // Prefer the canonical interface addresses when several utun
+        // addresses in a subnet are present.
+        transports.wireGuardAddresses.sort { ($0 == "10.7.0.10" ? 0 : 1, $0) < ($1 == "10.7.0.10" ? 0 : 1, $1) }
+        transports.localDevVPNAddresses.sort { ($0 == "10.7.1.1" ? 0 : 1, $0) < ($1 == "10.7.1.1" ? 0 : 1, $1) }
+        return transports
+    }
+
+    static func detect() -> SideloadingLoopbackVPNKind {
+        detectTransports().kind
     }
 }
 
@@ -217,6 +265,7 @@ final class SideloadingWireGuardServer: ObservableObject {
     @Published private(set) var statusCode: UInt8 = 0
     @Published private(set) var configURL: URL?
     @Published private(set) var detectedVPN: SideloadingLoopbackVPNKind = .none
+    @Published private(set) var detectedTransports = SideloadingLoopbackTransports()
 
     private var statusTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -238,6 +287,8 @@ final class SideloadingWireGuardServer: ObservableObject {
     /// so a legacy-tunnel user is not churned through the standard
     /// identity (and a broken session) on every operation.
     private(set) var lastVerifiedLegacy: Bool?
+    /// Transport whose reflection last verified, tried first next time.
+    private(set) var lastVerifiedTransport: SideloadingLoopbackVPNKind?
 
     private init() {}
 
@@ -290,13 +341,25 @@ final class SideloadingWireGuardServer: ObservableObject {
     /// while Luna is foregrounded or a native sideloading operation is running.
     func startServer() async throws {
         manualStop = false
-        detectedVPN = SideloadingLoopbackVPNStatus.detect()
-        if detectedVPN == .localDevVPN {
+        refreshDetectedTransports()
+        if detectedTransports.isOnlyLocalDevVPN {
             stopNativeServer()
-            statusText = "LocalDevVPN Loopback detected (10.7.1.1). Luna's WireGuard server is not needed."
+            statusText = "LocalDevVPN Loopback detected (\(detectedTransports.summary)). Luna's WireGuard server is not needed."
             return
         }
+        // With both tunnels up the WireGuard responder must still run:
+        // iOS may route 10.7.0.1 through either tunnel.
         try await startNativeServerIfNeeded()
+        if detectedTransports.hasBoth {
+            statusText = "Both Loopback tunnels are on (\(detectedTransports.summary)). Luna's WireGuard responder is running and sideloading will try each tunnel in turn. If connection still fails, turn one tunnel off and retry."
+        }
+    }
+
+    @discardableResult
+    func refreshDetectedTransports() -> SideloadingLoopbackTransports {
+        detectedTransports = SideloadingLoopbackVPNStatus.detectTransports()
+        detectedVPN = detectedTransports.kind
+        return detectedTransports
     }
 
     func stopServer() {
@@ -324,8 +387,10 @@ final class SideloadingWireGuardServer: ObservableObject {
     /// WireGuard session the check was about to probe.
     @discardableResult
     func activateResponder(legacy: Bool) async -> Bool {
-        detectedVPN = SideloadingLoopbackVPNStatus.detect()
-        if detectedVPN == .localDevVPN { return true }
+        // Never bail out just because LocalDevVPN is also up: the
+        // caller is deliberately trying the WireGuard transport, and
+        // its responder has to be answering for that route to reflect.
+        refreshDetectedTransports()
         let identity: SideloadingWireGuardIdentity
         if legacy {
             let existing: SideloadingWireGuardIdentity?
@@ -364,9 +429,12 @@ final class SideloadingWireGuardServer: ObservableObject {
         }
     }
 
-    func markRouteVerified(legacy: Bool) {
-        lastVerifiedLegacy = legacy
-        usingLegacyIdentity = legacy
+    func markRouteVerified(transport: SideloadingLoopbackVPNKind, legacy: Bool) {
+        lastVerifiedTransport = transport
+        if transport == .wireGuard {
+            lastVerifiedLegacy = legacy
+            usingLegacyIdentity = legacy
+        }
     }
 
     func waitUntilReady(timeout: TimeInterval = 3) async -> Bool {
@@ -393,16 +461,21 @@ final class SideloadingWireGuardServer: ObservableObject {
     }
 
     private func updateServerLifecycle() async {
-        detectedVPN = SideloadingLoopbackVPNStatus.detect()
-        if detectedVPN == .localDevVPN {
-            stopNativeServer()
-            statusText = "LocalDevVPN Loopback detected (10.7.1.1). Use its active tunnel to reach 10.7.0.1; Luna's WireGuard server is not needed."
+        refreshDetectedTransports()
+        if detectedTransports.isOnlyLocalDevVPN {
+            // Sole LocalDevVPN: do not start (or, mid-operation, stop)
+            // the WireGuard responder. Both-tunnels is different and
+            // falls through so the responder is running.
+            if operationCount == 0 {
+                stopNativeServer()
+                statusText = "LocalDevVPN Loopback detected (\(detectedTransports.summary)). Use its active tunnel to reach 10.7.0.1; Luna's WireGuard server is not needed."
+            }
             return
         }
 
         guard shouldRun else {
             stopNativeServer()
-            if detectedVPN != .localDevVPN {
+            if !detectedTransports.isOnlyLocalDevVPN {
                 statusText = "Loopback server paused while Luna is in the background."
             }
             return
@@ -410,6 +483,9 @@ final class SideloadingWireGuardServer: ObservableObject {
 
         do {
             try await startNativeServerIfNeeded()
+            if detectedTransports.hasBoth {
+                statusText = "Both Loopback tunnels are on (\(detectedTransports.summary)). Luna's WireGuard responder is running and sideloading will try each tunnel in turn. If connection still fails, turn one tunnel off and retry."
+            }
         } catch {
             statusText = error.localizedDescription
         }
@@ -433,7 +509,12 @@ final class SideloadingWireGuardServer: ObservableObject {
         let generation = lifecycleGeneration
         lastRestartAttempt = Date()
 
-        guard shouldRun, detectedVPN != .localDevVPN, !isStopping,
+        // Only a sole LocalDevVPN tunnel (outside an operation) makes
+        // the responder unnecessary. Both-tunnels and in-operation
+        // starts must proceed.
+        guard shouldRun,
+              !(detectedTransports.isOnlyLocalDevVPN && operationCount == 0),
+              !isStopping,
               generation == lifecycleGeneration else { return }
         let error = identity.serverPrivateKey.withUnsafeBytes { serverBuffer in
             identity.clientPublicKey.withUnsafeBytes { clientBuffer in
@@ -509,9 +590,9 @@ final class SideloadingWireGuardServer: ObservableObject {
     }
 
     func refreshStatus() {
-        detectedVPN = SideloadingLoopbackVPNStatus.detect()
-        if detectedVPN == .localDevVPN {
-            statusText = "LocalDevVPN Loopback is active. The device route is 10.7.0.1."
+        refreshDetectedTransports()
+        if detectedTransports.isOnlyLocalDevVPN, operationCount == 0 {
+            statusText = "LocalDevVPN Loopback is active (\(detectedTransports.summary)). The device route is 10.7.0.1."
             stopNativeServer()
             return
         }
@@ -526,7 +607,9 @@ final class SideloadingWireGuardServer: ObservableObject {
 
         switch statusCode {
         case 1:
-            statusText = "WireGuard Loopback server is ready. Turn on the imported Luna-Loopback tunnel in WireGuard."
+            statusText = detectedTransports.hasBoth
+                ? "Both Loopback tunnels are on (\(detectedTransports.summary)) and Luna's WireGuard responder is ready. Sideloading will try each tunnel in turn; if it still fails, turn one tunnel off and retry."
+                : "WireGuard Loopback server is ready. Turn on the imported Luna-Loopback tunnel in WireGuard."
         case 2:
             statusText = detail ?? "UDP port 51820 is occupied by another Loopback responder. If that app answers the standard tunnel, updates can still work; otherwise close it and retry."
         case 3:

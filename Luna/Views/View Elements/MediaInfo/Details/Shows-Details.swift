@@ -22,7 +22,6 @@ struct TVShowDetailsSection: View {
     var compactHeroMetadata: Bool
     @AppStorage(MediaDetailAgeRatingSettings.enabledKey) private var showsAgeRating = MediaDetailAgeRatingSettings.defaultEnabled
     @ObservedObject private var theme = LunaTheme.shared
-    private var isKitsune: Bool { theme.usesKitsuneTheme }
 
     init(
         tvShow: TMDBTVShowWithSeasons?,
@@ -42,11 +41,11 @@ struct TVShowDetailsSection: View {
         VStack(alignment: .leading, spacing: 8) {
             if let tvShow {
                 Text("Details")
-                    .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 24) : .title2)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
                     .fontWeight(.bold)
                     .padding(.horizontal)
                     .padding(.top)
-                    .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
 
                 VStack(spacing: 12) {
                     if let numberOfSeasons = tvShow.numberOfSeasons, numberOfSeasons > 0 {
@@ -317,14 +316,13 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var episodeClassificationProviderIDs: [Int: Int] = [:]
 
     @ObservedObject private var theme = LunaTheme.shared
-    private var isKitsune: Bool { theme.usesKitsuneTheme }
     /// Detail section titles (Seasons / Episodes / specials) in the
     /// Kitsune serif, matching Stills/Trailers/Similar headings.
     private var sectionTitleFont: Font {
-        isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 24) : .title2
+        KitsuneVisualTheme.kitsune.headingFont(size: 24)
     }
     private var sectionTitleColor: Color {
-        isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white
+        KitsuneVisualTheme.kitsune.primaryText
     }
 
     @StateObject private var serviceManager = ServiceManager.shared
@@ -333,7 +331,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @StateObject private var skyStreamPluginManager = SkyStreamPluginManager.shared
     @StateObject private var nuvioPluginManager = NuvioPluginManager.shared
 #endif
-    @StateObject private var accentManager = AccentColorManager.shared
 #if !os(tvOS)
     private let downloadManager = DownloadManager.shared
 #endif
@@ -1003,7 +1000,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
     private var macEpisodesTitle: some View {
         Text(specialEpisodeContext?.title ?? String(localized: "Episodes"))
-            .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 24) : .system(size: 23, weight: .bold))
+            .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
             .foregroundStyle(sectionTitleColor)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -1059,12 +1056,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 Text(specialEpisodeContext?.title ?? "Episodes")
                     .font(sectionTitleFont)
                     .fontWeight(.bold)
-                if isKitsune {
-                    Text("✿")
-                        .font(.system(size: 20))
-                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
-                        .accessibilityHidden(true)
-                }
+                Text("✿")
+                    .font(.system(size: 20))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                    .accessibilityHidden(true)
             }
             .foregroundColor(sectionTitleColor)
 
@@ -1080,8 +1075,14 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     Image(systemName: "arrow.down.circle")
                         .font(.title3)
                         .foregroundColor(.white)
+                        .frame(width: 40, height: 40)
+                        .background {
+                            LunaLiquidGlassSurface(shape: Circle(), tint: Color.clear, interactive: true)
+                        }
                 }
+                .buttonStyle(.plain)
                 .disabled(isDownloadingAll)
+                .accessibilityLabel("Download Season")
             }
 #endif
 
@@ -1116,17 +1117,15 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(currentSeasonTitle ?? selectedSeason?.name ?? "Season 1")
-                        .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 15) : .body)
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
                 }
-                .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
                 .background {
-                    if isKitsune {
-                        LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
-                    }
+                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
                 }
             }
             .accessibilityIdentifier("mediaDetail.seasonPicker")
@@ -1160,6 +1159,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         .font(.caption)
                 }
                 .foregroundColor(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background {
+                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
+                }
             }
         }
     }
@@ -1189,7 +1193,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @ViewBuilder
     private func seasonCard(_ season: TMDBSeason, tvShow: TMDBTVShowWithSeasons) -> some View {
         let isSelected = specialEpisodeContext == nil && selectedSeason?.id == season.id
-        let accent = accentManager.currentAccentColor
+        let accent = KitsuneVisualTheme.kitsune.accent
         let cardWidth: CGFloat = isTvOS ? 190 : 96
         let posterHeight: CGFloat = isTvOS ? 285 : 144
 
@@ -1203,7 +1207,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .fill(
                                     LinearGradient(
-                                        colors: [accent.opacity(0.35), Color.black.opacity(0.35)],
+                                        colors: [Color(red: 0.05, green: 0.06, blue: 0.14).opacity(0.55), Color.black.opacity(0.35)],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
@@ -1247,7 +1251,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(
-                            isSelected ? accent : Color.white.opacity(0.08),
+                            isSelected ? accent : accent.opacity(0.35),
                             lineWidth: isSelected ? 2.5 : 1
                         )
                 )
@@ -1273,7 +1277,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.82), value: isSelected)
 
                 Text(season.name)
-                    .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 24 : 13) : (isTvOS ? .system(size: 26) : .caption))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 24 : 13))
                     .fontWeight(isSelected ? .semibold : .medium)
                     .lineLimit(1)
                     .multilineTextAlignment(.center)
@@ -1343,7 +1347,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .foregroundColor(.white.opacity(0.82))
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background { LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), tint: Color.clear) }
                 .padding(.horizontal)
                 .accessibilityIdentifier("mediaDetail.seasonPremiereDate")
             }

@@ -15,17 +15,6 @@ import GoogleCast
 import Kingfisher
 #endif
 
-private struct LunaStartupOverlayVisibleKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var lunaStartupOverlayVisible: Bool {
-        get { self[LunaStartupOverlayVisibleKey.self] }
-        set { self[LunaStartupOverlayVisibleKey.self] = newValue }
-    }
-}
-
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
@@ -175,7 +164,6 @@ struct SoraApp: App {
 
     @State private var startupReady = false
     @State private var startupFallbackScheduled = false
-    @State private var showSplash = true
     @State private var showProfilePicker: Bool
     @State private var didEvaluateLaunchPicker = false
     @State private var launchUnlockProfile: Profile?
@@ -185,11 +173,6 @@ struct SoraApp: App {
     /// straight into the app.
     private let hadCompletedOnboardingAtLaunch: Bool
 
-    // Splash is natively disabled: only shown when the user explicitly
-    // enables it in Settings > Appearance > Startup. The legacy
-    // "hideSplashScreen" key no longer drives this, so existing installs
-    // that never opted in also start without a splash.
-    @AppStorage("splashScreenEnabled", store: .standard) private var splashScreenEnabled = false
 
 #if !os(tvOS)
     @State private var showAppHubNotice = false
@@ -223,17 +206,16 @@ struct SoraApp: App {
 #if canImport(Kingfisher)
         KingfisherImageCacheConfigurator.configureIfNeeded()
 #endif
+        LunaScrollIndicatorAppearance.hide()
         CrashReportManager.shared.start()
         GitHubReleaseChecker.registerDefaults()
         ExperimentalFeatureState.configureLaunchState()
         // Synchronous first-frame tint: decode the backdrop artwork
-        // and apply the Kitsune appearance now, in init, instead of
+        // and apply the Pandora appearance now, in init, instead of
         // onAppear after the first frames have already rendered
         // untinted for a few seconds on reopen.
         KitsuneAppBackdrop.prewarm()
-        KitsuneThemeAppearance.apply(
-            LunaTheme.shared.usesKitsuneTheme ? .kitsune : .classic
-        )
+        KitsuneThemeAppearance.apply()
         MediaStateSyncBootstrap.startIfAvailable()
 #if !os(tvOS)
         LocalNotificationManager.shared.configure()
@@ -286,9 +268,7 @@ struct SoraApp: App {
                 // Solid dark base under everything from the first
                 // frame, so no untinted flash shows through while
                 // content/backdrop layers mount on reopen.
-                (theme.usesKitsuneTheme || theme.usesCustomBackground
-                    ? KitsuneVisualTheme.kitsune.background
-                    : theme.backgroundBase)
+KitsuneVisualTheme.kitsune.background
                     .ignoresSafeArea()
                     .zIndex(-2)
                 KitsuneAppBackdrop()
@@ -297,15 +277,8 @@ struct SoraApp: App {
                 ContentView(onStartupReady: markStartupReady)
                     .onAppear { scheduleStartupFallback() }
 #else
-                Group {
-                    if ExperimentalFeatureState.isEnabledAtLaunch {
-                        ExperimentalContentView(onStartupReady: markStartupReady)
-                            .environmentObject(theme)
-                    } else {
-                        ContentView(onStartupReady: markStartupReady)
-                            .environmentObject(theme)
-                    }
-                }
+                ExperimentalContentView(onStartupReady: markStartupReady)
+                    .environmentObject(theme)
                 .onAppear { scheduleStartupFallback() }
 #endif
 
@@ -319,25 +292,8 @@ struct SoraApp: App {
                     .zIndex(4)
                 }
 
-                if showSplash && splashScreenEnabled {
-                    SplashScreenView(isFinished: $startupReady) {
-                        // SplashScreenView has already completed its own fade/scale
-                        // dismissal before invoking this callback. Do not wrap removal
-                        // of the full-screen overlay in withAnimation: that animation
-                        // propagates through the root ZStack and can animate the
-                        // underlying TabView/layout, exposing a clipped launch frame.
-                        var transaction = Transaction()
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            showSplash = false
-                        }
-                    }
-                        .ignoresSafeArea()
-                        .zIndex(6)
-                }
-
 #if !os(tvOS)
-                if showAppHubNotice, !(showSplash && splashScreenEnabled) {
+                if showAppHubNotice {
 
                     AppHubUpdateNoticeView {
                         withAnimation(.easeInOut(duration: 0.28)) {
@@ -369,26 +325,22 @@ struct SoraApp: App {
             }
             .modifier(AppPerformanceOverlayPresentation(
                 startupReady: startupReady,
-                splashVisible: showSplash && splashScreenEnabled,
                 appMode: performanceAppMode,
                 modeSwitchActive: performanceModeSwitchActive
             ))
 #if os(iOS)
             .modifier(LunaWindowSceneScopeModifier())
 #endif
-            .environment(\.lunaStartupOverlayVisible, showSplash && splashScreenEnabled)
 
-            .tint(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : AccentColorManager.shared.currentAccentColor)
+            .lunaHideScrollIndicators()
+            .tint(KitsuneVisualTheme.kitsune.accent)
             .kitsuneToggleStyleIfNeeded()
             // Default text throughout every app section follows the Kitsune sans-serif scale;
             // explicit editorial headings and navigation titles use the serif display face.
-            .environment(\.font, theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.bodyFont : nil)
-            .preferredColorScheme(theme.usesKitsuneTheme ? .dark : nil)
+            .environment(\.font, KitsuneVisualTheme.kitsune.bodyFont)
+            .preferredColorScheme(.dark)
             .onAppear {
-                KitsuneThemeAppearance.apply(theme.usesKitsuneTheme ? .kitsune : .classic)
-            }
-            .onChange(of: theme.visualThemeRaw) { rawValue in
-                KitsuneThemeAppearance.apply(KitsuneVisualTheme(rawValue: rawValue) ?? KitsuneVisualTheme.defaultValue)
+                KitsuneThemeAppearance.apply()
             }
             .defaultAppStorage(ProfileSettingsStore.shared.store(for: profileManager.activeProfileID))
             .environment(\.locale, localization.locale)

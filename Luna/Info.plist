@@ -61,6 +61,7 @@
 		<string>_$(LUNA_CAST_RECEIVER_APPLICATION_ID)._googlecast._tcp</string>
 		<string>_eclipsync._tcp</string>
 		<string>_remotepairing-pairable-host._tcp</string>
+		<string>_remotepairing._tcp</string>
 		<string>_luna-pairing-probe._tcp</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>

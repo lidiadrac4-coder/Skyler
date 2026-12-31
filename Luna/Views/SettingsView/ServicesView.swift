@@ -17,12 +17,6 @@ enum ServicesSettingsSearchTarget: Hashable {
     case autoModeErrorIntelligence
     case blockAddonSubtitles
     case blockAddonCatalogs
-    case stremioStyleSheet
-    case streamCardColor
-    case streamIconColor
-    case streamCardRoundness
-    case hideAddonMessages
-    case streamFrame
     case rankingSimilarity
     case dropMismatchedResults
     case languagesToInclude
@@ -45,12 +39,6 @@ enum ServicesSettingsSearchTarget: Hashable {
         case .autoModeErrorIntelligence: return "services-settings-search-autoModeErrorIntelligence"
         case .blockAddonSubtitles: return "services-settings-search-blockAddonSubtitles"
         case .blockAddonCatalogs: return "services-settings-search-blockAddonCatalogs"
-        case .stremioStyleSheet: return "services-settings-search-stremioStyleSheet"
-        case .streamCardColor: return "services-settings-search-streamCardColor"
-        case .streamIconColor: return "services-settings-search-streamIconColor"
-        case .streamCardRoundness: return "services-settings-search-streamCardRoundness"
-        case .hideAddonMessages: return "services-settings-search-hideAddonMessages"
-        case .streamFrame: return "services-settings-search-streamFrame"
         case .rankingSimilarity: return "services-settings-search-rankingSimilarity"
         case .dropMismatchedResults: return "services-settings-search-dropMismatchedResults"
         case .languagesToInclude: return "services-settings-search-languagesToInclude"
@@ -67,13 +55,7 @@ enum ServicesSettingsSearchTarget: Hashable {
 
     var opensExtraServiceSettings: Bool {
         switch self {
-        case .stremioStyleSheet,
-             .streamCardColor,
-             .streamIconColor,
-             .streamCardRoundness,
-             .hideAddonMessages,
-             .streamFrame,
-             .languagesToInclude,
+        case .languagesToInclude,
              .languagesToExclude,
              .assumeOriginalAudio,
              .treatDubbedAnimeAsEnglish,
@@ -108,12 +90,6 @@ enum ServicesSettingsSearchTarget: Hashable {
         case .autoUpdateServices,
              .blockAddonSubtitles,
              .blockAddonCatalogs,
-             .stremioStyleSheet,
-             .streamCardColor,
-             .streamIconColor,
-.streamCardRoundness,
-             .hideAddonMessages,
-             .streamFrame,
              .rankingSimilarity,
              .dropMismatchedResults,
              .languagesToInclude,
@@ -2569,7 +2545,6 @@ private struct ExtraServiceSettingsView: View {
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
     @StateObject private var nuvioManager = NuvioPluginManager.shared
 #endif
-    @AppStorage(ServicesSheetPresentationSettings.stremioStyleEnabledKey, store: ProfileSettingsStore.services) private var stremioStyleSheetEnabled = ServicesSheetPresentationSettings.defaultStremioStyleEnabled
     @AppStorage(ServicesResultRankingSettings.minimumSimilarityKey, store: ProfileSettingsStore.services) private var serviceResultMinimumSimilarity = ServicesResultRankingSettings.defaultMinimumSimilarity
     @AppStorage(ServicesResultRankingSettings.dropMismatchedResultsKey, store: ProfileSettingsStore.services) private var dropMismatchedServiceResults = ServicesResultRankingSettings.defaultDropMismatchedResults
     @AppStorage(StreamLanguageFilter.assumeOriginalAudioKey, store: ProfileSettingsStore.services) private var assumeOriginalAudio = false
@@ -2581,13 +2556,6 @@ private struct ExtraServiceSettingsView: View {
     @State private var includedStreamLanguages: [String] = StreamLanguageFilter.includedLanguages()
     @State private var hiddenStreamLanguages: [String] = StreamLanguageFilter.hiddenLanguages()
     @State private var hiddenStreamQualities = Set(StreamLanguageFilter.hiddenQualityHeights())
-    @State private var streamCardColor = ServicesStreamAppearanceSettings.streamCardColor()
-    @State private var streamIconColor = ServicesStreamAppearanceSettings.streamIconColor()
-    @AppStorage(ServicesStreamAppearanceSettings.hideAddonMessagesKey, store: ProfileSettingsStore.services) private var hideAddonMessages = ServicesStreamAppearanceSettings.defaultHideAddonMessages
-    @AppStorage(ServicesStreamAppearanceSettings.showStreamFrameKey, store: ProfileSettingsStore.services) private var showStreamFrame = ServicesStreamAppearanceSettings.defaultShowStreamFrame
-    @State private var streamFrameColor = ServicesStreamAppearanceSettings.streamFrameColor()
-    @State private var streamFrameWidth = ServicesStreamAppearanceSettings.streamFrameWidth()
-    @State private var streamCardCornerRadius = ServicesStreamAppearanceSettings.streamCardCornerRadius()
     @State private var extraRulesSourceIds: Set<String>? = StreamLanguageFilter.extraRulesSourceIds().map { Set($0) }
     @State private var didFocusInitialSearchTarget = false
     @State private var languagePicker: LanguagePickerContext?
@@ -2719,107 +2687,6 @@ private struct ExtraServiceSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     LunaScrollingPageHeading("Extra Source Settings")
-
-                    GlassSection(header: "Stream List") {
-                        VStack(spacing: 0) {
-                            Toggle("Stremio-Style Stream List", isOn: $stremioStyleSheetEnabled)
-                                .id(ServicesSettingsSearchTarget.stremioStyleSheet.anchorID)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 14)
-                        }
-                    }
-                    .disabled(!isAdministrable)
-                    GlassSectionFooter("Shows one compact, filterable list of results and streams instead of grouping them into separate source sections.")
-                        .padding(.horizontal, 14)
-
-                    GlassSection(header: "Stream Results Appearance") {
-                        VStack(spacing: 0) {
-                            ColorPicker("Stream Card Color", selection: $streamCardColor, supportsOpacity: true)
-                                .id(ServicesSettingsSearchTarget.streamCardColor.anchorID)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 14)
-                            GlassDivider(leadingInset: 18)
-                            ColorPicker("Stream Icon Color", selection: $streamIconColor, supportsOpacity: true)
-                                .id(ServicesSettingsSearchTarget.streamIconColor.anchorID)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 14)
-                            GlassDivider(leadingInset: 18)
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Stream Roundness")
-                                    Spacer()
-                                    Text("\(Int(streamCardCornerRadius)) pt")
-                                        .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
-                                        .monospacedDigit()
-                                }
-                                Slider(value: $streamCardCornerRadius, in: 0...30, step: 1)
-                                    .id(ServicesSettingsSearchTarget.streamCardRoundness.anchorID)
-                            }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 14)
-                            GlassDivider(leadingInset: 18)
-                            Toggle("Show Stream Frame", isOn: $showStreamFrame)
-                                .id(ServicesSettingsSearchTarget.streamFrame.anchorID)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 14)
-                            if showStreamFrame {
-                                GlassDivider(leadingInset: 18)
-                                ColorPicker("Stream Frame Color", selection: $streamFrameColor, supportsOpacity: true)
-                                    .padding(.horizontal, 18)
-                                    .padding(.vertical, 14)
-                                GlassDivider(leadingInset: 18)
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        Text("Frame Boldness")
-                                        Spacer()
-                                        Text(String(format: "%.1f pt", streamFrameWidth))
-                                            .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
-                                            .monospacedDigit()
-                                    }
-                                    Slider(value: $streamFrameWidth, in: 0.5...6, step: 0.5)
-                                }
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 14)
-                            }
-                            GlassDivider(leadingInset: 18)
-                            Toggle("Hide Add-on Messages", isOn: $hideAddonMessages)
-                                .id(ServicesSettingsSearchTarget.hideAddonMessages.anchorID)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 14)
-                            GlassDivider(leadingInset: 18)
-                            Button("Reset Stream Appearance") {
-                                ServicesStreamAppearanceSettings.reset()
-                                streamCardColor = ServicesStreamAppearanceSettings.streamCardColor()
-                                streamIconColor = ServicesStreamAppearanceSettings.streamIconColor()
-                                streamFrameColor = ServicesStreamAppearanceSettings.streamFrameColor()
-                                streamFrameWidth = ServicesStreamAppearanceSettings.streamFrameWidth()
-                                streamCardCornerRadius = ServicesStreamAppearanceSettings.defaultStreamCardCornerRadius
-                                showStreamFrame = ServicesStreamAppearanceSettings.defaultShowStreamFrame
-                                hideAddonMessages = ServicesStreamAppearanceSettings.defaultHideAddonMessages
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 14)
-                        }
-                    }
-                    .disabled(!isAdministrable)
-                    .onChangeComp(of: streamCardColor) { _, color in
-                        ServicesStreamAppearanceSettings.setStreamCardColor(color)
-                    }
-                    .onChangeComp(of: streamIconColor) { _, color in
-                        ServicesStreamAppearanceSettings.setStreamIconColor(color)
-                    }
-                    .onChangeComp(of: streamFrameColor) { _, color in
-                        ServicesStreamAppearanceSettings.setStreamFrameColor(color)
-                    }
-                    .onChangeComp(of: streamFrameWidth) { _, width in
-                        ServicesStreamAppearanceSettings.setStreamFrameWidth(width)
-                    }
-                    .onChangeComp(of: streamCardCornerRadius) { _, radius in
-                        ServicesStreamAppearanceSettings.setStreamCardCornerRadius(radius)
-                    }
-                    GlassSectionFooter("Customize stream card and icon colors, optionally add a colored frame with adjustable boldness, and hide status messages returned by add-ons. Preferences are saved separately for each profile.")
-                        .padding(.horizontal, 14)
 
                     GlassSection(header: "Content Blocking") {
                         VStack(spacing: 0) {
@@ -3060,15 +2927,10 @@ private struct ExtraServiceSettingsView: View {
             .scrollContentBackground(.hidden)
             .lunaPageTitle("Extra Source Settings")
             .lunaSettingsStyle()
-            .foregroundStyle(LunaTheme.shared.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
             .tint(LunaTheme.shared.effectiveAccentColor)
             .preferredColorScheme(.dark)
             .onAppear {
-                streamCardColor = ServicesStreamAppearanceSettings.streamCardColor()
-                streamIconColor = ServicesStreamAppearanceSettings.streamIconColor()
-                streamFrameColor = ServicesStreamAppearanceSettings.streamFrameColor()
-                streamFrameWidth = ServicesStreamAppearanceSettings.streamFrameWidth()
-                streamCardCornerRadius = ServicesStreamAppearanceSettings.streamCardCornerRadius()
                 let storedSimilarity = ServicesResultRankingSettings.minimumSimilarity()
                 if serviceResultMinimumSimilarity != storedSimilarity {
                     serviceResultMinimumSimilarity = storedSimilarity

@@ -756,7 +756,6 @@ enum PlayerSettingsSearchTarget: String, Hashable {
 
 private struct MPVPlayerSkinSettingsView: View {
     @Binding var selection: MPVPlayerSkin
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @AppStorage(MPVPlayerSkinSettings.customPrimaryColorKey) private var customPrimaryColorData = Data()
     @AppStorage(MPVPlayerSkinSettings.customSecondaryColorKey) private var customSecondaryColorData = Data()
     @AppStorage(MPVPlayerSkinSettings.animationsEnabledKey) private var animationsEnabled = MPVPlayerSkinSettings.defaultAnimationsEnabled
@@ -820,7 +819,7 @@ private struct MPVPlayerSkinSettingsView: View {
                         GlassDetailRow(title: "Tint Controls Only", subtitle: "Color the buttons and menus but keep the standard dark player background.") {
                             Toggle("", isOn: $tintControlsOnly)
                                 .labelsHidden()
-                                .tint(accentColorManager.currentAccentColor)
+                                .tint(KitsuneVisualTheme.kitsune.accent)
                         }
                     }
                 }
@@ -830,7 +829,7 @@ private struct MPVPlayerSkinSettingsView: View {
                         GlassDetailRow(title: "Skin Animations", subtitle: "Use subtle glows and color movement in animated skins.") {
                             Toggle("", isOn: $animationsEnabled)
                                 .labelsHidden()
-                                .tint(accentColorManager.currentAccentColor)
+                                .tint(KitsuneVisualTheme.kitsune.accent)
                         }
                         if animationsEnabled && selection != .defaultSkin {
                             GlassDivider(leadingInset: 16)
@@ -1068,7 +1067,6 @@ struct PlayerSettingsView: View {
 #endif
     let initialSearchTarget: PlayerSettingsSearchTarget?
     private let showsMPVSettingsOnly: Bool
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var store = PlayerSettingsStore()
     @Environment(\.dismiss) private var dismiss
 #if !os(tvOS)
@@ -1122,7 +1120,7 @@ struct PlayerSettingsView: View {
         }
     }
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     private var usesMPVSettings: Bool {
         #if os(tvOS)
@@ -1576,7 +1574,7 @@ struct PlayerSettingsView: View {
 #if os(tvOS)
                 .accessibilityIdentifier(title == "Autoplay Next Episode" ? "tv.settings.player.autoplayNextEpisode" : "")
 #endif
-                .tint(accentColorManager.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
         }
     }
 }
@@ -1698,7 +1696,6 @@ private struct PlayerAutoAudioGroup: View {
 private struct PlayerSubtitleDefaultsGroup: View {
     @Binding var expandedGroups: Set<String>
     let usesMPVSettings: Bool
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @AppStorage("playerSubtitleDelaySeconds", store: ProfileSettingsStore.active) private var subtitleDelaySeconds = 0.0
     @AppStorage("enableSubtitlesByDefault", store: ProfileSettingsStore.active) private var enableSubtitlesByDefault = false
     @AppStorage("defaultSubtitleLanguage", store: ProfileSettingsStore.active) private var defaultSubtitleLanguage = "en"
@@ -1792,7 +1789,7 @@ private struct PlayerSubtitleDefaultsGroup: View {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .tint(accentColorManager.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
         }
     }
 
@@ -1802,7 +1799,6 @@ private struct PlayerSubtitleAppearanceGroup: View {
     @ObservedObject var store: PlayerSettingsStore
     @Binding var expandedGroups: Set<String>
     let usesMPVSettings: Bool
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @State private var subtitleTextColorName: String = "White"
     @State private var subtitleStrokeColorName: String = "Black"
     @State private var subtitleStrokeWidth: Double = 1.0
@@ -2094,7 +2090,7 @@ private struct PlayerSubtitleAppearanceGroup: View {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .tint(accentColorManager.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
         }
     }
 
@@ -2104,7 +2100,6 @@ private struct PlayerSubtitleAppearanceGroup: View {
 private struct PlayerRemoteControlsGroup: View {
     @ObservedObject var store: PlayerSettingsStore
     @Binding var expandedGroups: Set<String>
-    @StateObject private var accentColorManager = AccentColorManager.shared
     private let doubleTapSeekOptions: [Double] = [5, 10, 15, 20, 30, 45, 60]
 
     var body: some View {
@@ -2154,7 +2149,7 @@ private struct PlayerRemoteControlsGroup: View {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .tint(accentColorManager.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
         }
     }
 
@@ -2164,7 +2159,6 @@ private struct PlayerRemoteControlsGroup: View {
 private struct PlayerSkipSegmentsGroup: View {
     @ObservedObject var store: PlayerSettingsStore
     @Binding var expandedGroups: Set<String>
-    @StateObject private var accentColorManager = AccentColorManager.shared
 
     var body: some View {
         skipSegmentsGroup
@@ -2220,7 +2214,7 @@ private struct PlayerSkipSegmentsGroup: View {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .tint(accentColorManager.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
         }
     }
 
@@ -2229,7 +2223,6 @@ private struct PlayerSkipSegmentsGroup: View {
 private struct PlayerNextEpisodeGroup: View {
     @ObservedObject var store: PlayerSettingsStore
     @Binding var expandedGroups: Set<String>
-    @StateObject private var accentColorManager = AccentColorManager.shared
 
     var body: some View {
         nextEpisodeGroup
@@ -2324,7 +2317,7 @@ private struct PlayerNextEpisodeGroup: View {
 #if os(tvOS)
                 .accessibilityIdentifier(title == "Autoplay Next Episode" ? "tv.settings.player.autoplayNextEpisode" : "")
 #endif
-                .tint(accentColorManager.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
         }
     }
 
@@ -2334,7 +2327,6 @@ private struct MPVPlayerSettingsPage: View {
     @ObservedObject var store: PlayerSettingsStore
     let initialSearchTarget: PlayerSettingsSearchTarget?
 
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @State private var expandedGroups: Set<String> = []
     @State private var didFocusInitialSearchTarget = false
     private let doubleTapSeekOptions: [Double] = [5, 10, 15, 20, 30, 45, 60]
@@ -2342,7 +2334,7 @@ private struct MPVPlayerSettingsPage: View {
     private let mpvForegroundFPSOptions: [Int] = [30, 60]
     #endif
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
 
     var body: some View {
         mpvSettingsPage
@@ -2977,7 +2969,7 @@ private struct MPVPlayerSettingsPage: View {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .tint(accentColorManager.currentAccentColor)
+                .tint(KitsuneVisualTheme.kitsune.accent)
         }
     }
 

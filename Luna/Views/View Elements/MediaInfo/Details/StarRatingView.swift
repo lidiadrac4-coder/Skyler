@@ -24,7 +24,6 @@ struct StarRatingView: View {
     @AppStorage("ratingsFollowSeasonSelection") private var locksToSeason = true
     @ObservedObject private var profileManager = ProfileManager.shared
     @ObservedObject private var theme = LunaTheme.shared
-    private var isKitsune: Bool { theme.usesKitsuneTheme }
 
     @State private var isExpanded = false
     @Namespace private var bubbleNamespace
@@ -65,11 +64,11 @@ struct StarRatingView: View {
             VStack(spacing: 6) {
                 Image(systemName: currentRating > 0 ? "star.fill" : "star")
                     .font(.system(size: buttonDiameter * 0.4, weight: .semibold))
-                    .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.accent : (currentRating > 0 ? .yellow : .white))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     .frame(width: buttonDiameter, height: buttonDiameter)
                     .background { ratingButtonBackground }
-                    .shadow(color: isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.30) : .black.opacity(0.35), radius: 8, y: 2)
-                if showsButtonLabel && isKitsune {
+                    .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.30), radius: 8, y: 2)
+                if showsButtonLabel {
                     Text("Rating")
                         .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
                         .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
@@ -114,13 +113,13 @@ struct StarRatingView: View {
         if let buttonCornerRadius {
             LunaLiquidGlassSurface(
                 shape: RoundedRectangle(cornerRadius: buttonCornerRadius, style: .continuous),
-                tint: isKitsune ? Color.clear : Color.white.opacity(0.08),
+                tint: Color.clear,
                 interactive: true
             )
         } else {
             LunaLiquidGlassSurface(
                 shape: Circle(),
-                tint: isKitsune ? Color.clear : Color.white.opacity(0.08),
+                tint: Color.clear,
                 interactive: true
             )
         }
@@ -132,21 +131,21 @@ struct StarRatingView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     Image(systemName: currentRating > 0 ? "star.fill" : "star")
-                        .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.accent : .yellow)
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                         .frame(width: 44, height: 44)
                         .background {
                             LunaLiquidGlassSurface(
                                 shape: Circle(),
-                                tint: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.35) : Color.white.opacity(0.08),
+                                tint: Color.clear,
                                 interactive: true
                             )
-                            .shadow(color: isKitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.35) : .clear, radius: 8)
+                            .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.35), radius: 8)
                         }
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Rating & Notes")
-                            .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 21) : .title3.weight(.semibold))
-                            .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 21))
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                         Text(currentRating > 0 ? "Your rating: \(ratingDisplayText)/10" : "Tap a star to rate")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.65))
@@ -159,12 +158,12 @@ struct StarRatingView: View {
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .frame(width: 36, height: 36)
                             .background {
                                 LunaLiquidGlassSurface(
                                     shape: Circle(),
-                                    tint: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.32) : Color.white.opacity(0.08),
+                                    tint: Color.clear,
                                     interactive: true
                                 )
                             }
@@ -270,15 +269,24 @@ struct StarRatingView: View {
         let note = canEditScope ? ratingManager.note(for: mediaId, isMovie: isMovie,
             seasonNumber: effectiveSeasonNumber, aniListID: storageAniListID, malID: storageMALID) : ""
         let legacyEntry = ratingManager.legacyEntry(for: mediaId)
-        let didChange = scopeAuthority != authority || loadedScopeKey != scopeKey || currentRating != rating || noteText != note || legacyReview != legacyEntry
+        let scopeChanged = loadedScopeKey != scopeKey
+        let valuesChanged = currentRating != rating || noteText != note || legacyReview != legacyEntry
+        // Self-notification / duplicate onAppear+onChange calls land
+        // here with identical values: writing state anyway (a fresh
+        // authority every time) re-rendered the sheet and flickered
+        // scrolling. Only refresh a stale authority in that case.
+        guard scopeChanged || valuesChanged else {
+            if scopeAuthority?.isCurrent != true {
+                scopeAuthority = authority
+            }
+            return
+        }
         scopeAuthority = authority
         loadedScopeKey = scopeKey
-        currentRating = rating
-        noteText = note
-        legacyReview = legacyEntry
-        if didChange {
-            statusMessage = nil
-        }
+        if currentRating != rating { currentRating = rating }
+        if noteText != note { noteText = note }
+        if legacyReview != legacyEntry { legacyReview = legacyEntry }
+        statusMessage = nil
     }
 
     @ViewBuilder
@@ -319,12 +327,14 @@ struct StarRatingView: View {
 
     @ViewBuilder
     private var expandedRatingBackground: some View {
-        // Real liquid-glass bubble (not the blur-free look): gold
-        // lining under Kitsune, silver only under Classic.
+        // Liquid-glass bubble with the single gold lining. Blur-free
+        // texture: this surface scrolls with the sheet content, and a
+        // live glassEffect backdrop pass re-rendered every scroll
+        // frame (the Ratings & Notes scroll flicker).
         LunaLiquidGlassSurface(
             shape: RoundedRectangle(cornerRadius: 32, style: .continuous),
-            tint: isKitsune ? KitsuneVisualTheme.kitsune.card.opacity(0.30) : Color.black.opacity(0.25),
-            realGlass: true
+            tint: Color.clear,
+            realGlass: false
         )
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
     }
@@ -390,11 +400,9 @@ struct StarRatingView: View {
             .padding(12)
             .foregroundColor(.white)
             .background {
-                if isKitsune {
-                    LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: KitsuneVisualTheme.kitsune.card.opacity(0.30), realGlass: true)
-                } else {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.2))
-                }
+                LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: Color.clear, realGlass: false)
+            } else {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.2))
             }
 #else
         TextEditor(text: noteBinding)
@@ -403,13 +411,12 @@ struct StarRatingView: View {
             .padding(8)
             .foregroundColor(.white)
             .background {
-                if isKitsune {
-                    LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: KitsuneVisualTheme.kitsune.card.opacity(0.30), realGlass: true)
-                } else {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.2))
-                }
+                LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: Color.clear, realGlass: false)
+            } else {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.2))
             }
             .lunaHideScrollBackground()
+            .modifier(RatingNotesEditorScrollStabiliser())
 #endif
     }
 
@@ -444,7 +451,7 @@ struct StarRatingView: View {
     }
 
     private func starTint(for star: Int) -> Color {
-        currentRating >= Double(star) - 0.5 ? (isKitsune ? KitsuneVisualTheme.kitsune.accent : .yellow) : .white.opacity(0.3)
+        currentRating >= Double(star) - 0.5 ? (KitsuneVisualTheme.kitsune.accent) : .white.opacity(0.3)
     }
 
     private static func normalizedRating(_ value: Double) -> Double {
@@ -504,5 +511,19 @@ private extension View {
 #else
         self
 #endif
+    }
+}
+
+/// The notes editor sits inside the bubble's ScrollView; its own
+/// scroll indicator flashing over the glass read as flicker while
+/// scrolling the sheet. Hide it (editor still scrolls internally).
+private struct RatingNotesEditorScrollStabiliser: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, macOS 13.0, *) {
+            content.scrollIndicators(.hidden)
+        } else {
+            content
+        }
     }
 }

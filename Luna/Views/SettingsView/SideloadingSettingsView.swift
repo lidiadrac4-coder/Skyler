@@ -957,7 +957,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 signingStatus = "Refresh App needs your Apple Account: sign in above and select your team first."
                 return
             }
-            let hasRemotePairing = ((try? await SideloadingPairingVault.shared.loadRemotePairingRecord()) ?? nil) != nil
+            let hasRemotePairing = ((try? await SideloadingPairingVault.shared.loadRemotePairingRecord()) ?? nil)?.isPaired == true
             let hasPairing: Bool
             if hasRemotePairing {
                 hasPairing = true
@@ -968,7 +968,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 signingStatus = "Refresh App needs pairing: create the on-device pairing file or import a Lockdown pairing file in Pairing and connection below first."
                 return
             }
-            guard SideloadingLoopbackVPNStatus.detect() != .none else {
+            guard !SideloadingLoopbackVPNStatus.detectTransports().isEmpty else {
                 signingStatus = "Refresh App needs the Loopback tunnel: enable the Loopback tunnel in WireGuard (on Wi-Fi) or LocalDevVPN, then return to Luna and tap Refresh App again."
                 return
             }
@@ -1478,7 +1478,7 @@ struct SideloadingSettingsView: View {
         if !pairingHost.hasStoredPairingFile && !hasStoredPairingRecord {
             reasons.append("pairing is missing (create the on-device pairing file or import a Lockdown pairing file below)")
         }
-        if loopback.detectedVPN == .none {
+        if loopback.detectedTransports.isEmpty {
             reasons.append("the Loopback tunnel is off (enable it in WireGuard on Wi-Fi, or LocalDevVPN)")
         }
         return reasons
@@ -1932,7 +1932,7 @@ struct SideloadingSettingsView: View {
                         }
 
                         requirement("WireGuard import", detail: "Join Wi-Fi first (WireGuard Loopback does not work on cellular or in Airplane Mode). In WireGuard, delete any old Luna-Loopback tunnel, choose Add a tunnel → Create from file or archive, import the current Luna-Loopback.conf, and enable it. An existing standard Loopback/SideStore tunnel also works. Return to Luna; its responder starts automatically during sideloading and re-establishes the WireGuard session by itself, which can take a few seconds. If traffic still does not return, toggle the tunnel off/on in WireGuard, close other sideloading apps, allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network, then tap Test authenticated RSD connection.")
-                        requirement("LocalDevVPN alternative", detail: "If LocalDevVPN is already enabled, Luna detects its 10.7.1.1 utun interface and does not need its own WireGuard server.")
+                        requirement("LocalDevVPN alternative", detail: "If LocalDevVPN is already enabled, Luna detects its 10.7.1.1 utun interface and does not need its own WireGuard server. If both LocalDevVPN and WireGuard Loopback are on, Luna keeps its WireGuard responder running and tries each tunnel in turn, but turning one off is more reliable. If RemotePairing refuses on its usual port, Luna Bonjour-discovers the advertised port and checks neighbouring ports; a classic Lockdown record is only used as a fallback when the RemotePairing service is unavailable, never after an identity rejection.")
                     }
                     .padding(.vertical, 6)
                 }

@@ -6,7 +6,6 @@ struct PlayerLanguageSelectionView: View {
     var allowedLanguageIDs: Set<String>? = nil
     var displayNameOverrides: [String: String] = [:]
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
     @State private var searchText = ""
     @State private var visibleLanguages = MediaLanguageCatalog.languages
@@ -81,9 +80,9 @@ struct PlayerLanguageSelectionView: View {
         }
         .lunaPageTitle(title)
         .lunaSettingsStyle()
-        .foregroundStyle(LunaTheme.shared.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
         .preferredColorScheme(.dark)
-        .tint(accentColorManager.currentAccentColor)
+        .tint(KitsuneVisualTheme.kitsune.accent)
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
@@ -98,7 +97,7 @@ struct PlayerLanguageSelectionView: View {
             LanguageCatalogRow(
                 language: language,
                 isSelected: isSelected,
-                accent: accentColorManager.currentAccentColor,
+                accent: KitsuneVisualTheme.kitsune.accent,
                 displayName: displayNameOverrides[language.id]
             )
             .contentShape(Rectangle())
@@ -118,7 +117,6 @@ struct StreamLanguageSelectionView: View {
     var conflictingLanguages: [String] = []
     var isAdministrable: Bool = true
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
     @State private var searchText = ""
     @State private var visibleLanguages = MediaLanguageCatalog.languages
@@ -214,7 +212,7 @@ struct StreamLanguageSelectionView: View {
                                         LanguageCatalogRow(
                                             language: language,
                                             isSelected: true,
-                                            accent: accentColorManager.currentAccentColor
+                                            accent: KitsuneVisualTheme.kitsune.accent
                                         )
                                         if hasConflict(with: language.id) {
                                             Text("Excluded languages take priority")
@@ -250,7 +248,7 @@ struct StreamLanguageSelectionView: View {
                                     LanguageCatalogRow(
                                         language: language,
                                         isSelected: isSelected,
-                                        accent: accentColorManager.currentAccentColor
+                                        accent: KitsuneVisualTheme.kitsune.accent
                                     )
                                     if hasConflict(with: language.id) {
                                         Text("Excluded languages take priority")
@@ -298,7 +296,7 @@ struct StreamLanguageSelectionView: View {
                                             Spacer()
                                             if isSelected {
                                                 Image(systemName: "checkmark")
-                                                    .foregroundColor(accentColorManager.currentAccentColor)
+                                                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                                             }
                                         }
                                         if conflictingLanguages.contains(where: { audioTag(for: $0) == tag }) {
@@ -348,9 +346,9 @@ struct StreamLanguageSelectionView: View {
         }
         .lunaPageTitle(title)
         .lunaSettingsStyle()
-        .foregroundStyle(LunaTheme.shared.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
         .preferredColorScheme(.dark)
-        .tint(accentColorManager.currentAccentColor)
+        .tint(KitsuneVisualTheme.kitsune.accent)
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif

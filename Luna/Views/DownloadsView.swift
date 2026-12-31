@@ -189,7 +189,6 @@ struct DownloadsView: View {
     }
 
     @ObservedObject private var contentFilter = TMDBContentFilter.shared
-    @ObservedObject private var accentColorManager = AccentColorManager.shared
     @State private var showingDeleteAllConfirmation = false
 #if os(iOS) && !targetEnvironment(macCatalyst)
     @State private var internetShareError: String?
@@ -347,9 +346,7 @@ struct DownloadsView: View {
         }
 #endif
         .lunaLargePageTitle("Downloads")
-        .background(SettingsGradientBackground(
-            allowsAnimatedBackground: ProfileSettingsStore.active.object(forKey: AmbientBackgroundSettings.downloadsBackgroundKey) == nil ? true : ProfileSettingsStore.active.bool(forKey: AmbientBackgroundSettings.downloadsBackgroundKey)
-        ).ignoresSafeArea())
+        .background(SettingsGradientBackground().ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .lunaTrailing) {
                 if !downloadManager.downloads.isEmpty {
@@ -1022,7 +1019,7 @@ struct DownloadsView: View {
                     .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                 Image(systemName: "arrow.down")
                     .font(.system(size: 25, weight: .medium))
-                    .foregroundStyle(accentColorManager.currentAccentColor)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
             }
             .frame(width: 42, height: 42)
 

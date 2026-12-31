@@ -13,7 +13,6 @@ struct AddToCollectionView: View {
     @ObservedObject private var theme = LunaTheme.shared
     @Environment(\.dismiss) var dismiss
 
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var libraryManager = LibraryManager.shared
     @State private var showingCreateSheet = false
     @State private var authority = ProgressManager.shared.profileMutationAuthority()
@@ -61,7 +60,7 @@ struct AddToCollectionView: View {
                     showingCreateSheet = true
                 } label: {
                     Label("Create New Collection", systemImage: "folder.badge.plus")
-                        .font(theme.usesKitsuneTheme
+                        .font(true
                             ? KitsuneVisualTheme.kitsune.headingFont(size: 17)
                             : .body.weight(.semibold))
                 }
@@ -124,10 +123,10 @@ struct AddToCollectionView: View {
     private var localCollectionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Local")
-                .font(theme.usesKitsuneTheme
+                .font(true
                     ? KitsuneVisualTheme.kitsune.headingFont(size: 17)
                     : .subheadline.weight(.semibold))
-                .foregroundColor(theme.usesKitsuneTheme
+                .foregroundColor(true
                     ? KitsuneVisualTheme.kitsune.accent
                     : theme.sectionHeaderColor)
                 .padding(.leading, 6)
@@ -167,23 +166,23 @@ struct AddToCollectionView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(collection.name)
-                        .font(theme.usesKitsuneTheme
+                        .font(true
                             ? KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 26 : 17)
                             : .body.weight(isBookmarks ? .semibold : .regular))
                         .foregroundColor(isTvOS
                             ? Color.primary
-                            : (theme.usesKitsuneTheme
+                            : (true
                                 ? KitsuneVisualTheme.kitsune.primaryText
                                 : Color.white))
 
                     if let description = collection.description {
                         Text(description)
-                            .font(theme.usesKitsuneTheme
+                            .font(true
                                 ? KitsuneVisualTheme.kitsune.descriptionFont
                                 : .caption)
                             .foregroundColor(isTvOS
                                 ? Color.secondary
-                                : (theme.usesKitsuneTheme
+                                : (true
                                     ? KitsuneVisualTheme.kitsune.secondaryText
                                     : Color.white.opacity(0.5)))
                             .multilineTextAlignment(.leading)
@@ -196,9 +195,9 @@ struct AddToCollectionView: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: isTvOS ? 22 : 15, weight: .semibold))
-                        .foregroundColor(theme.usesKitsuneTheme
+                        .foregroundColor(true
                             ? KitsuneVisualTheme.kitsune.accent
-                            : accentColorManager.currentAccentColor)
+                            : KitsuneVisualTheme.kitsune.accent)
                 }
             }
             .padding(.horizontal, 18)

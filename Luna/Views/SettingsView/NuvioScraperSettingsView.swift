@@ -4,14 +4,13 @@ import SwiftUI
 struct NuvioScraperSettingsView: View {
     let scraper: NuvioPluginScraper
     @ObservedObject var manager: NuvioPluginManager
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
 
     @State private var fields: [NuvioSettingsField] = []
     @State private var isLoading = true
     @State private var loadError: String?
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
     private var canAdminister: Bool { profileManager.rosterStoreIsReadable && profileManager.activeProfile?.isKidsProfile == false }
 
     var body: some View {

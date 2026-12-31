@@ -12,17 +12,16 @@ struct MovieDetailsSection: View {
     var compactHeroMetadata: Bool = false
     @AppStorage(MediaDetailAgeRatingSettings.enabledKey) private var showsAgeRating = MediaDetailAgeRatingSettings.defaultEnabled
     @ObservedObject private var theme = LunaTheme.shared
-    private var isKitsune: Bool { theme.usesKitsuneTheme }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let movie = movie {
                 Text("Details")
-                    .font(isKitsune ? KitsuneVisualTheme.kitsune.headingFont(size: 24) : .title2)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
                     .fontWeight(.bold)
                     .padding(.horizontal)
                     .padding(.top)
-                    .foregroundColor(isKitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
 
                 VStack(spacing: 12) {
                     if let runtime = movie.runtime, runtime > 0 {

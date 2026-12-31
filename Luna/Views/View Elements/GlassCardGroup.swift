@@ -15,51 +15,15 @@ struct GlassCardGroup<Content: View>: View {
 
     @ViewBuilder
     private var cardBackground: some View {
-#if !os(tvOS)
-        if theme.usesKitsuneTheme {
-            // Reference design: translucent dark glass grouped card —
-            // material blur over the backdrop, indigo tint, thin gold
-            // gradient border and a specular top edge. Background image
-            // itself is untouched.
-            LunaLiquidGlassSurface(
-                    shape: RoundedRectangle(cornerRadius: 24, style: .continuous),
-                    tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
-                    realGlass: true
-                )
-                // Single glass layer: LunaLiquidGlassSurface carries
-                // the specular sheen and the one gold lining.
-                .shadow(color: Color.black.opacity(0.22), radius: 12, x: 0, y: 7)
-        } else if ExperimentalFeatureState.isEnabledAtLaunch {
-            LunaLiquidGlassSurface(
-                    shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
-                    tint: Color(red: 0.12, green: 0.10, blue: 0.19).opacity(0.55), realGlass: true)
-                .shadow(color: Color(red: 0.05, green: 0.03, blue: 0.12).opacity(0.30), radius: 14, x: 0, y: 8)
-        } else {
-            legacyCardBackground
-        }
-#else
-        if theme.usesKitsuneTheme {
-            // Reference design: translucent dark glass grouped card —
-            // material blur over the backdrop, indigo tint, thin gold
-            // gradient border and a specular top edge. Background image
-            // itself is untouched.
-            LunaLiquidGlassSurface(
-                    shape: RoundedRectangle(cornerRadius: 24, style: .continuous),
-                    tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
-                    realGlass: true
-                )
-                // Single glass layer: LunaLiquidGlassSurface carries
-                // the specular sheen and the one gold lining.
-        } else {
-            legacyCardBackground
-        }
-#endif
-    }
-
-    private var legacyCardBackground: some View {
+        // Pandora: translucent dark glass grouped card — material blur
+        // over the backdrop, indigo tint, thin gold gradient border and
+        // a specular top edge. Background image itself is untouched.
         LunaLiquidGlassSurface(
-            shape: RoundedRectangle(cornerRadius: LunaTheme.shared.cardCornerRadius, style: .continuous),
-            tint: LunaTheme.shared.cardBackground.opacity(0.55), realGlass: true)
+            shape: RoundedRectangle(cornerRadius: 24, style: .continuous),
+            tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+            realGlass: true
+        )
+        .shadow(color: Color.black.opacity(0.22), radius: 12, x: 0, y: 7)
     }
 }
 
@@ -110,7 +74,6 @@ struct KitsuneSettingsIcon: View {
 
 struct GlassSettingsRow<Trailing: View>: View {
     @ObservedObject private var theme = LunaTheme.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     let icon: String
     let iconColor: Color
     let title: String
@@ -133,307 +96,11 @@ struct GlassSettingsRow<Trailing: View>: View {
             settingsIcon
 
             Text(title)
-                .font(rowTitleFont)
-                .foregroundColor(isTvOS ? Color.primary : (theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white))
-
-            Spacer()
-
-            trailing
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, rowVerticalPadding)
-        .contentShape(Rectangle())
-    }
-
-    private var iconSize: CGFloat {
-        ExperimentalFeatureState.isEnabledAtLaunch ? 16 : 15
-    }
-
-    private var iconFrame: CGFloat {
-        if theme.usesKitsuneTheme { return 42 }
-        return ExperimentalFeatureState.isEnabledAtLaunch ? 36 : 32
-    }
-
-    @ViewBuilder
-    private var settingsIcon: some View {
-        if theme.usesKitsuneTheme {
-            KitsuneSettingsIcon(icon: icon, size: iconFrame)
-        } else if ExperimentalFeatureState.isEnabledAtLaunch {
-            Image(systemName: icon)
-                .font(.system(size: iconSize, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: iconFrame, height: iconFrame)
-                .background(
-                    LunaLiquidGlassSurface(shape: Circle(), tint: Color.white.opacity(0.18), realGlass: true)
-                )
-        } else {
-            Image(systemName: icon)
-                .font(.system(size: iconSize, weight: .medium))
-                .foregroundColor(.white)
-                .frame(width: iconFrame, height: iconFrame)
-                .background(LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.10), realGlass: true))
-        }
-    }
-
-    private var rowTitleFont: Font {
-        theme.usesKitsuneTheme
-            ? KitsuneVisualTheme.kitsune.itemTitleFont
-            : (ExperimentalFeatureState.isEnabledAtLaunch ? .body.weight(.medium) : .body)
-    }
-
-    private var rowVerticalPadding: CGFloat {
-        isTvOS ? 14 : (ExperimentalFeatureState.isEnabledAtLaunch ? 12 : 13)
-    }
-}
-
-extension GlassSettingsRow where Trailing == AnyView {
-    init(icon: String, iconColor: Color = .white, title: String) {
-        self.icon = icon
-        self.iconColor = iconColor
-        self.title = title
-#if os(tvOS)
-        self.trailing = AnyView(
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.secondary)
-        )
-#else
-        self.trailing = AnyView(
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.3))
-        )
-#endif
-    }
-}
-
-struct GlassSection<Content: View>: View {
-    @ObservedObject private var theme = LunaTheme.shared
-    let header: String?
-    let content: Content
-
-    init(header: String? = nil, @ViewBuilder content: () -> Content) {
-        self.header = header
-        self.content = content()
-    }
-
-    var body: some View {
-        if theme.usesKitsuneTheme {
-            // Reference design: gold section label inside the glass card,
-            // hairline divider under it, then the rows.
-            GlassCardGroup {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let header = header {
-                        Text(header)
-                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
-                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
-                            .padding(.horizontal, 18)
-                            .padding(.top, 16)
-                            .padding(.bottom, 10)
-                        Rectangle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        KitsuneVisualTheme.kitsune.border.opacity(0.55),
-                                        KitsuneVisualTheme.kitsune.border.opacity(0.15)
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .frame(height: 0.6)
-                            .padding(.horizontal, 18)
-                    }
-                    content
-                }
-            }
-            .padding(.horizontal, 14)
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                if let header = header {
-                    Text(header)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(LunaTheme.shared.sectionHeaderColor)
-                        .padding(.horizontal, 18)
-                }
-
-                GlassCardGroup {
-                    content
-                }
-                .padding(.horizontal, 14)
-            }
-        }
-    }
-}
-
-struct GlassDivider: View {
-    @ObservedObject private var theme = LunaTheme.shared
-
-    var leadingInset: CGFloat = 68
-
-    var body: some View {
-        Rectangle()
-            .fill(
-                theme.usesKitsuneTheme
-                    ? AnyShapeStyle(
-                        LinearGradient(
-                            colors: [
-                                KitsuneVisualTheme.kitsune.border.opacity(0.50),
-                                KitsuneVisualTheme.kitsune.border.opacity(0.12)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    : AnyShapeStyle(theme.separatorColor)
-            )
-            .frame(height: 0.6)
-            .padding(.leading, leadingInset)
-            .padding(.trailing, theme.usesKitsuneTheme ? 18 : 0)
-    }
-}
-
-struct GlassRowIcon: View {
-    @ObservedObject private var theme = LunaTheme.shared
-    let icon: String
-    var iconColor: Color = .white
-
-    @ViewBuilder
-    var body: some View {
-        if theme.usesKitsuneTheme {
-            KitsuneSettingsIcon(icon: icon)
-        } else if ExperimentalFeatureState.isEnabledAtLaunch {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 36, height: 36)
-                .background(
-                    LunaLiquidGlassSurface(shape: Circle(), tint: Color.white.opacity(0.18), realGlass: true)
-                )
-        } else {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(iconColor)
-                .frame(width: 32, height: 32)
-                .background(LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.10), realGlass: true))
-        }
-    }
-}
-
-struct GlassDetailRow<Trailing: View>: View {
-    let icon: String?
-    let iconColor: Color
-    let title: String
-    let subtitle: String?
-    let trailing: () -> Trailing
-
-    init(
-        icon: String? = nil,
-        iconColor: Color = .white,
-        title: String,
-        subtitle: String? = nil,
-        @ViewBuilder trailing: @escaping () -> Trailing
-    ) {
-        self.icon = icon
-        self.iconColor = iconColor
-        self.title = title
-        self.subtitle = subtitle
-        self.trailing = trailing
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if let icon {
-                GlassRowIcon(icon: icon, iconColor: iconColor)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(LunaTheme.shared.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.itemTitleFont : (ExperimentalFeatureState.isEnabledAtLaunch ? .body.weight(.medium) : .body))
-                    .foregroundColor(isTvOS ? Color.primary : (LunaTheme.shared.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white))
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(LunaTheme.shared.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
-                        .foregroundColor(isTvOS ? Color.secondary : (LunaTheme.shared.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : Color.white.opacity(0.5)))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Spacer(minLength: 12)
-
-            trailing()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, isTvOS ? 14 : 12)
-        .contentShape(Rectangle())
-    }
-}
-
-
-
-struct GlassSectionFooter: View {
-    @ObservedObject private var theme = LunaTheme.shared
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        if theme.usesKitsuneTheme && !isTvOS {
-            // Readable over bright artwork: cream text on a translucent
-            // dark glass backing with a thin gold border (footers were
-            // washed-out grey directly on the background).
-            Text(text)
-                .font(.caption)
-                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.92))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(
-                    LunaLiquidGlassSurface(
-                        shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
-                        tint: Color(red: 0.06, green: 0.07, blue: 0.18).opacity(0.42), realGlass: true)
-                )
-        } else {
-            Text(text)
-                .font(isTvOS ? .system(size: 27) : .caption)
-                .foregroundColor(.white.opacity(isTvOS ? 0.6 : 0.45))
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.top, -2)
-        }
-    }
-}
-
-extension View {
-
-    func glassCard(cornerRadius: CGFloat? = nil) -> some View {
-        applyLiquidGlassBackground(cornerRadius: cornerRadius ?? LunaRadius.card, realGlass: true)
-    }
-}
-
-struct LunaSectionHeader: View {
-    let title: String
-    var count: Int? = nil
-    var showsChevron: Bool = false
-    @ObservedObject private var theme = LunaTheme.shared
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title)
-                // Bookmarks / Collections headings use the Kitsune
+                // Bookmarks / Collections headings use the Pandora
                 // serif, matching the page title above them.
-                .font(theme.usesKitsuneTheme
-                    ? KitsuneVisualTheme.kitsune.headingFont(size: 26)
-                    : LunaType.sectionHeader)
-                .foregroundStyle(theme.usesKitsuneTheme
-                    ? LinearGradient(
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 26))
+                .foregroundStyle(
+                    LinearGradient(
                         colors: [
                             KitsuneVisualTheme.kitsune.primaryText,
                             KitsuneVisualTheme.kitsune.accent
@@ -441,8 +108,8 @@ struct LunaSectionHeader: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    : LinearGradient(colors: [.white, .white], startPoint: .top, endPoint: .bottom))
-                .shadow(color: theme.usesKitsuneTheme ? Color.black.opacity(0.7) : .clear, radius: 4, x: 0, y: 1)
+                )
+                .shadow(color: Color.black.opacity(0.7), radius: 4, x: 0, y: 1)
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
 

@@ -241,7 +241,7 @@ struct StretchyHeaderView: View {
 
                 if showsBottomFade && tail <= 0 {
                     let endOpacity = min(max(bottomFadeEndOpacity, 0), 1)
-                    let fadeColor = theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.background : (bottomFadeColor ?? localAmbientColor)
+                    let fadeColor = KitsuneVisualTheme.kitsune.background
                     LinearGradient(
                         gradient: Gradient(stops: [
                             .init(color: fadeColor.opacity(0.0), location: 0.0),

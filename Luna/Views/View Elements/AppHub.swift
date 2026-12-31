@@ -139,7 +139,6 @@ struct AppHubOverlay: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @StateObject private var accentColorManager = AccentColorManager.shared
 
     @State private var isExpanded = false
     @State private var showingOnboardingHint = false
@@ -157,7 +156,7 @@ struct AppHubOverlay: View {
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
-        guard UIColor(accentColorManager.currentAccentColor).getRed(&red, green: &green, blue: &blue, alpha: nil) else {
+        guard UIColor(KitsuneVisualTheme.kitsune.accent).getRed(&red, green: &green, blue: &blue, alpha: nil) else {
             return .white
         }
         return Color(red: Double(red * 0.45 + 0.55), green: Double(green * 0.45 + 0.55), blue: Double(blue * 0.45 + 0.55))
@@ -284,7 +283,7 @@ struct AppHubOverlay: View {
             // LunaTheme and re-renders this overlay on a theme
             // change. The handle itself must not observe the theme
             // (every publish recreated it mid-drag: flicker).
-            glassTint: LunaTheme.shared.usesKitsuneTheme
+            glassTint: true
                 ? KitsuneVisualTheme.kitsune.background.opacity(0.42)
                 : Color.white.opacity(0.18),
             opacity: handleOpacity,
@@ -402,7 +401,7 @@ struct AppHubOverlay: View {
 
                 Image(systemName: action.systemImage)
                     .font(.system(size: AppHubMetrics.buttonIconSize, weight: .semibold))
-                    .foregroundColor(accentColorManager.currentAccentColor)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     .rotationEffect(.degrees(isActivating ? -12 : 0))
                     .scaleEffect(isActivating ? 1.16 : 1)
             }

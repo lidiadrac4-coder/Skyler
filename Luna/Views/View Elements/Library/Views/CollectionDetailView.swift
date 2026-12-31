@@ -14,7 +14,6 @@ import UIKit
 
 struct CollectionDetailView: View {
     @ObservedObject var collection: LibraryCollection
-    @StateObject private var accentColorManager = AccentColorManager.shared
 
     @ObservedObject private var contentFilter = TMDBContentFilter.shared
     @Environment(\.heroNamespace) private var heroNamespace
@@ -105,7 +104,7 @@ struct CollectionDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
+        ScrollView(showsIndicators: false) {
             LunaScrollingPageHeading(collection.name, large: true)
             if visibleItems.isEmpty {
                 VStack {
@@ -219,12 +218,11 @@ struct CollectionDetailView: View {
         // modifier's copy does not reach this scroll view).
         .lunaNoScrollEdgeBlur()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .tint(accentColorManager.currentAccentColor)
+        .tint(KitsuneVisualTheme.kitsune.accent)
 #if os(iOS) && !targetEnvironment(macCatalyst)
-        .background(AccentNavigationBarTint(color: UIColor(accentColorManager.currentAccentColor)))
+        .background(AccentNavigationBarTint(color: UIColor(KitsuneVisualTheme.kitsune.accent)))
 #endif
-        // Custom large Kitsune serif heading (collection name);
-        // Classic keeps the system large title.
+        // Custom large Pandora serif heading (collection name).
         .lunaLargePageTitle(collection.name)
         .toolbar(.visible, for: .navigationBar)
         .background(SettingsGradientBackground().ignoresSafeArea())
@@ -262,7 +260,7 @@ struct CollectionDetailView: View {
                     } label: {
                         Image(systemName: isEditing ? "checkmark" : "arrow.up.arrow.down")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(accentColorManager.currentAccentColor)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                             .frame(width: 40, height: 40)
                             .lunaLiquidGlass(in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
                             .contentShape(Circle())
@@ -287,6 +285,11 @@ struct CollectionDetailView: View {
             .aspectRatio(UnifiedPosterGridLayout.aspectRatio, contentMode: .fit)
             .frame(maxWidth: isTvOS ? 220 : .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            // Silver lining: collection-content thumbnail posters only
+            // (bookmark/collection posters carry the same in LibraryView).
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
             .shadow(color: .black.opacity(0.1), radius: 3, x: 0, y: 1)
             .heroSource(id: heroID, namespace: heroNamespace)
             // No title text under the poster: the poster already

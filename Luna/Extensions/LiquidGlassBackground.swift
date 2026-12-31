@@ -79,27 +79,15 @@ extension View {
         }
     }
 
-    /// The single lining every glass surface carries: gold under
-    /// Kitsune, silver only under Classic. Callers must not add a
-    /// second stroke overlay on top of a glass surface — that was
-    /// the double silver+gold lining in Extra Source Settings.
+    /// The single lining every glass surface carries: Pandora gold.
+    /// Callers must not add a second stroke overlay on top of a glass
+    /// surface — that was the double lining in Extra Source Settings.
     static var lunaGlassLining: LinearGradient {
-        if LunaTheme.shared.usesKitsuneTheme {
-            return LinearGradient(
-                colors: [
-                    KitsuneVisualTheme.kitsune.accent.opacity(0.85),
-                    KitsuneVisualTheme.kitsune.border.opacity(0.45),
-                    KitsuneVisualTheme.kitsune.accent.opacity(0.65)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-        return LinearGradient(
+        LinearGradient(
             colors: [
-                Color.white.opacity(0.55),
-                Color.white.opacity(0.12),
-                Color.white.opacity(0.28)
+                KitsuneVisualTheme.kitsune.accent.opacity(0.85),
+                KitsuneVisualTheme.kitsune.border.opacity(0.45),
+                KitsuneVisualTheme.kitsune.accent.opacity(0.65)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing

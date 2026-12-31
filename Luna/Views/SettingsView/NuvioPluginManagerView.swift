@@ -4,7 +4,6 @@ import SwiftUI
 struct NuvioPluginManagerView: View {
     @Environment(\.presentationMode) private var presentationMode
     @StateObject private var manager = NuvioPluginManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
 
     @State private var repositoryURL = ""
@@ -13,7 +12,7 @@ struct NuvioPluginManagerView: View {
     @State private var pendingRemoval: NuvioPluginRepository?
     @State private var isResetConfirmationPresented = false
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
     private var canAdminister: Bool { profileManager.rosterStoreIsReadable && profileManager.activeProfile?.isKidsProfile == false }
 
     var body: some View {
@@ -461,7 +460,6 @@ struct NuvioProviderRow: View {
 struct NuvioRepositoryDetailView: View {
     let repositoryID: String
     @ObservedObject var manager: NuvioPluginManager
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
     @State private var searchText = ""
 #if os(tvOS)
@@ -469,7 +467,7 @@ struct NuvioRepositoryDetailView: View {
     @State private var showRemovalConfirmation = false
 #endif
 
-    private var accent: Color { accentColorManager.currentAccentColor }
+    private var accent: Color { KitsuneVisualTheme.kitsune.accent }
     private var canAdminister: Bool { profileManager.rosterStoreIsReadable && profileManager.activeProfile?.isKidsProfile == false }
 
     private var repository: NuvioPluginRepository? {

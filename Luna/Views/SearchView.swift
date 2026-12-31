@@ -68,7 +68,6 @@ struct SearchView: View {
 
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var contentFilter = TMDBContentFilter.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @Environment(\.lunaVerticalSizeClass) var verticalSizeClass
 
@@ -516,52 +515,29 @@ struct SearchView: View {
     private var browseButtonContent: some View {
         // New design: Liquid Glass catalogue card — gold-ring icon,
         // serif title and glass chevron under Kitsune; neutral glass
-        // under Classic. Real glassEffect on iOS 26 via lunaLiquidGlass.
+        // Real glassEffect on iOS 26 via lunaLiquidGlass.
         HStack(spacing: 14) {
-            if theme.usesKitsuneTheme {
-                KitsuneSettingsIcon(icon: "square.grid.2x2", size: 46)
-            } else {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 44, height: 44)
-                    .lunaLiquidGlass(
-                        in: Circle(),
-                        tint: theme.effectiveAccentColor.opacity(0.45)
-                    )
-            }
+            KitsuneSettingsIcon(icon: "square.grid.2x2", size: 46)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Browse")
-                    .font(theme.usesKitsuneTheme
-                        ? KitsuneVisualTheme.kitsune.headingFont(size: 21)
-                        : .headline)
-                    .foregroundColor(theme.usesKitsuneTheme
-                        ? KitsuneVisualTheme.kitsune.primaryText
-                        : .primary)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 21))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
 
                 Text("Movies, TV Shows & Anime catalogues")
-                    .font(theme.usesKitsuneTheme
-                        ? KitsuneVisualTheme.kitsune.descriptionFont
-                        : .caption)
-                    .foregroundColor(theme.usesKitsuneTheme
-                        ? KitsuneVisualTheme.kitsune.secondaryText
-                        : .secondary)
+                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
             }
 
             Spacer()
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(theme.usesKitsuneTheme
-                    ? KitsuneVisualTheme.kitsune.accent
-                    : .secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                 .frame(width: 30, height: 30)
                 .lunaLiquidGlass(
                     in: Circle(),
-                    tint: theme.usesKitsuneTheme
-                        ? KitsuneVisualTheme.kitsune.accent.opacity(0.18)
-                        : Color.white.opacity(0.10)
+                    tint: KitsuneVisualTheme.kitsune.accent.opacity(0.18)
                 )
         }
         .padding(.horizontal, 16)
@@ -569,16 +545,12 @@ struct SearchView: View {
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .lunaLiquidGlass(
             in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-            tint: theme.usesKitsuneTheme
-                ? Color(red: 0.08, green: 0.09, blue: 0.22).opacity(0.55)
-                : Color.white.opacity(0.08)
+            tint: Color(red: 0.08, green: 0.09, blue: 0.22).opacity(0.55)
         )
         // Single glass layer; gold lining is inside the glass shape
         // and morphs with it on tap.
         .shadow(
-            color: theme.usesKitsuneTheme
-                ? KitsuneVisualTheme.kitsune.accent.opacity(0.18)
-                : Color.black.opacity(0.18),
+            color: KitsuneVisualTheme.kitsune.accent.opacity(0.18),
             radius: 10, x: 0, y: 5
         )
     }
@@ -1401,8 +1373,6 @@ struct BrowseMediaView: View {
 
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var contentFilter = TMDBContentFilter.shared
-    @StateObject private var glassAppearance = LiquidGlassAppearanceSettings.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @Environment(\.lunaVerticalSizeClass) private var verticalSizeClass
 
@@ -2002,7 +1972,6 @@ struct BrowseMediaView: View {
         let types = settingsOnly
             ? BrowseMediaType.allCases
             : BrowseMediaType.available(hideMovies: hideMoviesBrowsingSection)
-        let kitsune = theme.usesKitsuneTheme
         let selectedIndex = types.firstIndex(of: mediaType) ?? 0
         let height: CGFloat = isTvOS ? 64 : 48
         let dragging = mediaTypeDragStartIndex != nil
@@ -2033,7 +2002,7 @@ struct BrowseMediaView: View {
                 return min(types.count - 1, max(0, nearest))
             }()
             ZStack(alignment: .topLeading) {
-                selectionPill(kitsune: kitsune)
+                selectionPill()
                     .frame(width: segmentWidth, height: height - 8)
                     // Stretch/squash while travelling, tab-bar style:
                     // wider and slightly flatter, settling back with
@@ -2059,7 +2028,6 @@ struct BrowseMediaView: View {
                     ForEach(Array(types.enumerated()), id: \.element.id) { index, type in
                         mediaTypeSegment(
                             type,
-                            kitsune: kitsune,
                             highlighted: index == previewIndex
                         )
                         .frame(width: segmentWidth)
@@ -2089,10 +2057,9 @@ struct BrowseMediaView: View {
 #endif
         }
         .frame(height: height)
-        .background(selectorTrack(kitsune: kitsune))
-        .overlay(selectorTrackLining(kitsune: kitsune))
-        .shadow(color: kitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.18)
-                               : Color.black.opacity(0.18),
+        .background(selectorTrack())
+        .overlay(selectorTrackLining())
+        .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.18),
                 radius: 10, x: 0, y: 5)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Type")
@@ -2187,25 +2154,20 @@ struct BrowseMediaView: View {
             }
     }
 
-    private func selectorTrack(kitsune: Bool) -> some View {
+    private func selectorTrack() -> some View {
         Capsule().fill(LinearGradient(
-            colors: kitsune
-                ? [Color(red: 0.10, green: 0.11, blue: 0.26).opacity(0.55),
-                   Color(red: 0.06, green: 0.07, blue: 0.18).opacity(0.45)]
-                : [theme.effectiveGlassColor(classic: glassAppearance.darkBarColor).opacity(0.50),
-                   theme.effectiveGlassColor(classic: glassAppearance.darkBarColor).opacity(0.38)],
+            colors: [Color(red: 0.10, green: 0.11, blue: 0.26).opacity(0.55),
+                   Color(red: 0.06, green: 0.07, blue: 0.18).opacity(0.45)],
             startPoint: .top, endPoint: .bottom))
     }
 
-    private func selectorTrackLining(kitsune: Bool) -> some View {
+    private func selectorTrackLining() -> some View {
         Capsule().strokeBorder(
-            kitsune
-                ? AnyShapeStyle(LinearGradient(
-                    colors: [KitsuneVisualTheme.kitsune.accent.opacity(0.85),
-                             KitsuneVisualTheme.kitsune.border.opacity(0.40),
-                             KitsuneVisualTheme.kitsune.accent.opacity(0.60)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
-                : AnyShapeStyle(Color.white.opacity(0.18)),
+            AnyShapeStyle(LinearGradient(
+                colors: [KitsuneVisualTheme.kitsune.accent.opacity(0.85),
+                         KitsuneVisualTheme.kitsune.border.opacity(0.40),
+                         KitsuneVisualTheme.kitsune.accent.opacity(0.60)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)),
             lineWidth: 0.9
         )
     }
@@ -2214,42 +2176,34 @@ struct BrowseMediaView: View {
     /// gold lining inside the glass shape (lunaLiquidGlass draws
     /// the lining before glassEffect), so glass and lining move as
     /// a single piece. No extra stroke overlay.
-    private func selectionPill(kitsune: Bool) -> some View {
+    private func selectionPill() -> some View {
         Capsule()
             .fill(LinearGradient(
-                colors: kitsune
-                    ? [KitsuneVisualTheme.kitsune.toggleTint.opacity(0.38),
-                       KitsuneVisualTheme.kitsune.accent.opacity(0.24)]
-                    : [theme.effectiveAccentColor.opacity(0.38),
-                       theme.effectiveAccentColor.opacity(0.26)],
+                colors: [KitsuneVisualTheme.kitsune.toggleTint.opacity(0.38),
+                       KitsuneVisualTheme.kitsune.accent.opacity(0.24)],
                 startPoint: .topLeading, endPoint: .bottomTrailing))
             .lunaLiquidGlass(
                 in: Capsule(),
-                tint: kitsune
-                    ? KitsuneVisualTheme.kitsune.toggleTint.opacity(0.45)
-                    : theme.effectiveAccentColor.opacity(0.45),
+                tint: KitsuneVisualTheme.kitsune.toggleTint.opacity(0.45),
                 interactive: true
             )
-            .shadow(color: kitsune ? KitsuneVisualTheme.kitsune.accent.opacity(0.35)
-                                   : Color.black.opacity(0.20),
+            .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.35),
                     radius: 6, x: 0, y: 3)
             .allowsHitTesting(false)
     }
 
-    private func mediaTypeSegmentLabel(_ type: BrowseMediaType, kitsune: Bool, selected: Bool) -> some View {
+    private func mediaTypeSegmentLabel(_ type: BrowseMediaType, selected: Bool) -> some View {
         HStack(spacing: isTvOS ? 10 : 6) {
             Image(systemName: type.systemImage)
                 .font(.system(size: isTvOS ? 22 : 13, weight: .semibold))
             Text(type.rawValue)
-                .font(kitsune
-                    ? KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 24 : 15)
-                    : .system(size: isTvOS ? 24 : 14, weight: .semibold, design: .rounded))
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 24 : 15))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .foregroundColor(selected
-            ? (kitsune ? KitsuneVisualTheme.kitsune.primaryText : .white)
-            : (kitsune ? KitsuneVisualTheme.kitsune.secondaryText : .secondary))
+            ? KitsuneVisualTheme.kitsune.primaryText
+            : KitsuneVisualTheme.kitsune.secondaryText)
         // Labels crossfade colour only; nothing else animates.
         .animation(.easeInOut(duration: 0.2), value: selected)
         .frame(maxWidth: .infinity)
@@ -2264,7 +2218,6 @@ struct BrowseMediaView: View {
     /// highlighted == selected and focus behaviour is unchanged.
     private func mediaTypeSegment(
         _ type: BrowseMediaType,
-        kitsune: Bool,
         highlighted: Bool
     ) -> some View {
         let selected = mediaType == type
@@ -2278,7 +2231,7 @@ struct BrowseMediaView: View {
             }
             selectMediaType(type)
         } label: {
-            mediaTypeSegmentLabel(type, kitsune: kitsune, selected: highlighted)
+            mediaTypeSegmentLabel(type, selected: highlighted)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -2333,7 +2286,7 @@ struct BrowseMediaView: View {
                     if expandedFilterMenu == key {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.caption)
-                            .foregroundColor(theme.usesKitsuneTheme
+                            .foregroundColor(true
                                 ? KitsuneVisualTheme.kitsune.accent : .accentColor)
                             .padding(7)
                     }
@@ -2432,13 +2385,13 @@ struct BrowseMediaView: View {
         .frame(maxHeight: 280)
         .applyLiquidGlassBackground(
             cornerRadius: 14,
-            fallbackFill: theme.effectiveGlassColor(classic: glassAppearance.browseFilterOptionsColor).opacity(0.48),
-            glassTint: theme.effectiveGlassColor(classic: glassAppearance.browseFilterOptionsColor).opacity(0.34)
+            fallbackFill: KitsuneVisualTheme.kitsune.card.opacity(0.48),
+            glassTint: KitsuneVisualTheme.kitsune.card.opacity(0.34)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
-                    theme.usesKitsuneTheme
+                    true
                         ? AnyShapeStyle(LinearGradient(
                             colors: [KitsuneVisualTheme.kitsune.accent.opacity(0.80),
                                      KitsuneVisualTheme.kitsune.border.opacity(0.40)],
@@ -2458,7 +2411,7 @@ struct BrowseMediaView: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Text(title)
-                    .foregroundColor(theme.usesKitsuneTheme
+                    .foregroundColor(true
                         ? (selected ? KitsuneVisualTheme.kitsune.primaryText
                                     : KitsuneVisualTheme.kitsune.secondaryText)
                         : .primary)
@@ -2466,15 +2419,15 @@ struct BrowseMediaView: View {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundColor(theme.usesKitsuneTheme
+                        .foregroundColor(true
                             ? KitsuneVisualTheme.kitsune.accent : .accentColor)
                 }
             }
-            .font(theme.usesKitsuneTheme
+            .font(true
                 ? KitsuneVisualTheme.kitsune.headingFont(size: 16)
                 : .subheadline)
             .background(
-                selected && theme.usesKitsuneTheme
+                selected
                     ? RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(KitsuneVisualTheme.kitsune.toggleTint.opacity(0.22))
                     : nil
@@ -2532,7 +2485,7 @@ struct BrowseMediaView: View {
             .foregroundColor(.primary)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(theme.effectiveGlassColor(classic: glassAppearance.browseFilterButtonColor).opacity(0.46))
+            .background(KitsuneVisualTheme.kitsune.card.opacity(0.46))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(PlainButtonStyle())
@@ -2611,16 +2564,16 @@ struct BrowseMediaView: View {
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
 #if !os(tvOS)
 
-                .background(theme.usesKitsuneTheme
+                .background(true
                     ? KitsuneVisualTheme.kitsune.toggleTint.opacity(0.25)
                     : Color.primary.opacity(0.06))
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(theme.usesKitsuneTheme
+                        .strokeBorder(true
                             ? KitsuneVisualTheme.kitsune.accent.opacity(0.65)
                             : Color.clear, lineWidth: 0.9)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: theme.usesKitsuneTheme ? 18 : 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 #endif
         }
 #if os(tvOS)
@@ -2767,30 +2720,27 @@ struct BrowseMediaView: View {
     }
 
     private func filterChip(title: String, value: String, systemImage: String) -> some View {
-        let kitsune = theme.usesKitsuneTheme
         return HStack(spacing: isTvOS ? 14 : 10) {
-            if kitsune && !isTvOS {
+            if !isTvOS {
                 KitsuneSettingsIcon(icon: systemImage, size: 36)
             } else {
                 Image(systemName: systemImage)
                     .font(.system(size: isTvOS ? 26 : 13, weight: .semibold))
-                    .foregroundColor(kitsune ? KitsuneVisualTheme.kitsune.accent : .primary)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
             }
 
             VStack(alignment: .leading, spacing: isTvOS ? 4 : 1) {
                 Text(title)
-                    .font(kitsune && !isTvOS
+                    .font(!isTvOS
                         ? KitsuneVisualTheme.kitsune.headingFont(size: 13)
-                        : (isTvOS ? .system(size: 26) : .caption2))
-                    .foregroundColor(kitsune
-                        ? KitsuneVisualTheme.kitsune.accent.opacity(0.90) : .secondary)
+                        : .system(size: 26))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.90))
 
                 Text(value)
-                    .font(kitsune && !isTvOS
+                    .font(!isTvOS
                         ? KitsuneVisualTheme.kitsune.headingFont(size: 16)
-                        : (isTvOS ? .system(size: 30, weight: .semibold) : .subheadline.weight(.semibold)))
-                    .foregroundColor(kitsune
-                        ? KitsuneVisualTheme.kitsune.primaryText : .primary)
+                        : .system(size: 30, weight: .semibold))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
             }
@@ -2799,39 +2749,33 @@ struct BrowseMediaView: View {
 
             Image(systemName: "chevron.down")
                 .font(.system(size: isTvOS ? 18 : 10, weight: .bold))
-                .foregroundColor(kitsune
-                    ? KitsuneVisualTheme.kitsune.accent.opacity(0.80) : .secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.80))
         }
         .padding(.horizontal, isTvOS ? 24 : 12)
-        .padding(.vertical, kitsune && !isTvOS ? 8 : 0)
+        .padding(.vertical, !isTvOS ? 8 : 0)
         .frame(maxWidth: .infinity, minHeight: isTvOS ? 96 : 56, alignment: .leading)
         .background {
-            if kitsune {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(LinearGradient(
-                                colors: [Color(red: 0.10, green: 0.11, blue: 0.24).opacity(0.55),
-                                         Color(red: 0.05, green: 0.06, blue: 0.16).opacity(0.65)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(LinearGradient(
-                                colors: [KitsuneVisualTheme.kitsune.accent.opacity(0.75),
-                                         KitsuneVisualTheme.kitsune.border.opacity(0.35)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing),
-                                lineWidth: 0.9)
-                    )
-                    .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.14),
-                            radius: 8, x: 0, y: 4)
-            } else {
-                theme.effectiveGlassColor(classic: glassAppearance.browseFilterChipColor)
-                    .opacity(0.46)
-            }
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [Color(red: 0.10, green: 0.11, blue: 0.24).opacity(0.55),
+                                     Color(red: 0.05, green: 0.06, blue: 0.16).opacity(0.65)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(LinearGradient(
+                            colors: [KitsuneVisualTheme.kitsune.accent.opacity(0.75),
+                                     KitsuneVisualTheme.kitsune.border.opacity(0.35)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing),
+                            lineWidth: 0.9)
+                )
+                .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.14),
+                        radius: 8, x: 0, y: 4)
         }
-        .clipShape(RoundedRectangle(cornerRadius: kitsune ? 18 : (isTvOS ? 18 : 10), style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
 
@@ -3417,7 +3361,6 @@ struct BrowseMediaView: View {
 struct SearchBarLuna: View {
     @Binding var text: String
     var onSearchButtonClicked: () -> Void
-    @StateObject private var glassAppearance = LiquidGlassAppearanceSettings.shared
     @ObservedObject private var theme = LunaTheme.shared
 #if os(macOS)
     @FocusState private var macSearchFocused: Bool
@@ -3470,7 +3413,7 @@ struct SearchBarLuna: View {
         // no clipShape, which would cut the morphing edge off.
         .lunaLiquidGlass(
             in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-            tint: theme.effectiveGlassColor(classic: glassAppearance.lightBarColor).opacity(LiquidGlassAppearanceSettings.defaultLightBarOpacity),
+            tint: KitsuneVisualTheme.kitsune.card.opacity(0.08),
             interactive: true
         )
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

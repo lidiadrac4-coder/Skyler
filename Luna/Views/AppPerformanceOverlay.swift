@@ -6,7 +6,6 @@ import Darwin
 
 struct AppPerformanceOverlayPresentation: ViewModifier {
     let startupReady: Bool
-    let splashVisible: Bool
     let appMode: String
     let modeSwitchActive: Bool
 
@@ -67,7 +66,6 @@ struct AppPerformanceOverlayPresentation: ViewModifier {
             surface: AppPerformanceRuntimeContext.shared.surface,
             appMode: appMode,
             startupPhase: startupReady ? "ready" : "hydrating",
-            splashVisible: splashVisible,
             reduceMotion: reduceMotion,
             modeSwitchActive: modeSwitchActive
         )
@@ -86,7 +84,6 @@ struct AppPerformanceOverlayPresentation: ViewModifier {
             String(scenePhase == .active),
             String(playerCoversInterface),
             String(startupReady),
-            String(splashVisible),
             appMode,
             String(modeSwitchActive),
             String(reduceMotion)
@@ -107,12 +104,11 @@ struct AppPerformanceLogContext: Equatable {
     let surface: String
     let appMode: String
     let startupPhase: String
-    let splashVisible: Bool
     let reduceMotion: Bool
     let modeSwitchActive: Bool
 
     var fields: String {
-        "surface=\(surface) mode=\(appMode) startup=\(startupPhase) splash=\(splashVisible ? 1 : 0) reduceMotion=\(reduceMotion ? 1 : 0) modeSwitch=\(modeSwitchActive ? 1 : 0)"
+        "surface=\(surface) mode=\(appMode) startup=\(startupPhase) reduceMotion=\(reduceMotion ? 1 : 0) modeSwitch=\(modeSwitchActive ? 1 : 0)"
     }
 }
 

@@ -5,78 +5,13 @@ import UIKit
 import AppKit
 #endif
 
-enum AtmosphereStyle: String, CaseIterable, Identifiable {
-    case gradient
-    case multiGradient
-    // Kept for migrating older profiles; Aurora and Ember are palette choices,
-    // not background rendering modes.
-    case aurora
-    case ember
-    case solid
-
-    static let selectableCases: [AtmosphereStyle] = [.gradient, .multiGradient, .solid]
-    static var allCases: [AtmosphereStyle] { selectableCases }
-
-    static func sanitized(_ rawValue: String?, fallback: AtmosphereStyle = .gradient) -> AtmosphereStyle {
-        guard let rawValue, let style = AtmosphereStyle(rawValue: rawValue) else { return fallback }
-        switch style {
-        case .aurora, .ember:
-            return .multiGradient
-        case .gradient, .multiGradient, .solid:
-            return style
-        }
-    }
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .gradient: return "Classic Gradient"
-        case .multiGradient: return "Multi Gradient"
-        case .aurora: return "Aurora"
-        case .ember: return "Ember"
-        case .solid: return "Solid Colour"
-        }
-    }
-
-    var isMultiGradient: Bool {
-        switch self {
-        case .multiGradient, .aurora, .ember:
-            return true
-        case .gradient, .solid:
-            return false
-        }
-    }
-}
-
-enum AtmosphereSolidColorSource: String, CaseIterable, Identifiable {
-    case dominant
-    case custom
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .dominant: return "Poster Dominant"
-        case .custom: return "Custom Color"
-        }
-    }
-}
-
-
 class LunaTheme: ObservableObject {
     static let shared = LunaTheme()
 
     private var isReloadingForProfileSwitch = false
 
-    @Published var visualThemeRaw: String {
-        didSet {
-            guard !isReloadingForProfileSwitch else { return }
-            ProfileSettingsStore.active.set(visualThemeRaw, forKey: KitsuneVisualTheme.storageKey)
-        }
-    }
-
-    var usesKitsuneTheme: Bool { visualThemeRaw == KitsuneVisualTheme.kitsune.rawValue }
+    /// Pandora is the only theme; stored Classic values are
+    /// migrated away in init/reload.
 
     // MARK: Custom background image
 
@@ -84,7 +19,7 @@ class LunaTheme: ObservableObject {
     static let customBackgroundRevisionKey = "luna.customBackground.revision"
 
     /// When true (and the imported file still exists) the custom image
-    /// replaces the Kitsune/Classic backdrop everywhere
+    /// replaces the Pandora backdrop everywhere
     /// KitsuneAppBackdrop is used. Selection persists per profile in
     /// ProfileSettingsStore.active; the image file itself lives in the
     /// app container (Application Support/Luna/CustomBackground).
@@ -130,7 +65,7 @@ class LunaTheme: ObservableObject {
     }
 
     /// Delete the imported image and fall back to the currently
-    /// selected Kitsune/Classic theme backdrop.
+    /// Pandora theme backdrop.
     func removeCustomBackground() {
         CustomBackgroundImageStore.remove()
         customBackgroundEnabled = false
@@ -138,317 +73,74 @@ class LunaTheme: ObservableObject {
     }
 
     /// Keep the imported image but stop using it (reset to the
-    /// Kitsune/Classic backdrop). Re-selecting it later needs no
+    /// Pandora backdrop). Re-selecting it later needs no
     /// re-import.
     func resetToThemeBackground() {
         customBackgroundEnabled = false
     }
 
-    /// Accent and Liquid Glass colors are Classic-only customization:
-    /// their pickers are hidden under Kitsune, so consumers must not
-    /// apply the stored Classic values there. Views using these helpers
-    /// should observe LunaTheme.shared (and the Classic color
-    /// managers) so switching theme or color re-renders them.
     var effectiveAccentColor: Color {
-        usesKitsuneTheme
-            ? KitsuneVisualTheme.kitsune.accent
-            : AccentColorManager.shared.currentAccentColor
-    }
-
-    /// Kitsune glass/bar surfaces use the Kitsune card color; callers
-    /// keep applying their existing opacity to the returned color.
-    func effectiveGlassColor(classic: Color) -> Color {
-        usesKitsuneTheme ? KitsuneVisualTheme.kitsune.card : classic
-    }
-
-    @Published var settingsGradientColor: Color {
-        didSet { guard !isReloadingForProfileSwitch else { return }; saveColor(settingsGradientColor, key: "eclipseThemeGradientColor") }
-    }
-
-    @Published var atmosphereStyle: AtmosphereStyle {
-        didSet { guard !isReloadingForProfileSwitch else { return }; ProfileSettingsStore.active.set(atmosphereStyle.rawValue, forKey: "atmosphereStyle") }
-    }
-
-    @Published var atmosphereSolidColorSource: AtmosphereSolidColorSource {
-        didSet { guard !isReloadingForProfileSwitch else { return }; ProfileSettingsStore.active.set(atmosphereSolidColorSource.rawValue, forKey: "atmosphereSolidColorSource") }
-    }
-
-    @Published var atmosphereSolidColor: Color {
-        didSet { guard !isReloadingForProfileSwitch else { return }; saveColor(atmosphereSolidColor, key: "atmosphereSolidColor") }
-    }
-
-    @Published var appearancePaletteRaw: String {
-        didSet { guard !isReloadingForProfileSwitch else { return }; ProfileSettingsStore.active.set(appearancePaletteRaw, forKey: AppearanceConfig.paletteKey) }
-    }
-
-    @Published var bleedStrength: Double {
-        didSet { guard !isReloadingForProfileSwitch else { return }; ProfileSettingsStore.active.set(bleedStrength, forKey: AppearanceConfig.bleedStrengthKey) }
-    }
-
-    @Published var backgroundIntensity: Double {
-        didSet { guard !isReloadingForProfileSwitch else { return }; ProfileSettingsStore.active.set(backgroundIntensity, forKey: AppearanceConfig.backgroundIntensityKey) }
-    }
-
-    @Published var atmosphereMotion: Double {
-        didSet { guard !isReloadingForProfileSwitch else { return }; ProfileSettingsStore.active.set(atmosphereMotion, forKey: AppearanceConfig.motionKey) }
-    }
-
-    @Published var customPaletteColors: [Color] {
-        didSet {
-            guard !isReloadingForProfileSwitch else { return }
-            if let data = AppearanceConfig.encodeColors(customPaletteColors) {
-                ProfileSettingsStore.active.set(data, forKey: AppearanceConfig.customColorsKey)
-            }
-        }
+        KitsuneVisualTheme.kitsune.accent
     }
 
     let cardCornerRadius: CGFloat = 16
 
-    var backgroundBase: Color {
-        if usesKitsuneTheme { return KitsuneVisualTheme.kitsune.background }
-        #if !os(tvOS)
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            return Color(red: 0.070, green: 0.060, blue: 0.095)
-        }
-        #endif
-        return Color(red: 0.08, green: 0.08, blue: 0.08)
-    }
+    var backgroundBase: Color { KitsuneVisualTheme.kitsune.background }
 
-    var cardBackground: Color {
-        if usesKitsuneTheme { return KitsuneVisualTheme.kitsune.card }
-        #if !os(tvOS)
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            return Color(red: 0.12, green: 0.105, blue: 0.17).opacity(0.72)
-        }
-        #endif
-        return Color.white.opacity(0.08)
-    }
+    var cardBackground: Color { KitsuneVisualTheme.kitsune.card }
 
-    var separatorColor: Color {
-        if usesKitsuneTheme { return KitsuneVisualTheme.kitsune.border.opacity(0.55) }
-        #if !os(tvOS)
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            return Color.white.opacity(0.10)
-        }
-        #endif
-        return Color.white.opacity(0.12)
-    }
+    var separatorColor: Color { KitsuneVisualTheme.kitsune.border.opacity(0.55) }
 
-    var sectionHeaderColor: Color {
-        if usesKitsuneTheme { return KitsuneVisualTheme.kitsune.secondaryText }
-        #if !os(tvOS)
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            return Color.white.opacity(0.58)
-        }
-        #endif
-        return Color.white.opacity(0.5)
-    }
-
-    static let gradientPresets: [(name: String, color: Color)] = [
-        ("Purple", Color(red: 0.25, green: 0.12, blue: 0.45)),
-        ("Blue", Color(red: 0.10, green: 0.15, blue: 0.40)),
-        ("Teal", Color(red: 0.08, green: 0.28, blue: 0.30)),
-        ("Red", Color(red: 0.38, green: 0.10, blue: 0.12)),
-        ("Green", Color(red: 0.10, green: 0.28, blue: 0.14))
-    ]
+    var sectionHeaderColor: Color { KitsuneVisualTheme.kitsune.secondaryText }
 
     private init() {
-        AppearanceConfig.migrateIfNeeded()
-        let styleRaw = ProfileSettingsStore.active.string(forKey: "atmosphereStyle") ?? Self.defaultAtmosphereStyle.rawValue
-        let sourceRaw = ProfileSettingsStore.active.string(forKey: "atmosphereSolidColorSource") ?? AtmosphereSolidColorSource.dominant.rawValue
-        self.visualThemeRaw = ProfileSettingsStore.active.string(forKey: KitsuneVisualTheme.storageKey) ?? KitsuneVisualTheme.defaultValue.rawValue
+        Self.migrateRemovedAppearanceSettings(in: ProfileSettingsStore.active)
         self.customBackgroundEnabled = ProfileSettingsStore.active.bool(forKey: Self.customBackgroundEnabledKey)
         self.customBackgroundRevision = ProfileSettingsStore.active.integer(forKey: Self.customBackgroundRevisionKey)
-        self.settingsGradientColor = Self.loadColor(key: "eclipseThemeGradientColor") ?? Self.gradientPresets[0].color
-        self.atmosphereStyle = AtmosphereStyle.sanitized(styleRaw)
-        self.atmosphereSolidColorSource = AtmosphereSolidColorSource(rawValue: sourceRaw) ?? .dominant
-        self.atmosphereSolidColor = Self.loadColor(key: "atmosphereSolidColor") ?? Self.gradientPresets[0].color
-
-        let defaults = ProfileSettingsStore.active
-        self.appearancePaletteRaw = defaults.string(forKey: AppearanceConfig.paletteKey) ?? AtmospherePaletteID.defaultValue.rawValue
-        self.bleedStrength = defaults.object(forKey: AppearanceConfig.bleedStrengthKey) != nil
-            ? AppearanceConfig.clampBleed(defaults.double(forKey: AppearanceConfig.bleedStrengthKey))
-            : AppearanceConfig.defaultBleedStrength
-        self.backgroundIntensity = defaults.object(forKey: AppearanceConfig.backgroundIntensityKey) != nil
-            ? AppearanceConfig.clampIntensity(defaults.double(forKey: AppearanceConfig.backgroundIntensityKey))
-            : AppearanceConfig.defaultBackgroundIntensity
-        self.atmosphereMotion = defaults.object(forKey: AppearanceConfig.motionKey) != nil
-            ? AppearanceConfig.clampMotion(defaults.double(forKey: AppearanceConfig.motionKey))
-            : AppearanceConfig.defaultMotion
-        self.customPaletteColors = AppearanceConfig.decodeColors(defaults.data(forKey: AppearanceConfig.customColorsKey))
-            ?? AppearanceConfig.defaultCustomColors
     }
 
     func reloadForActiveProfile() {
         isReloadingForProfileSwitch = true
         defer { isReloadingForProfileSwitch = false }
         let defaults = ProfileSettingsStore.active
-        visualThemeRaw = defaults.string(forKey: KitsuneVisualTheme.storageKey) ?? KitsuneVisualTheme.defaultValue.rawValue
+        Self.migrateRemovedAppearanceSettings(in: defaults)
         customBackgroundEnabled = defaults.bool(forKey: Self.customBackgroundEnabledKey)
         customBackgroundRevision = defaults.integer(forKey: Self.customBackgroundRevisionKey)
-        let styleRaw = defaults.string(forKey: "atmosphereStyle") ?? Self.defaultAtmosphereStyle.rawValue
-        let sourceRaw = defaults.string(forKey: "atmosphereSolidColorSource") ?? AtmosphereSolidColorSource.dominant.rawValue
-        settingsGradientColor = Self.loadColor(key: "eclipseThemeGradientColor") ?? Self.gradientPresets[0].color
-        atmosphereStyle = AtmosphereStyle.sanitized(styleRaw)
-        atmosphereSolidColorSource = AtmosphereSolidColorSource(rawValue: sourceRaw) ?? .dominant
-        atmosphereSolidColor = Self.loadColor(key: "atmosphereSolidColor") ?? Self.gradientPresets[0].color
-        appearancePaletteRaw = defaults.string(forKey: AppearanceConfig.paletteKey)
-            ?? AtmospherePaletteID.defaultValue.rawValue
-        bleedStrength = defaults.object(forKey: AppearanceConfig.bleedStrengthKey) != nil
-            ? AppearanceConfig.clampBleed(defaults.double(forKey: AppearanceConfig.bleedStrengthKey))
-            : AppearanceConfig.defaultBleedStrength
-        backgroundIntensity = defaults.object(forKey: AppearanceConfig.backgroundIntensityKey) != nil
-            ? AppearanceConfig.clampIntensity(defaults.double(forKey: AppearanceConfig.backgroundIntensityKey))
-            : AppearanceConfig.defaultBackgroundIntensity
-        atmosphereMotion = defaults.object(forKey: AppearanceConfig.motionKey) != nil
-            ? AppearanceConfig.clampMotion(defaults.double(forKey: AppearanceConfig.motionKey))
-            : AppearanceConfig.defaultMotion
-        customPaletteColors = AppearanceConfig.decodeColors(defaults.data(forKey: AppearanceConfig.customColorsKey))
-            ?? AppearanceConfig.defaultCustomColors
     }
 
-    @MainActor
-    func reloadMediaAppearanceFromDefaults() {
-        let defaults = ProfileSettingsStore.active
-        let styleRaw = defaults.string(forKey: "atmosphereStyle") ?? Self.defaultAtmosphereStyle.rawValue
-        atmosphereStyle = AtmosphereStyle.sanitized(styleRaw, fallback: Self.defaultAtmosphereStyle)
-
-        let paletteRaw = defaults.string(forKey: AppearanceConfig.paletteKey) ?? AtmospherePaletteID.defaultValue.rawValue
-        appearancePaletteRaw = paletteRaw
-        bleedStrength = defaults.object(forKey: AppearanceConfig.bleedStrengthKey) != nil
-            ? AppearanceConfig.clampBleed(defaults.double(forKey: AppearanceConfig.bleedStrengthKey))
-            : AppearanceConfig.defaultBleedStrength
-        backgroundIntensity = defaults.object(forKey: AppearanceConfig.backgroundIntensityKey) != nil
-            ? AppearanceConfig.clampIntensity(defaults.double(forKey: AppearanceConfig.backgroundIntensityKey))
-            : AppearanceConfig.defaultBackgroundIntensity
-        atmosphereMotion = defaults.object(forKey: AppearanceConfig.motionKey) != nil
-            ? AppearanceConfig.clampMotion(defaults.double(forKey: AppearanceConfig.motionKey))
-            : AppearanceConfig.defaultMotion
-    }
-
-    private static var defaultAtmosphereStyle: AtmosphereStyle {
-        #if !os(tvOS)
-        return ExperimentalFeatureState.isEnabledAtLaunch ? .multiGradient : .gradient
-        #else
-        return .gradient
-        #endif
-    }
-
-    func atmosphereColor(dominant: Color) -> Color {
-        // Under Kitsune the illustrated backdrop replaces the regular
-        // atmosphere everywhere, including hero fades that blend into
-        // this colour, so never leak the Classic solid/dominant colour.
-        if usesKitsuneTheme { return KitsuneVisualTheme.kitsune.background }
-        return atmosphereSolidColorSource == .custom ? atmosphereSolidColor : dominant
-    }
-
-    func scopedGradientColor() -> Color {
-        settingsGradientColor
-    }
-
-    func scopedAtmosphereStyle() -> AtmosphereStyle {
-        atmosphereStyle
-    }
-
-    func scopedAtmosphereColor(dominant: Color) -> Color {
-        atmosphereColor(dominant: dominant)
-    }
-
-    func scopedPaletteID() -> AtmospherePaletteID {
-        let palette = AtmospherePaletteID.from(appearancePaletteRaw)
-#if os(tvOS)
-
-        return palette == .custom ? .defaultValue : palette
-#else
-        return palette
-#endif
-    }
-
-    func scopedCustomColors() -> [Color] {
-        customPaletteColors
-    }
-
-    func scopedPalette() -> AtmospherePalette {
-        AppearancePalettes.resolved(
-            id: scopedPaletteID(),
-            customColors: scopedCustomColors()
-        )
-    }
-
-    func scopedBleedStrength() -> Double {
-        AppearanceConfig.clampBleed(bleedStrength)
-    }
-
-    func scopedBackgroundIntensity() -> Double {
-        AppearanceConfig.clampIntensity(backgroundIntensity)
-    }
-
-    func scopedMotion() -> Double {
-        AppearanceConfig.clampMotion(atmosphereMotion)
-    }
-
-    func atmosphereBackgroundMode() -> AtmosphereBackgroundMode {
-        switch scopedAtmosphereStyle() {
-        case .solid: return .solid
-        case .gradient: return .classicGradient
-        case .multiGradient, .aurora, .ember: return .multiGradient
+    /// Classic/Interface/Animation/Startup settings were removed.
+    /// Clear their stored values so an old Classic profile lands on
+    /// Pandora and stale values cannot hide the native background.
+    /// Custom background keys are intentionally preserved.
+    static func migrateRemovedAppearanceSettings(in defaults: UserDefaults) {
+        for key in [
+            KitsuneVisualTheme.storageKey,
+            "appearancePalette", "appearanceBackgroundIntensity", "appearanceMotion",
+            "appearanceCustomColors", "appearanceBleedStrength",
+            "atmosphereStyle", "atmosphereSolidColorSource", "atmosphereSolidColor",
+            "accentColor", "eclipseThemeGradientColor", "selectedAppearance",
+            "liquidGlassDarkBarColor", "liquidGlassLightBarColor", "liquidGlassBottomBarColor",
+            "browseFilterChipColor", "browseFilterButtonColor", "browseFilterOptionsColor",
+            "homeAnimatedBackgroundEnabled", "homeAnimatedBackgroundQuality",
+            "homeAnimatedBackgroundFrameRate", "homeAnimatedBackgroundParticleColor",
+            "homeAnimatedBackgroundCustomParticleColorData", "detailAnimatedBackgroundEnabled",
+            "downloadsAnimatedBackgroundEnabled", "modeSwitchAnimationEnabled",
+            "experimentalFeaturesEnabled", "experimentalFeaturesLastChangedAt",
+            "experimentalMultiGradientPalette", "experimentalGradientBaseDarkness",
+            "experimentalGradientAccentIntensity", "experimentalGradientScrollMotion",
+            "experimentalGradientUseCustomColors", "experimentalGradientColorA",
+            "experimentalGradientColorB", "experimentalGradientColorC",
+            "hideSplashScreen", "splashScreenEnabled", "splashScreenMinimumDuration",
+            "splashScreenMaximumDuration", "openAppInLibrary"
+        ] {
+            defaults.removeObject(forKey: key)
         }
-    }
-
-    func atmosphereInput(
-        dominant: Color?,
-        hasHeroBleed: Bool,
-        heroHeight: CGFloat,
-        fadeDistance: CGFloat
-    ) -> AtmosphereInput {
-        let usableDominant = Self.usableDominant(dominant)
-        let mode = atmosphereBackgroundMode()
-        let style = scopedAtmosphereStyle()
-        let palette = scopedPalette()
-        let paletteAccent = palette.topWash
-        let classicColor: Color
-        switch mode {
-        case .solid:
-            classicColor = scopedAtmosphereColor(dominant: usableDominant ?? paletteAccent)
-        case .classicGradient, .multiGradient:
-            classicColor = paletteAccent
+        // Device-scoped removed keys.
+        for key in ["experimentalFeaturesEnabled", "experimentalFeaturesLastChangedAt",
+                    "splashScreenEnabled", "splashScreenMinimumDuration",
+                    "splashScreenMaximumDuration", "openAppInLibrary"] {
+            ProfileSettingsStore.device.removeObject(forKey: key)
         }
-        return AtmosphereInput(
-            mode: mode,
-            style: style,
-            palette: palette,
-            classicColor: classicColor,
-            baseColor: palette.mesh.last ?? backgroundBase,
-            dominant: hasHeroBleed ? usableDominant : nil,
-            hasHeroBleed: hasHeroBleed,
-            heroHeight: heroHeight,
-            fadeDistance: fadeDistance,
-            bleedStrength: scopedBleedStrength(),
-            backgroundIntensity: scopedBackgroundIntensity(),
-            motion: scopedMotion()
-        )
-    }
-
-    func atmosphereBackdropColor() -> Color {
-        if usesKitsuneTheme { return KitsuneVisualTheme.kitsune.background }
-        let intensity = scopedBackgroundIntensity()
-        let palette = scopedPalette()
-        switch atmosphereBackgroundMode() {
-        case .solid:
-            return scopedAtmosphereColor(dominant: palette.topWash)
-        case .classicGradient:
-            return palette.topWash.atmosphereScaled(intensity)
-        case .multiGradient:
-            let base = palette.mesh.indices.contains(4) ? palette.mesh[4] : backgroundBase
-            return base.atmosphereScaled(intensity)
-        }
-    }
-
-    func heroBlendColor(dominant: Color?) -> Color {
-        // Hero overlays blend into the Kitsune backdrop under Kitsune,
-        // not into the poster's extracted colour.
-        if usesKitsuneTheme { return KitsuneVisualTheme.kitsune.background }
-        return Self.usableDominant(dominant) ?? atmosphereBackdropColor()
     }
 
     static func usableDominant(_ color: Color?) -> Color? {
@@ -463,25 +155,6 @@ class LunaTheme: ObservableObject {
         #endif
     }
 
-    private func saveColor(_ color: Color, key: String) {
-        do {
-            let data = try PortableColorArchive.data(for: UIColor(color), requiringSecureCoding: true)
-            ProfileSettingsStore.active.set(data, forKey: key)
-        } catch {
-
-        }
-    }
-
-    private static func loadColor(key: String) -> Color? {
-        guard let data = ProfileSettingsStore.active.data(forKey: key),
-              !data.isEmpty else { return nil }
-        do {
-            if let uiColor = try PortableColorArchive.color(from: data) {
-                return Color(uiColor)
-            }
-        } catch { }
-        return nil
-    }
 }
 
 
@@ -492,9 +165,8 @@ class LunaTheme: ObservableObject {
 /// as the first element of the page's ScrollView/List/Form content;
 /// `lunaPageTitle`/`lunaLargePageTitle` keep the navigation title
 /// only for the back-button label/accessibility and hide the pinned
-/// bar title. Kitsune keeps the Georgia cream-to-gold serif (with
-/// the ornament divider on small headings); Classic gets a plain
-/// bold heading in the same place. iOS only: tvOS/macOS keep their
+/// bar title. Pandora keeps the Georgia cream-to-gold serif with
+/// the ornament divider on small headings. iOS only: tvOS/macOS keep their
 /// system/TV titles, so this renders nothing there.
 struct LunaScrollingPageHeading: View {
     let title: Text
@@ -519,27 +191,23 @@ struct LunaScrollingPageHeading: View {
 #if os(iOS)
         VStack(alignment: .leading, spacing: large ? 0 : 3) {
             title
-                .font(theme.usesKitsuneTheme
-                    ? KitsuneVisualTheme.kitsune.headingFont(size: large ? 34 : 23)
-                    : .system(size: large ? 34 : 22, weight: .bold))
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: large ? 34 : 23))
                 .foregroundStyle(
-                    theme.usesKitsuneTheme
-                        ? AnyShapeStyle(LinearGradient(
-                            colors: [
-                                KitsuneVisualTheme.kitsune.primaryText,
-                                KitsuneVisualTheme.kitsune.accent
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ))
-                        : AnyShapeStyle(Color.primary)
+                    AnyShapeStyle(LinearGradient(
+                        colors: [
+                            KitsuneVisualTheme.kitsune.primaryText,
+                            KitsuneVisualTheme.kitsune.accent
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
                 )
                 .lineLimit(large ? 2 : 1)
                 .minimumScaleFactor(0.7)
-                .shadow(color: Color.black.opacity(theme.usesKitsuneTheme ? 0.75 : 0), radius: 5, x: 0, y: 2)
-                .shadow(color: Color(red: 0.05, green: 0.05, blue: 0.16).opacity(theme.usesKitsuneTheme ? 0.9 : 0), radius: 12, x: 0, y: 0)
+                .shadow(color: Color.black.opacity(0.75), radius: 5, x: 0, y: 2)
+                .shadow(color: Color(red: 0.05, green: 0.05, blue: 0.16).opacity(0.9), radius: 12, x: 0, y: 0)
                 .accessibilityAddTraits(.isHeader)
-            if !large && theme.usesKitsuneTheme {
+            if !large {
                 // Ornament divider from the reference design:
                 // hairline — diamond — hairline under the heading.
                 HStack(spacing: 6) {
@@ -684,8 +352,7 @@ struct KitsuneBackButtonModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
 #if os(iOS)
-        if theme.usesKitsuneTheme {
-            content
+        content
                 // Probe first: only hide the system (white) chevron
                 // and draw the gold one when this page was actually
                 // pushed, so root tab/sheet pages get no stray back
@@ -706,7 +373,7 @@ struct KitsuneBackButtonModifier: ViewModifier {
                         }
                     }
                 }
-                // Hidden unconditionally under Kitsune, not only once
+                // Hidden unconditionally, not only once
                 // the probe reports: before it does, the system back
                 // button rendered in its silver shared capsule over
                 // the gold one on deeper settings/Browsing pages
@@ -746,9 +413,6 @@ struct KitsuneBackButtonModifier: ViewModifier {
                     }
                     .lunaHideSharedToolbarBackground()
                 }
-        } else {
-            content
-        }
 #else
         content
 #endif
@@ -821,7 +485,38 @@ private struct NavigationDepthProbe: UIViewControllerRepresentable {
 }
 #endif
 
+enum LunaScrollIndicatorAppearance {
+    static func hide() {
+#if canImport(UIKit) && !os(tvOS)
+        UIScrollView.appearance().showsVerticalScrollIndicator = false
+        UIScrollView.appearance().showsHorizontalScrollIndicator = false
+        UITableView.appearance().showsVerticalScrollIndicator = false
+        UITableView.appearance().showsHorizontalScrollIndicator = false
+        UICollectionView.appearance().showsVerticalScrollIndicator = false
+        UICollectionView.appearance().showsHorizontalScrollIndicator = false
+        UITextView.appearance().showsVerticalScrollIndicator = false
+        UITextView.appearance().showsHorizontalScrollIndicator = false
+#endif
+    }
+}
+
 extension View {
+    /// The white scroll-indicator line is removed app-wide. This is an
+    /// environment-style modifier for SwiftUI ScrollView/List/TextEditor;
+    /// LunaScrollIndicatorAppearance covers UIKit scroll views, and the
+    /// few explicit UIKit/WKWebView surfaces set their own flags too.
+    @ViewBuilder
+    func lunaHideScrollIndicators() -> some View {
+#if os(iOS) || os(tvOS)
+        if #available(iOS 16.0, tvOS 16.0, *) {
+            self.scrollIndicators(.hidden)
+        } else {
+            self
+        }
+#else
+        self
+#endif
+    }
 
     func lunaKitsuneBackButton(showsBackButton: Bool? = nil) -> some View {
         modifier(KitsuneBackButtonModifier(showsBackButton: showsBackButton))
@@ -849,17 +544,18 @@ extension View {
     }
 
     @ViewBuilder
-    func lunaBackground(allowsAnimatedBackground: Bool = true) -> some View {
+    func lunaBackground() -> some View {
         self
+            .lunaHideScrollIndicators()
             .lunaNoScrollEdgeBlur()
             .background(
-                GlobalGradientBackground(allowsAnimatedBackground: allowsAnimatedBackground)
+                GlobalGradientBackground()
                     .ignoresSafeArea()
             )
     }
 
-    func lunaGradientBackground(allowsAnimatedBackground: Bool = true) -> some View {
-        self.modifier(LunaAutoGradientModifier(allowsAnimatedBackground: allowsAnimatedBackground))
+    func lunaGradientBackground() -> some View {
+        self.modifier(LunaAutoGradientModifier())
     }
 
     @ViewBuilder
@@ -956,17 +652,18 @@ extension View {
         #endif
     }
 
-    func lunaSettingsStyle(allowsAnimatedBackground: Bool = true) -> some View {
+    func lunaSettingsStyle() -> some View {
         // No back button here: lunaPageTitle/lunaLargePageTitle already
         // install exactly one gold back button. Adding it here too put
         // two chevrons in one glass capsule on every settings page
         // (screenshot 2026-12-29).
         self
+            .lunaHideScrollIndicators()
             .kitsuneToggleStyleIfNeeded()
             .textFieldStyle(LunaLiquidGlassTextFieldStyle())
             .lunaNoScrollEdgeBlur()
             .lunaHideScrollBackground()
-            .lunaGradientBackground(allowsAnimatedBackground: allowsAnimatedBackground)
+            .lunaGradientBackground()
             .lunaDarkToolbar()
             .modifier(LunaNavigationBarTintModifier())
     }
@@ -974,8 +671,7 @@ extension View {
     @ViewBuilder
     func lunaExperimentalSettingsRows() -> some View {
         #if os(iOS)
-        if LunaTheme.shared.usesKitsuneTheme {
-            self
+        self
                 // Plain style: inset-grouped draws an opaque black
                 // section card over the glass row backgrounds
                 // (screenshots: Extra Source / Age Filters).
@@ -996,28 +692,6 @@ extension View {
                     )
                         .padding(.vertical, 4)
                 )
-        } else if ExperimentalFeatureState.isEnabledAtLaunch {
-            self
-                .listRowSeparator(.hidden)
-                .listRowBackground(
-                    LunaLiquidGlassSurface(
-                        shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                        tint: Color(red: 0.12, green: 0.10, blue: 0.18).opacity(0.50),
-                        realGlass: true
-                    )
-                        .padding(.vertical, 3)
-                )
-        } else {
-            self
-                .listRowBackground(
-                    LunaLiquidGlassSurface(
-                        shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                        tint: Color.white.opacity(0.05),
-                        realGlass: true
-                    )
-                    .padding(.vertical, 3)
-                )
-        }
         #else
         self
         #endif
@@ -1038,13 +712,12 @@ extension View {
 }
 
 private struct LunaAutoGradientModifier: ViewModifier {
-    var allowsAnimatedBackground: Bool
 
     func body(content: Content) -> some View {
         content
             .coordinateSpace(name: "lunaGradientScroll")
             .background(
-                SettingsGradientBackground(allowsAnimatedBackground: allowsAnimatedBackground)
+                SettingsGradientBackground()
                     .ignoresSafeArea()
             )
     }
@@ -1061,12 +734,8 @@ private struct TVPageTitleModifier: ViewModifier {
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 title
-                    .font(theme.usesKitsuneTheme
-                        ? KitsuneVisualTheme.kitsune.headingFont(size: 38)
-                        : .system(size: 38, weight: .semibold))
-                    .foregroundStyle(theme.usesKitsuneTheme
-                        ? KitsuneVisualTheme.kitsune.primaryText
-                        : Color.white.opacity(0.88))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 38))
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
                     .multilineTextAlignment(.leading)
@@ -1074,11 +743,9 @@ private struct TVPageTitleModifier: ViewModifier {
                     .frame(height: 96)
                     .padding(.horizontal, 16)
                     .background(
-                        // Transparent under Kitsune so the illustrated
-                        // backdrop shows behind the title.
-                        (theme.usesKitsuneTheme
-                            ? Color.clear
-                            : Color(red: 0.035, green: 0.035, blue: 0.045))
+                        // Transparent so the illustrated backdrop
+                        // shows behind the title.
+                        Color.clear
                             .ignoresSafeArea(edges: [.top, .horizontal])
                     )
                     .accessibilityAddTraits(.isHeader)

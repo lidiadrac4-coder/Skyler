@@ -117,7 +117,6 @@ struct LibraryView: View {
     }
 #endif
 
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var libraryManager = LibraryManager.shared
 
     @ObservedObject private var contentFilter = TMDBContentFilter.shared
@@ -149,19 +148,19 @@ struct LibraryView: View {
             NavigationStack {
                 libraryContent
             }
-            .tint(accentColorManager.currentAccentColor)
+            .tint(KitsuneVisualTheme.kitsune.accent)
         } else {
             NavigationView {
                 libraryContent
             }
-            .tint(accentColorManager.currentAccentColor)
+            .tint(KitsuneVisualTheme.kitsune.accent)
             .providerNavigationStyle()
         }
 #endif
     }
 
     private var libraryContent: some View {
-        ScrollView {
+        ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 28) {
                 // In-flow heading: scrolls away with the content
                 // instead of following over the posters.
@@ -176,8 +175,8 @@ struct LibraryView: View {
         }
         .lunaNoScrollEdgeBlur()
         .background(SettingsGradientBackground().ignoresSafeArea())
-        // Custom large Kitsune serif heading; the system large title
-        // rendered bold sans. Classic keeps the large title.
+        // Custom large Pandora serif heading; the system large title
+        // rendered bold sans.
         .lunaLargePageTitle("Library")
         .toolbar(.visible, for: .navigationBar)
 
@@ -192,7 +191,7 @@ struct LibraryView: View {
                         } label: {
                             Image(systemName: isEditing ? "checkmark" : "arrow.up.arrow.down")
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(accentColorManager.currentAccentColor)
+                                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                                 .frame(width: 40, height: 40)
                                 .lunaLiquidGlass(in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
                                 .contentShape(Circle())
@@ -204,7 +203,7 @@ struct LibraryView: View {
                     Button { showingCreateSheet = true } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(accentColorManager.currentAccentColor)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                             .frame(width: 40, height: 40)
                             .lunaLiquidGlass(in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
                             .contentShape(Circle())
@@ -536,10 +535,10 @@ struct LibraryView: View {
     private func tvSectionHeader(title: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Text(title)
-                .font(LunaTheme.shared.usesKitsuneTheme
+                .font(true
                     ? KitsuneVisualTheme.kitsune.headingFont(size: 34)
                     : .system(size: 34, weight: .semibold))
-                .foregroundColor(LunaTheme.shared.usesKitsuneTheme
+                .foregroundColor(true
                     ? KitsuneVisualTheme.kitsune.primaryText
                     : .white)
                 .lineLimit(1)
@@ -635,7 +634,9 @@ struct BookmarkItemCard: View {
             )
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
         .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
         .heroSource(id: heroID, namespace: heroNamespace)
         .task(id: item.searchResult.stableIdentity) {
@@ -672,10 +673,10 @@ struct CollectionCard: View {
     /// readable over any cover artwork).
     private var centredCollectionTitle: some View {
         Text(collection.name)
-            .font(theme.usesKitsuneTheme
+            .font(true
                 ? KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 30 : 21)
                 : .system(size: isTvOS ? 28 : 17, weight: .semibold))
-            .foregroundStyle(theme.usesKitsuneTheme
+            .foregroundStyle(true
                 ? LinearGradient(
                     colors: [
                         KitsuneVisualTheme.kitsune.primaryText,
@@ -718,13 +719,18 @@ struct CollectionCard: View {
                 .aspectRatio(UnifiedPosterGridLayout.aspectRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
                 .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.08))
                         .frame(width: cardSide, height: cardSide).overlay(collectionPreview)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
                     LinearGradient(
                         colors: [.black.opacity(0.10), .black.opacity(0.52), .black.opacity(0.10)],
                         startPoint: .top,

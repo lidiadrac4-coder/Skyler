@@ -90,9 +90,6 @@ final class MainTabConfiguration: ObservableObject {
         let all = MainAppSection.allCases
         let hidden = Set(defaults.stringArray(forKey: visibilityKey) ?? [])
         var visible = all.filter { !hidden.contains($0.rawValue) }
-        if ProfileSettingsStore.device.bool(forKey: "openAppInLibrary"), !visible.contains(.library) {
-            visible.append(.library)
-        }
         visibleSections = visible.isEmpty ? [.library] : visible
         let savedOrder = defaults.stringArray(forKey: orderKey) ?? []
         let decoded = savedOrder.compactMap(MainAppSection.init(rawValue:))
@@ -139,7 +136,6 @@ final class MainTabConfiguration: ObservableObject {
 
 struct MainTabCustomizationView: View {
     @StateObject private var configuration = MainTabConfiguration.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @AppStorage("hideDownloadsTabWhenEmpty", store: ProfileSettingsStore.active) private var hideDownloadsTabWhenEmpty = false
 
@@ -149,14 +145,10 @@ struct MainTabCustomizationView: View {
             Section {
                 ForEach(configuration.orderedSections) { section in
                     HStack(spacing: 12) {
-                        if theme.usesKitsuneTheme {
-                            KitsuneSettingsIcon(icon: section.systemImage, size: 38)
-                            Text(section.title)
-                                .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
-                                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                        } else {
-                            Label(section.title, systemImage: section.systemImage)
-                        }
+                        KitsuneSettingsIcon(icon: section.systemImage, size: 38)
+                        Text(section.title)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                         Spacer()
                         Toggle("Show", isOn: Binding(
                             get: { configuration.visibleSections.contains(section) },
@@ -206,9 +198,7 @@ struct ContentView: View {
     }
 
     @ObservedObject private var downloadManager = DownloadManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
-    @StateObject private var glassAppearance = LiquidGlassAppearanceSettings.shared
     @StateObject private var tabConfiguration = MainTabConfiguration.shared
     @AppStorage("githubReleaseShowAlertPending", store: .standard) private var githubReleaseShowAlertPending = false
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
@@ -216,7 +206,7 @@ struct ContentView: View {
 
     // Resolve the initial tab before TabView is created. Switching tabs in
     // onAppear made SwiftUI animate from a hidden tab to Library
-    // underneath the launch splash, producing a clipped/sliding first frame.
+    // during launch, producing a clipped/sliding first frame.
     @State private var selectedTab: AppTab
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
@@ -236,10 +226,6 @@ struct ContentView: View {
 
     private static func resolveInitialTab() -> AppTab {
         let availableTabs = MainTabConfiguration.shared.tabsForDisplay
-        if ProfileSettingsStore.device.bool(forKey: "openAppInLibrary"),
-           availableTabs.contains(.library) {
-            return .library
-        }
         let firstAvailable = availableTabs.first ?? .library
         return AppTab(rawValue: firstAvailable.rawValue) ?? .library
     }
@@ -248,7 +234,7 @@ struct ContentView: View {
         self.onStartupReady = onStartupReady
         // The selection must match the actual profile-visible tab set before
         // TabView is created. Starting on a hidden tab and correcting
-        // it in onReceive caused a visible tab/layout jump beneath the splash.
+        // it in onReceive caused a visible tab/layout jump during launch.
         _selectedTab = State(initialValue: Self.resolveInitialTab())
         configureTabBarAppearance()
     }
@@ -271,7 +257,7 @@ struct ContentView: View {
 
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
-        appearance.backgroundColor = UIColor(theme.effectiveGlassColor(classic: glassAppearance.bottomBarColor)).withAlphaComponent(0.46)
+        appearance.backgroundColor = UIColor(KitsuneVisualTheme.kitsune.card).withAlphaComponent(0.46)
         appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
         appearance.shadowColor = .clear
 
@@ -414,21 +400,11 @@ struct ContentView: View {
         .onChange(of: tabConfiguration.tabsForDisplay) { available in
             let availableTabs = available.compactMap { AppTab(rawValue: $0.rawValue) }
             guard !availableTabs.contains(selectedTab) else { return }
-            let preferred = ProfileSettingsStore.device.bool(forKey: "openAppInLibrary")
-                ? AppTab.library : availableTabs.first ?? .library
+            let preferred = availableTabs.first ?? .library
             selectedTab = availableTabs.contains(preferred) ? preferred : (availableTabs.first ?? .library)
         }
         .onChange(of: showingSettings) { _ in
             updatePerformanceSurface()
-        }
-        .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
-            configureTabBarAppearance()
-        }
-        .onReceive(accentColorManager.$storedAccentColor.dropFirst()) { _ in
-            configureTabBarAppearance()
-        }
-        .onChange(of: theme.visualThemeRaw) { _ in
-            configureTabBarAppearance()
         }
         .onReceive(NotificationCenter.default.publisher(for: .playerInterfaceCoverageDidChange)) { notification in
             playerInterfaceCoverage.consume(notification)
@@ -548,7 +524,7 @@ struct ContentView: View {
         // The native selection capsule controls which tab item receives this tint.
         .tint(theme.effectiveAccentColor)
 #if os(iOS)
-        .toolbarBackground(theme.effectiveGlassColor(classic: glassAppearance.bottomBarColor).opacity(0.42), for: .tabBar)
+        .toolbarBackground(KitsuneVisualTheme.kitsune.card.opacity(0.42), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
 #endif
     }
@@ -695,7 +671,7 @@ struct ContentView: View {
         }
         .tint(theme.effectiveAccentColor)
 #if os(iOS)
-        .toolbarBackground(theme.effectiveGlassColor(classic: glassAppearance.bottomBarColor).opacity(0.42), for: .tabBar)
+        .toolbarBackground(KitsuneVisualTheme.kitsune.card.opacity(0.42), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
 #endif
     }
@@ -711,15 +687,13 @@ private enum ExperimentalMediaTab: String, Hashable {
 
 struct ExperimentalContentView: View {
     @ObservedObject private var downloadManager = DownloadManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
-    @StateObject private var glassAppearance = LiquidGlassAppearanceSettings.shared
     @AppStorage("githubReleaseShowAlertPending", store: .standard) private var githubReleaseShowAlertPending = false
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
 
     // Match the standard root: select the startup tab before rendering so
-    // the initial TabView never animates across tabs during splash dismissal.
+    // the initial TabView never animates across tabs during launch.
     @State private var selectedTab: ExperimentalMediaTab
     @StateObject private var tabConfiguration = MainTabConfiguration.shared
     @State private var showingSettings = false
@@ -738,10 +712,6 @@ struct ExperimentalContentView: View {
     private static func resolveInitialTab() -> ExperimentalMediaTab {
         let availableTabs = MainTabConfiguration.shared.tabsForDisplay
             .compactMap { ExperimentalMediaTab(rawValue: $0.rawValue) }
-        if ProfileSettingsStore.device.bool(forKey: "openAppInLibrary"),
-           availableTabs.contains(.library) {
-            return .library
-        }
         return availableTabs.first ?? .library
     }
 
@@ -768,7 +738,7 @@ struct ExperimentalContentView: View {
 
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
-        appearance.backgroundColor = UIColor(theme.effectiveGlassColor(classic: glassAppearance.bottomBarColor)).withAlphaComponent(0.46)
+        appearance.backgroundColor = UIColor(KitsuneVisualTheme.kitsune.card).withAlphaComponent(0.46)
         appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
         appearance.shadowColor = .clear
 
@@ -788,7 +758,7 @@ struct ExperimentalContentView: View {
 
     var body: some View {
         ZStack {
-            GlobalGradientBackground(allowsAnimatedBackground: false)
+            GlobalGradientBackground()
                 .ignoresSafeArea()
 
             experimentalTabView
@@ -848,15 +818,6 @@ struct ExperimentalContentView: View {
             let visibleTabs = available.compactMap { ExperimentalMediaTab(rawValue: $0.rawValue) }
             guard !visibleTabs.contains(selectedTab) else { return }
             selectedTab = visibleTabs.contains(.library) ? .library : (visibleTabs.first ?? .library)
-        }
-        .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
-            configureTabBarAppearance()
-        }
-        .onReceive(accentColorManager.$storedAccentColor.dropFirst()) { _ in
-            configureTabBarAppearance()
-        }
-        .onChange(of: theme.visualThemeRaw) { _ in
-            configureTabBarAppearance()
         }
         .onChange(of: showingSettings) { _ in
             updatePerformanceSurface()
@@ -937,14 +898,14 @@ struct ExperimentalContentView: View {
         }
         .tint(theme.effectiveAccentColor)
 #if os(iOS)
-        .toolbarBackground(theme.effectiveGlassColor(classic: glassAppearance.bottomBarColor).opacity(0.42), for: .tabBar)
+        .toolbarBackground(KitsuneVisualTheme.kitsune.card.opacity(0.42), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
 #endif
     }
 
     private var experimentalSettingsFullScreen: some View {
         ZStack(alignment: .topLeading) {
-            GlobalGradientBackground(allowsAnimatedBackground: false)
+            GlobalGradientBackground()
                 .ignoresSafeArea()
 
             SettingsView(onRootDismiss: dismissSettings)
