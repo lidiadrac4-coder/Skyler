@@ -1835,23 +1835,23 @@ private struct PlayerSkipSegmentsGroup: View {
             .id(PlayerSettingsSearchTarget.skipSegments.anchorID)
         if isExpanded("skip") {
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "AniSkip" binding: $store.aniSkipEnabled)
+            settingsToggleRow(title: "AniSkip", binding: $store.aniSkipEnabled)
                 .id(PlayerSettingsSearchTarget.aniSkip.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "TheIntroDB" binding: $store.introDBEnabled)
+            settingsToggleRow(title: "TheIntroDB", binding: $store.introDBEnabled)
                 .id(PlayerSettingsSearchTarget.theIntroDB.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "IntroDB" binding: $store.introDBAppEnabled)
+            settingsToggleRow(title: "IntroDB", binding: $store.introDBAppEnabled)
                 .id(PlayerSettingsSearchTarget.introDB.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Auto Skip" binding: $store.aniSkipAutoSkip)
+            settingsToggleRow(title: "Auto Skip", binding: $store.aniSkipAutoSkip)
                 .id(PlayerSettingsSearchTarget.autoSkip.anchorID)
 #if !os(tvOS)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Skip 85s Fallback" binding: $store.skip85sEnabled)
+            settingsToggleRow(title: "Skip 85s Fallback", binding: $store.skip85sEnabled)
                 .id(PlayerSettingsSearchTarget.skip85sFallback.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Always Show Skip 85s" binding: $store.skip85sAlwaysVisible)
+            settingsToggleRow(title: "Always Show Skip 85s", binding: $store.skip85sAlwaysVisible)
                 .id(PlayerSettingsSearchTarget.alwaysShowSkip85s.anchorID)
 #endif
         }
@@ -1905,17 +1905,17 @@ private struct PlayerNextEpisodeGroup: View {
             )
 #if !os(tvOS)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Episode Browser Button" binding: $store.showEpisodeBrowserButton)
+            settingsToggleRow(title: "Episode Browser Button", binding: $store.showEpisodeBrowserButton)
                 .id(PlayerSettingsSearchTarget.episodeBrowserButton.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Show Next Episode Button" binding: $store.showNextEpisodeButton)
+            settingsToggleRow(title: "Show Next Episode Button", binding: $store.showNextEpisodeButton)
                 .id(PlayerSettingsSearchTarget.showNextEpisodeButton.anchorID)
 
             if store.showNextEpisodeButton {
                 #if !os(tvOS)
                 GlassDivider(leadingInset: 16)
-                settingsToggleRow(title: "Use Episode Poster" binding: $store.showNextEpisodePosterButton)
+                settingsToggleRow(title: "Use Episode Poster", binding: $store.showNextEpisodePosterButton)
                     .id(PlayerSettingsSearchTarget.useEpisodePoster.anchorID)
 
                 #if os(iOS) || os(macOS)
@@ -2304,19 +2304,19 @@ private struct MPVPlayerSettingsPage: View {
 #if os(macOS)
 #else
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Brightness Gesture" binding: $store.playerBrightnessGestureEnabled)
+            settingsToggleRow(title: "Brightness Gesture", binding: $store.playerBrightnessGestureEnabled)
                 .id(PlayerSettingsSearchTarget.brightnessGesture.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Volume Gesture" binding: $store.playerVolumeGestureEnabled)
+            settingsToggleRow(title: "Volume Gesture", binding: $store.playerVolumeGestureEnabled)
                 .id(PlayerSettingsSearchTarget.volumeGesture.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Two-Finger Play/Pause" binding: $store.playerTwoFingerTapPlayPauseEnabled)
+            settingsToggleRow(title: "Two-Finger Play/Pause", binding: $store.playerTwoFingerTapPlayPauseEnabled)
                 .id(PlayerSettingsSearchTarget.twoFingerPlayPause.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Center-Tap Play/Pause" binding: $store.playerCenterTapPlayPauseEnabled)
+            settingsToggleRow(title: "Center-Tap Play/Pause", binding: $store.playerCenterTapPlayPauseEnabled)
                 .id(PlayerSettingsSearchTarget.centerTapPlayPause.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Double-Tap Seek" binding: $store.playerDoubleTapSeekEnabled)
+            settingsToggleRow(title: "Double-Tap Seek", binding: $store.playerDoubleTapSeekEnabled)
                 .id(PlayerSettingsSearchTarget.doubleTapSeek.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
@@ -2342,12 +2342,12 @@ private struct MPVPlayerSettingsPage: View {
         disclosureHeader("OpenSubtitles", icon: "globe", iconColor: .indigo, key: "openSubs")
         if isExpanded("openSubs") {
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "OpenSubtitles" binding: $store.playerOpenSubtitlesEnabled)
+            settingsToggleRow(title: "OpenSubtitles", binding: $store.playerOpenSubtitlesEnabled)
                 .id(PlayerSettingsSearchTarget.openSubtitles.anchorID)
 
             if store.playerOpenSubtitlesEnabled {
                 GlassDivider(leadingInset: 16)
-                settingsToggleRow(title: "Use as Auto Fallback" binding: $store.playerOpenSubtitlesAutoFallbackEnabled)
+                settingsToggleRow(title: "Use as Auto Fallback", binding: $store.playerOpenSubtitlesAutoFallbackEnabled)
                     .id(PlayerSettingsSearchTarget.openSubtitlesAutoFallback.anchorID)
             }
         }
@@ -2359,18 +2359,18 @@ private struct MPVPlayerSettingsPage: View {
         disclosureHeader("MPV Advanced", icon: "sparkles", iconColor: .purple, key: "experimental")
         if isExpanded("experimental") {
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Stream Warmup Cache" binding: $store.experimentalMPVPreloadEnabled)
+            settingsToggleRow(title: "Stream Warmup Cache", binding: $store.experimentalMPVPreloadEnabled)
                 .id(PlayerSettingsSearchTarget.streamWarmupCache.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Next Episode Staging" binding: $store.experimentalMPVSmoothTransitionEnabled)
+            settingsToggleRow(title: "Next Episode Staging", binding: $store.experimentalMPVSmoothTransitionEnabled)
                 .id(PlayerSettingsSearchTarget.nextEpisodeStaging.anchorID)
 #if os(iOS)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Allow Cellular Warmup" binding: $store.experimentalMPVPreloadCellularEnabled)
+            settingsToggleRow(title: "Allow Cellular Warmup", binding: $store.experimentalMPVPreloadCellularEnabled)
                 .id(PlayerSettingsSearchTarget.allowCellularWarmup.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Auto-Clear Warmup Cache" binding: $store.experimentalMPVPreloadAutoClearEnabled)
+            settingsToggleRow(title: "Auto-Clear Warmup Cache", binding: $store.experimentalMPVPreloadAutoClearEnabled)
                 .id(PlayerSettingsSearchTarget.autoClearWarmupCache.anchorID)
             GlassDivider(leadingInset: 16)
             GlassDetailRow(title: PlayerInputSettingsDescription.warmupCacheTitle) {
@@ -2387,13 +2387,13 @@ private struct MPVPlayerSettingsPage: View {
             .id(PlayerSettingsSearchTarget.cellularCacheLimit.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Show Remaining Time" binding: $store.experimentalMPVShowRemainingTime)
+            settingsToggleRow(title: "Show Remaining Time", binding: $store.experimentalMPVShowRemainingTime)
                 .id(PlayerSettingsSearchTarget.showRemainingTime.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Precise Progress Adjustment" binding: $store.experimentalMPVPreciseProgress)
+            settingsToggleRow(title: "Precise Progress Adjustment", binding: $store.experimentalMPVPreciseProgress)
                 .id(PlayerSettingsSearchTarget.preciseProgressAdjustment.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Ignore Special Subtitle Styles" binding: $store.experimentalMPVIgnoreSpecialSubtitleStyles)
+            settingsToggleRow(title: "Ignore Special Subtitle Styles", binding: $store.experimentalMPVIgnoreSpecialSubtitleStyles)
                 .id(PlayerSettingsSearchTarget.ignoreSpecialSubtitleStyles.anchorID)
         }
     }
