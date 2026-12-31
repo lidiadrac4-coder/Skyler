@@ -16,16 +16,83 @@ use idevice::{
 use serde_json::{Value as JsonValue, json};
 use std::{
     ffi::{CStr, CString, c_char},
-    net::Ipv4Addr,
+    io::ErrorKind,
+    net::{Ipv4Addr, SocketAddr},
     panic::{catch_unwind, AssertUnwindSafe},
     ptr,
 };
-use tokio::{net::TcpStream, runtime::Builder, time::{Duration, timeout}};
+use tokio::{
+    net::{TcpSocket, TcpStream},
+    runtime::Builder,
+    time::{Duration, timeout},
+};
 
 fn error(message: impl ToString) -> *mut c_char {
     CString::new(message.to_string().replace('\0', ""))
         .unwrap_or_else(|_| CString::new("Unknown Lockdown error").unwrap())
         .into_raw()
+}
+
+
+/// Parse "10.7.0.1" or "10.7.0.1@10.7.0.10" / "10.7.0.1@10.7.1.1".
+/// The bind address selects the WireGuard versus LocalDevVPN route
+/// when both tunnels are up. Exported symbols/signatures unchanged.
+fn parse_endpoint(text: &str) -> Result<(Ipv4Addr, Option<Ipv4Addr>), String> {
+    let (address_text, bind) = match text.trim().split_once('@') {
+        Some((address, source)) => {
+            let bind = source
+                .trim()
+                .parse::<Ipv4Addr>()
+                .map_err(|_| "The Loopback source address is not a valid IPv4 address.".to_string())?;
+            (address, Some(bind))
+        }
+        None => (text.trim(), None),
+    };
+    let address = address_text
+        .trim()
+        .parse::<Ipv4Addr>()
+        .map_err(|_| "The device address is not a valid IPv4 address.".to_string())?;
+    Ok((address, bind))
+}
+
+/// Connect with an explicit tunnel source bind. Failures carry the
+/// same `luna-unavailable-*` classification as the RemotePairing
+/// path so Swift only retries/falls back when no authenticated
+/// service was reached.
+async fn connect_lockdown(
+    address: Ipv4Addr,
+    port: u16,
+    bind: Option<Ipv4Addr>,
+    what: &str,
+) -> Result<TcpStream, String> {
+    let target = SocketAddr::from((address, port));
+    let socket = TcpSocket::new_v4().map_err(|problem| {
+        format!("luna-unavailable-other: Could not create a socket for {what} at {target}: {problem}")
+    })?;
+    if let Some(source) = bind {
+        socket.bind(SocketAddr::from((source, 0))).map_err(|problem| {
+            format!(
+                "luna-unavailable-bind: Could not bind the tunnel source address {source} to reach {what} at {target} (that tunnel may have dropped): {problem}"
+            )
+        })?;
+    }
+    match timeout(Duration::from_secs(8), socket.connect(target)).await {
+        Ok(Ok(stream)) => Ok(stream),
+        Ok(Err(problem)) => {
+            let kind = match problem.kind() {
+                ErrorKind::ConnectionRefused => "refused",
+                ErrorKind::TimedOut => "timeout",
+                ErrorKind::AddrNotAvailable => "bind",
+                _ => "other",
+            };
+            Err(format!(
+                "luna-unavailable-{kind}: Could not connect to {what} at {target}: {problem}"
+            ))
+        }
+        Err(_) => Err(format!(
+            "luna-unavailable-timeout: Timed out connecting to {what} at {target}."
+        )),
+    }
 }
 
 fn app_json(bundle_id: String, info: plist::Value) -> JsonValue {
@@ -47,17 +114,11 @@ fn app_json(bundle_id: String, info: plist::Value) -> JsonValue {
     })
 }
 
-async fn list_apps(pairing_data: &[u8], address: Ipv4Addr) -> Result<JsonValue, String> {
+async fn list_apps(pairing_data: &[u8], address: Ipv4Addr, bind: Option<Ipv4Addr>) -> Result<JsonValue, String> {
     let pairing = PairingFile::from_bytes(pairing_data)
-        .map_err(|problem| format!("The imported Lockdown pairing record is invalid: {problem}"))?;
+        .map_err(|problem| format!("luna-auth: The imported Lockdown pairing record is invalid: {problem}"))?;
 
-    let lockdown_stream = timeout(
-        Duration::from_secs(12),
-        TcpStream::connect((address, LockdownClient::LOCKDOWND_PORT)),
-    )
-    .await
-    .map_err(|_| "Timed out connecting to the device's Lockdown service.".to_string())?
-    .map_err(|problem| format!("Could not connect to the device's Lockdown service: {problem}"))?;
+    let lockdown_stream = connect_lockdown(address, LockdownClient::LOCKDOWND_PORT, bind, "the device's Lockdown service").await?;
 
     let mut lockdown = LockdownClient::new(Idevice::new(
         Box::new(lockdown_stream),
@@ -65,8 +126,8 @@ async fn list_apps(pairing_data: &[u8], address: Ipv4Addr) -> Result<JsonValue, 
     ));
     let legacy_tls = timeout(Duration::from_secs(20), lockdown.start_session(&pairing))
         .await
-        .map_err(|_| "Timed out authenticating the imported Lockdown pairing record.".to_string())?
-        .map_err(|problem| format!("Lockdown authentication failed: {problem}"))?;
+        .map_err(|_| "luna-auth: Timed out authenticating the imported Lockdown pairing record.".to_string())?
+        .map_err(|problem| format!("luna-auth: Lockdown authentication failed: {problem}"))?;
 
     let udid = timeout(
         Duration::from_secs(10),
@@ -88,13 +149,7 @@ async fn list_apps(pairing_data: &[u8], address: Ipv4Addr) -> Result<JsonValue, 
     .map_err(|_| "Timed out starting installation_proxy.".to_string())?
     .map_err(|problem| format!("Could not start installation_proxy: {problem}"))?;
 
-    let service_stream = timeout(
-        Duration::from_secs(12),
-        TcpStream::connect((address, port)),
-    )
-    .await
-    .map_err(|_| "Timed out connecting to installation_proxy.".to_string())?
-    .map_err(|problem| format!("Could not connect to installation_proxy: {problem}"))?;
+    let service_stream = connect_lockdown(address, port, bind, "installation_proxy").await?;
 
     let mut service_device = Idevice::new(
         Box::new(service_stream),
@@ -160,9 +215,9 @@ pub unsafe extern "C" fn luna_lockdown_list_apps(
         Ok(value) => value.to_owned(),
         Err(_) => return error("The device address is not valid UTF-8."),
     };
-    let address = match address_text.trim().parse::<Ipv4Addr>() {
+    let (address, bind) = match parse_endpoint(&address_text) {
         Ok(value) => value,
-        Err(_) => return error("The device address is not a valid IPv4 address."),
+        Err(problem) => return error(problem),
     };
 
     let runtime = match Builder::new_multi_thread().enable_all().build() {
@@ -170,7 +225,7 @@ pub unsafe extern "C" fn luna_lockdown_list_apps(
         Err(problem) => return error(format!("Could not start the Lockdown runtime: {problem}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
-        runtime.block_on(list_apps(&bytes, address))
+        runtime.block_on(list_apps(&bytes, address, bind))
     }));
 
     match result {
@@ -190,27 +245,21 @@ pub unsafe extern "C" fn luna_lockdown_list_apps(
 /// Installs a pre-signed IPA using the classic Lockdown route (iOS 17–26).
 /// The IPA is staged through AFC and installed through installation_proxy.
 /// This does not sign an unsigned IPA; iOS still validates its embedded signature.
-async fn install_ipa(pairing_data: &[u8], address: Ipv4Addr, ipa: &[u8]) -> Result<JsonValue, String> {
+async fn install_ipa(pairing_data: &[u8], address: Ipv4Addr, bind: Option<Ipv4Addr>, ipa: &[u8]) -> Result<JsonValue, String> {
     let pairing = PairingFile::from_bytes(pairing_data)
-        .map_err(|problem| format!("The imported Lockdown pairing record is invalid: {problem}"))?;
+        .map_err(|problem| format!("luna-auth: The imported Lockdown pairing record is invalid: {problem}"))?;
     let staging_path = format!("PublicStaging/Luna-{}.ipa", uuid::Uuid::new_v4());
 
     // Establish a separately authenticated AFC service session and upload the IPA.
-    let afc_stream = timeout(
-        Duration::from_secs(12),
-        TcpStream::connect((address, LockdownClient::LOCKDOWND_PORT)),
-    )
-    .await
-    .map_err(|_| "Timed out connecting to Lockdown before IPA upload.".to_string())?
-    .map_err(|problem| format!("Could not connect to Lockdown before IPA upload: {problem}"))?;
+    let afc_stream = connect_lockdown(address, LockdownClient::LOCKDOWND_PORT, bind, "Lockdown before IPA upload").await?;
     let mut afc_lockdown = LockdownClient::new(Idevice::new(
         Box::new(afc_stream),
         "Luna classic Lockdown AFC",
     ));
     let afc_tls = timeout(Duration::from_secs(20), afc_lockdown.start_session(&pairing))
         .await
-        .map_err(|_| "Timed out authenticating the Lockdown AFC session.".to_string())?
-        .map_err(|problem| format!("Lockdown AFC authentication failed: {problem}"))?;
+        .map_err(|_| "luna-auth: Timed out authenticating the Lockdown AFC session.".to_string())?
+        .map_err(|problem| format!("luna-auth: Lockdown AFC authentication failed: {problem}"))?;
     let (afc_port, afc_ssl) = timeout(
         Duration::from_secs(15),
         afc_lockdown.start_service("com.apple.afc"),
@@ -218,13 +267,7 @@ async fn install_ipa(pairing_data: &[u8], address: Ipv4Addr, ipa: &[u8]) -> Resu
     .await
     .map_err(|_| "Timed out starting the AFC upload service.".to_string())?
     .map_err(|problem| format!("Could not start AFC upload service: {problem}"))?;
-    let afc_stream = timeout(
-        Duration::from_secs(12),
-        TcpStream::connect((address, afc_port)),
-    )
-    .await
-    .map_err(|_| "Timed out connecting to the AFC upload service.".to_string())?
-    .map_err(|problem| format!("Could not connect to the AFC upload service: {problem}"))?;
+    let afc_stream = connect_lockdown(address, afc_port, bind, "the AFC upload service").await?;
     let mut afc_device = Idevice::new(Box::new(afc_stream), "Luna classic AFC upload");
     if afc_ssl {
         timeout(
@@ -255,21 +298,15 @@ async fn install_ipa(pairing_data: &[u8], address: Ipv4Addr, ipa: &[u8]) -> Resu
 
     // Use a fresh Lockdown session for installation_proxy so the TLS session
     // material is never reused across service connections.
-    let install_stream = timeout(
-        Duration::from_secs(12),
-        TcpStream::connect((address, LockdownClient::LOCKDOWND_PORT)),
-    )
-    .await
-    .map_err(|_| "Timed out reconnecting to Lockdown for installation.".to_string())?
-    .map_err(|problem| format!("Could not reconnect to Lockdown for installation: {problem}"))?;
+    let install_stream = connect_lockdown(address, LockdownClient::LOCKDOWND_PORT, bind, "Lockdown for installation").await?;
     let mut install_lockdown = LockdownClient::new(Idevice::new(
         Box::new(install_stream),
         "Luna classic Lockdown installation",
     ));
     let install_tls = timeout(Duration::from_secs(20), install_lockdown.start_session(&pairing))
         .await
-        .map_err(|_| "Timed out authenticating the installation session.".to_string())?
-        .map_err(|problem| format!("Lockdown installation authentication failed: {problem}"))?;
+        .map_err(|_| "luna-auth: Timed out authenticating the installation session.".to_string())?
+        .map_err(|problem| format!("luna-auth: Lockdown installation authentication failed: {problem}"))?;
     let (install_port, install_ssl) = timeout(
         Duration::from_secs(15),
         install_lockdown.start_service("com.apple.mobile.installation_proxy"),
@@ -277,13 +314,7 @@ async fn install_ipa(pairing_data: &[u8], address: Ipv4Addr, ipa: &[u8]) -> Resu
     .await
     .map_err(|_| "Timed out starting installation_proxy.".to_string())?
     .map_err(|problem| format!("Could not start installation_proxy: {problem}"))?;
-    let install_stream = timeout(
-        Duration::from_secs(12),
-        TcpStream::connect((address, install_port)),
-    )
-    .await
-    .map_err(|_| "Timed out connecting to installation_proxy.".to_string())?
-    .map_err(|problem| format!("Could not connect to installation_proxy: {problem}"))?;
+    let install_stream = connect_lockdown(address, install_port, bind, "installation_proxy").await?;
     let mut install_device = Idevice::new(
         Box::new(install_stream),
         "Luna classic installation_proxy",
@@ -350,16 +381,16 @@ pub unsafe extern "C" fn luna_lockdown_install_ipa(
         Ok(value) => value.to_owned(),
         Err(_) => return error("The device address is not valid UTF-8."),
     };
-    let address = match address_text.trim().parse::<Ipv4Addr>() {
+    let (address, bind) = match parse_endpoint(&address_text) {
         Ok(value) => value,
-        Err(_) => return error("The device address is not a valid IPv4 address."),
+        Err(problem) => return error(problem),
     };
     let runtime = match Builder::new_multi_thread().enable_all().build() {
         Ok(value) => value,
         Err(problem) => return error(format!("Could not start the Lockdown install runtime: {problem}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
-        runtime.block_on(install_ipa(&pairing, address, &ipa))
+        runtime.block_on(install_ipa(&pairing, address, bind, &ipa))
     }));
     match result {
         Ok(Ok(value)) => match CString::new(value.to_string()) {

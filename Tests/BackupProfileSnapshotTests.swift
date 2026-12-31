@@ -150,7 +150,6 @@ final class BackupProfileSnapshotTests: XCTestCase {
         var backup = BackupData(
             createdDate: Date(timeIntervalSince1970: 1),
             tmdbLanguage: "en-US",
-            selectedAppearance: "system",
             enableSubtitlesByDefault: false,
             defaultSubtitleLanguage: "eng",
             playerSubtitleAppearanceEnabled: true,
@@ -201,41 +200,60 @@ final class BackupProfileSnapshotTests: XCTestCase {
         XCTAssertNil(decoded.activeProfileID)
     }
 
-    func testBackupWithoutExperimentalFeatureGateClaimsNoAuthorityOverIt() throws {
+    func testOldBackupWithRemovedFeatureKeysDecodesIgnoresAndDoesNotReExport() throws {
+        // Classic/Interface/Animation/Startup, stream list/appearance and
+        // the experimental master gate keys from an old backup (including a
+        // malformed value) must decode, claim no authority, and never be
+        // re-exported.
         let legacy = """
-        {"version":"1.0","createdDate":0,"tmdbLanguage":"en-US","selectedAppearance":"system",
+        {"version":"1.0","createdDate":0,"tmdbLanguage":"en-US","selectedAppearance":"dark",
          "enableSubtitlesByDefault":false,"defaultSubtitleLanguage":"eng",
          "playerSubtitleAppearanceEnabled":true,"preferredAutoAudioLanguage":"eng",
          "preferredAnimeAudioLanguage":"jpn","inAppPlayer":"none","preferDownloadedMedia":true,
+         "experimentalFeaturesEnabled":false,"experimentalFeaturesLastChangedAt":123,
+         "hideSplashScreen":true,"modeSwitchAnimationEnabled":false,
+         "homeAnimatedBackgroundEnabled":true,"homeAnimatedBackgroundQuality":"ultra",
+         "atmosphereStyle":"solid","atmosphereSolidColorSource":"custom",
+         "servicesStremioStyleSheetEnabled":false,
+         "topLevelSettingKeys":["tmdbLanguage","selectedAppearance","hideSplashScreen","servicesStremioStyleSheetEnabled"]}
         """
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         let decoded = try decoder.decode(BackupData.self, from: Data(legacy.utf8))
-
-        XCTAssertNil(
-            decoded.experimentalFeaturesEnabled,
-            "A payload that never captured the experimental master gate must claim no authority over it; a false fallback would hide the launch-latched Cloud Sync entry on every device that restores the payload"
-        )
-        XCTAssertNil(decoded.experimentalFeaturesLastChangedAt)
-
+        XCTAssertEqual(decoded.tmdbLanguage, "en-US")
+        for key in [
+            "selectedAppearance", "experimentalFeaturesEnabled",
+            "experimentalFeaturesLastChangedAt", "hideSplashScreen",
+            "servicesStremioStyleSheetEnabled"
+        ] {
+            XCTAssertFalse(
+                decoded.topLevelSettingIsAuthoritative(storageKey: key),
+                "\(key) is removed and must claim no restore authority"
+            )
+        }
         let encoded = try JSONEncoder().encode(decoded)
         let reencoded = try XCTUnwrap(
             JSONSerialization.jsonObject(with: encoded) as? [String: Any]
         )
-        XCTAssertNil(
-            reencoded["experimentalFeaturesEnabled"],
-            "Re-encoding a gate-less payload must not invent a value for the master gate"
-        )
-
-        var captured = decoded
-        captured.experimentalFeaturesEnabled = true
-        let capturedData = try JSONEncoder().encode(captured)
-        let capturedRoundTrip = try decoder.decode(BackupData.self, from: capturedData)
-        XCTAssertEqual(
-            capturedRoundTrip.experimentalFeaturesEnabled,
-            true,
-            "A payload that did capture the gate must round-trip it"
-        )
+        for key in [
+            "selectedAppearance", "experimentalFeaturesEnabled",
+            "experimentalFeaturesLastChangedAt", "hideSplashScreen",
+            "modeSwitchAnimationEnabled", "homeAnimatedBackgroundEnabled",
+            "homeAnimatedBackgroundQuality", "atmosphereStyle",
+            "atmosphereSolidColorSource", "servicesStremioStyleSheetEnabled",
+            "accentColor", "settingsGradientColor"
+        ] {
+            XCTAssertNil(reencoded[key], "\(key) must not be re-exported")
+        }
+        if let declared = reencoded["topLevelSettingKeys"] as? [String] {
+            XCTAssertTrue(
+                Set(declared).isDisjoint(with: [
+                    "selectedAppearance", "hideSplashScreen",
+                    "servicesStremioStyleSheetEnabled"
+                ]),
+                "Removed keys must not be re-declared as authoritative"
+            )
+        }
     }
 
     func testProfileSnapshotRoundTripsEveryPerProfileDomain() throws {
@@ -1123,7 +1141,6 @@ final class BackupProfileSnapshotTests: XCTestCase {
         var backup = BackupData(
             createdDate: Date(timeIntervalSince1970: 1),
             tmdbLanguage: "en",
-            selectedAppearance: "system",
             enableSubtitlesByDefault: false,
             defaultSubtitleLanguage: "eng",
             playerSubtitleAppearanceEnabled: true,
@@ -1135,7 +1152,6 @@ final class BackupProfileSnapshotTests: XCTestCase {
             holdSpeedPlayer: .nan,
             nextEpisodeThreshold: -.infinity,
             playerDoubleTapSeekSeconds: Double.greatestFiniteMagnitude,
-            experimentalFeaturesLastChangedAt: .infinity,
             subtitleStrokeWidth: .nan,
             subtitleFontSize: .infinity,
             subtitleVerticalOffset: -.infinity,
@@ -1147,7 +1163,6 @@ final class BackupProfileSnapshotTests: XCTestCase {
         XCTAssertEqual(backup.holdSpeedPlayer, 2)
         XCTAssertEqual(backup.nextEpisodeThreshold, 0.9)
         XCTAssertEqual(backup.playerDoubleTapSeekSeconds, 60)
-        XCTAssertNil(backup.experimentalFeaturesLastChangedAt)
         XCTAssertEqual(backup.subtitleStrokeWidth, 1)
         XCTAssertEqual(backup.subtitleFontSize, 30)
         XCTAssertEqual(backup.subtitleVerticalOffset, -6)
@@ -1161,12 +1176,10 @@ final class BackupProfileSnapshotTests: XCTestCase {
         backup.holdSpeedPlayer = .nan
         backup.nextEpisodeThreshold = -.infinity
         backup.playerDoubleTapSeekSeconds = .infinity
-        backup.experimentalFeaturesLastChangedAt = .nan
         backup.subtitleStrokeWidth = .infinity
         backup.subtitleFontSize = .nan
         backup.subtitleVerticalOffset = .infinity
         backup.experimentalHeroHeightScale = .infinity
-        backup.experimentalGradientScrollMotion = .nan
         backup.autoClearCacheThresholdMB = .infinity
         backup.highQualityThreshold = .nan
         backup.servicesResultMinimumSimilarity = .infinity
@@ -1182,13 +1195,11 @@ final class BackupProfileSnapshotTests: XCTestCase {
             decoded.subtitleFontSize,
             decoded.subtitleVerticalOffset,
             decoded.experimentalHeroHeightScale,
-            decoded.experimentalGradientScrollMotion,
             decoded.autoClearCacheThresholdMB,
             decoded.highQualityThreshold,
             decoded.servicesResultMinimumSimilarity
         ]
         XCTAssertTrue(finiteValues.allSatisfy(\.isFinite))
-        XCTAssertNil(decoded.experimentalFeaturesLastChangedAt)
         XCTAssertEqual(decoded.defaultPlaybackSpeed, 1)
         XCTAssertEqual(decoded.autoClearCacheThresholdMB, 500)
         XCTAssertEqual(decoded.servicesResultMinimumSimilarity, 0.85)
@@ -2618,7 +2629,7 @@ final class RatingAuditRegressionTests: XCTestCase {
         legacyAttachments: [String: UserRatingManager.LegacyAttachmentReceipt]? = nil
     ) -> BackupData {
         BackupData(
-            createdDate: Date(), tmdbLanguage: "en-US", selectedAppearance: "system",
+            createdDate: Date(), tmdbLanguage: "en-US",
             enableSubtitlesByDefault: false, defaultSubtitleLanguage: "eng", playerSubtitleAppearanceEnabled: true,
             preferredAutoAudioLanguage: "eng", preferredAnimeAudioLanguage: "jpn", inAppPlayer: "none",
             userRatings: ratings, userRatingNotes: notes, userRatingLegacyAttachments: legacyAttachments

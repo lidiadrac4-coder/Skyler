@@ -50,8 +50,6 @@ enum LunaSettingsRegistry {
         "mediaStateCloudKitSuspendedAfterDeletionV1",
         "mediaStateCloudKitOptInUpgradeNoticeHandledV1",
 
-        "experimentalFeaturesEnabled",
-
         "eclipseProfilesV1",
         "eclipseActiveProfileIDV1",
         "eclipseDeletedProfileIDsV1",
@@ -59,10 +57,6 @@ enum LunaSettingsRegistry {
         "eclipseSharesServicesAcrossProfilesV1",
         "eclipseSyncSettingsAcrossDevicesV1",
 
-        "hideSplashScreen",
-        "splashScreenEnabled",
-        "splashScreenMinimumDuration",
-        "openAppInLibrary",
         "macExternalPlayerBundleIdentifier",
         "lastMacNuvioAutoUpdateTimestamp",
         "lastSkyStreamAutoUpdateTimestamp",
@@ -132,16 +126,6 @@ enum LunaSettingsRegistry {
         "mediaDetailSimilarTitlesEnabled",
         "mediaDetailTitleArtworkEnabled",
         "mediaDetailAlternatePosterEnabled",
-        "appearancePalette",
-        "appearanceBleedStrength",
-        "appearanceBackgroundIntensity",
-        "appearanceMotion",
-        "atmosphereStyle",
-        "homeAnimatedBackgroundEnabled",
-        "homeAnimatedBackgroundQuality",
-        "homeAnimatedBackgroundFrameRate",
-        "homeAnimatedBackgroundParticleColor",
-        AmbientBackgroundParticleColor.customColorDataKey,
         "mpvPlayerSkinTintControlsOnly",
         "experimentalMediaDesignPreset",
         "experimentalHeroHeightScale",
@@ -164,12 +148,6 @@ enum LunaSettingsRegistry {
         "localNotificationSeasonLeadTime",
         "localNotificationIncludeAnimeSpecials",
 
-        "atmosphereSolidColorSource",
-        "atmosphereSolidColor",
-        "appearanceCustomColors",
-        "accentColor",
-        "eclipseThemeGradientColor",
-        "selectedAppearance",
 
         "libraryShowBookmarksSection",
         "showUnairedEpisodes",
@@ -206,6 +184,12 @@ enum LunaSettingsRegistry {
     ]
 
     static func explicitScope(for key: String) -> LunaSettingScope? {
+        // Removed Classic/Interface/Animation/Startup and stream
+        // appearance keys are legacy-droppable. Classify them
+        // device-local so stale values on upgraded installs are
+        // never captured into a profile/services backup or synced,
+        // even though several carry the "services" prefix.
+        if MediaStateSettingRegistry.isLegacyDroppableKey(key) { return .device }
         if deviceKeys.contains(key) { return .device }
         if devicePrefixes.contains(where: key.hasPrefix) { return .device }
         if servicesKeys.contains(key) { return .services }

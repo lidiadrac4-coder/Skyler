@@ -2458,6 +2458,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
                 return key == MediaStateServiceSourcesPayload.settingKey
                     || enabledSettingKeys.contains(key)
                     || MediaStateSettingRegistry.isLegacyReaderKey(key)
+                    || MediaStateSettingRegistry.isLegacyDroppableKey(key)
             }
             return true
         }
@@ -3769,7 +3770,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
         }
         LunaTheme.shared.reloadForActiveProfile()
         AlgorithmManager.shared.reloadForActiveProfile()
-        AccentColorManager.shared.reloadForActiveProfile()
         Settings.current?.reloadForActiveProfile()
 #if os(iOS) || os(macOS)
         reloadLocalNotificationSelectionsIfNeeded(
@@ -4413,6 +4413,16 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
     ) -> [String: MediaStateEnvelope] {
         var repaired = records
         for (recordName, envelope) in records {
+            // Silently prune settings from removed features from the local
+            // archive: they are expected in old archives, not corruption,
+            // and must not be applied or re-exported.
+            if MediaStateSettingRegistry.isLegacyDroppableRecord(
+                recordName: recordName,
+                envelope: envelope
+            ) {
+                repaired.removeValue(forKey: recordName)
+                continue
+            }
             let candidate = MediaStateEnvelopeValidator.normalizingImplausibleClocks(
                 of: MediaStateArchiveMigration.repaired(envelope)
             )

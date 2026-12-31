@@ -145,6 +145,48 @@ final class SettingsScopeTests: XCTestCase {
         XCTAssertEqual(LunaSettingsRegistry.scope(for: "experimentalHeroHeightScale"), .profile)
     }
 
+    func testRemovedFeatureKeysAreLegacyDroppableAndNeverCaptured() {
+        // Classic/Interface/Animation/Startup, stream list/appearance, the
+        // experimental master gate, and the older schedule/tracker keys.
+        for key in MediaStateSettingRegistry.legacyDroppableKeys {
+            XCTAssertFalse(
+                MediaStateSettingRegistry.allKeys.contains(key),
+                "\(key) is a removed-feature setting and must not sync"
+            )
+            XCTAssertNil(MediaStateSettingRegistry.scope(for: key))
+            XCTAssertEqual(
+                LunaSettingsRegistry.scope(for: key), .device,
+                "\(key) must not be captured into profile/services stores"
+            )
+            XCTAssertFalse(
+                BackupManager.carriesProfileScopedSetting(key),
+                "\(key) must not be captured into profile backups"
+            )
+            XCTAssertFalse(
+                BackupManager.servicesSettingParticipatesInPrivateCloud(key),
+                "\(key) must not participate in services cloud sync"
+            )
+            XCTAssertNil(
+                BackupManager.validatedBackupSettingValue(
+                    from: Data([0x01]), forKey: key
+                ),
+                "\(key) must not be admitted from an old backup"
+            )
+        }
+        for key in [
+            "servicesStremioStyleSheetEnabled", "servicesStreamCardColor",
+            "servicesStreamIconColor", "servicesShowStreamFrame",
+            "servicesHideAddonMessages", "hideSplashScreen",
+            "homeAnimatedBackgroundEnabled", "selectedAppearance",
+            "defaultScheduleMode", "trackerDeepLibraryEnabled"
+        ] {
+            XCTAssertTrue(
+                MediaStateSettingRegistry.isLegacyDroppableKey(key),
+                "\(key) should be legacy-droppable"
+            )
+        }
+    }
+
     func testEveryProviderSyncBookkeepingKeyStaysDeviceLocal() {
         for provider in CloudSyncProvider.allCases {
             XCTAssertEqual(
@@ -216,7 +258,6 @@ final class SettingsScopeTests: XCTestCase {
     }
 
     static let extraSourceSettingsKeys: [String] = [
-        ServicesSheetPresentationSettings.stremioStyleEnabledKey,
         ServicesResultRankingSettings.minimumSimilarityKey,
         ServicesResultRankingSettings.dropMismatchedResultsKey,
         StreamLanguageFilter.includedLanguagesKey,
@@ -312,8 +353,7 @@ final class SettingsScopeTests: XCTestCase {
 
     func testExtraSourceSettingValuesAreAdmittedWithTheirRealTypes() {
         for key in [
-            ServicesSheetPresentationSettings.stremioStyleEnabledKey,
-            ServicesResultRankingSettings.dropMismatchedResultsKey,
+                ServicesResultRankingSettings.dropMismatchedResultsKey,
             StreamLanguageFilter.hideUnknownLanguageStreamsKey,
             StreamLanguageFilter.assumeOriginalAudioKey,
             StreamLanguageFilter.treatDubbedAnimeAsEnglishKey,

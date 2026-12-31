@@ -266,7 +266,7 @@ extension BackupProfileSnapshot {
             payloadIsPresent: decodedCollections != nil
         )
         settings = (try container.decodeIfPresent([String: Data].self, forKey: .settings) ?? [:])
-            .filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) }
+            .filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) && !MediaStateSettingRegistry.isLegacyDroppableKey($0.key) }
         services = try container.decodeIfPresent([BackupService].self, forKey: .services)
         stremioAddons = try container.decodeIfPresent([BackupStremioAddon].self, forKey: .stremioAddons)
         skyStream = try container.decodeIfPresent(SkyStreamBackupSnapshot.self, forKey: .skyStream)
@@ -322,7 +322,7 @@ extension BackupProfileSnapshot {
         try container.encode(ratingsWereCaptured, forKey: .ratingsWereCaptured)
         try container.encode(collectionsWereCaptured, forKey: .collectionsWereCaptured)
         try container.encode(
-            settings.filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) },
+            settings.filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) && !MediaStateSettingRegistry.isLegacyDroppableKey($0.key) },
             forKey: .settings
         )
         try container.encodeIfPresent(services, forKey: .services)
@@ -363,10 +363,7 @@ struct BackupData: Codable {
 
     var activeProfileID: UUID? = nil
 
-    var accentColor: Data?
-    var settingsGradientColor: Data?
     var tmdbLanguage: String
-    var selectedAppearance: String
     var enableSubtitlesByDefault: Bool
     var defaultSubtitleLanguage: String
     var playerSubtitleAppearanceEnabled: Bool
@@ -426,8 +423,6 @@ struct BackupData: Codable {
     var mpvDolbyAtmosEnabled: Bool = true
     var mpvDolbyVisionEnabled: Bool = true
     var smartInAppPlayerChoosingEnabled: Bool = false
-    var experimentalFeaturesEnabled: Bool?
-    var experimentalFeaturesLastChangedAt: Double?
     var experimentalMPVPreloadEnabled: Bool = true
     var experimentalMPVSmoothTransitionEnabled: Bool = true
     var experimentalMPVPreloadCellularEnabled: Bool = false
@@ -445,21 +440,15 @@ struct BackupData: Codable {
     var subtitleVerticalOffset: Double = -6.0
     var subtitlesVisible: Bool = false
 
-    var hideSplashScreen: Bool?
-    var modeSwitchAnimationEnabled: Bool = ModeSwitchAnimationSettings.defaultEnabled
     var seasonMenu: Bool = false
     var horizontalEpisodeList: Bool = false
     var mediaDetailTitleArtworkEnabled: Bool = MediaDetailTitleArtworkSettings.defaultEnabled
     var mediaDetailAlternatePosterEnabled: Bool = MediaDetailAlternatePosterSettings.defaultEnabled
     var mediaDetailSimilarTitlesEnabled: Bool = MediaDetailSimilarTitlesSettings.defaultEnabled
 
-    var homeAnimatedBackgroundEnabled: Bool?
-    var homeAnimatedBackgroundQuality: String = AmbientBackgroundQuality.defaultValue.rawValue
-    var homeAnimatedBackgroundFrameRate: String = AmbientBackgroundFrameRate.defaultValue.rawValue
     var appPerformanceOverlayEnabled: Bool = AppPerformanceOverlaySettings.defaultEnabled
     var experimentalMediaDesignPreset: String = ExperimentalMediaDesignPreset.defaultValue.rawValue
     var experimentalHeroBleedLevel: String = ExperimentalHeroBleedLevel.defaultValue.rawValue
-    var experimentalMultiGradientPalette: String = ExperimentalMultiGradientPalette.defaultValue.rawValue
     var experimentalHeroHeightScale: Double = ExperimentalVisualTuning.defaultHeroHeightScale
     var experimentalHeroBleedStrength: Double = ExperimentalVisualTuning.defaultHeroBleedStrength
     var experimentalHeroFadeDistanceScale: Double = ExperimentalVisualTuning.defaultHeroFadeDistanceScale
@@ -467,16 +456,6 @@ struct BackupData: Codable {
     var experimentalCardRadiusScale: Double = ExperimentalVisualTuning.defaultCardRadiusScale
     var experimentalMediaCardScale: Double = ExperimentalVisualTuning.defaultMediaCardScale
     var experimentalGlassStrength: Double = ExperimentalVisualTuning.defaultGlassStrength
-    var experimentalGradientBaseDarkness: Double = ExperimentalVisualTuning.defaultGradientBaseDarkness
-    var experimentalGradientAccentIntensity: Double = ExperimentalVisualTuning.defaultGradientAccentIntensity
-    var experimentalGradientScrollMotion: Double = ExperimentalVisualTuning.defaultGradientScrollMotion
-    var experimentalGradientUseCustomColors: Bool = false
-    var experimentalGradientColorA: Data?
-    var experimentalGradientColorB: Data?
-    var experimentalGradientColorC: Data?
-    var atmosphereStyle: String = AtmosphereStyle.gradient.rawValue
-    var atmosphereSolidColorSource: String = AtmosphereSolidColorSource.dominant.rawValue
-    var atmosphereSolidColor: Data?
     var mediaDetailElementOrder: String = MediaDetailElement.defaultOrderRawValue
     var mediaDetailHiddenElements: String = ""
     var mediaColumnsPortrait: Int = 3
@@ -495,7 +474,6 @@ struct BackupData: Codable {
     var servicesAutoModeQualityPreference: String = AutoModeQualityPreference.defaultPreference.rawValue
     var servicesResultMinimumSimilarity: Double = ServicesResultRankingSettings.defaultMinimumSimilarity
     var servicesDropMismatchedResults: Bool = ServicesResultRankingSettings.defaultDropMismatchedResults
-    var servicesStremioStyleSheetEnabled: Bool = ServicesSheetPresentationSettings.defaultStremioStyleEnabled
     var servicesIncludedStreamLanguages: [String] = []
     var servicesHiddenStreamLanguages: [String] = []
     var servicesHideStreamsWithoutLanguageData: Bool = false
@@ -966,7 +944,7 @@ struct BackupData: Codable {
     static func mediaStateSettings(fromJSONValue value: Any?) -> [String: Data]? {
         guard let values = value as? [String: Any] else { return nil }
         let decoded = values.reduce(into: [String: Data]()) { result, item in
-            guard !MediaStateSettingRegistry.isLegacyReaderKey(item.key),
+            guard !MediaStateSettingRegistry.isLegacyReaderKey(item.key) && !MediaStateSettingRegistry.isLegacyDroppableKey(item.key),
                   let base64 = item.value as? String,
                   let data = Data(base64Encoded: base64) else { return }
             result[item.key] = data
@@ -976,13 +954,13 @@ struct BackupData: Codable {
 
     enum CodingKeys: String, CodingKey {
         case version, createdDate
-        case accentColor, settingsGradientColor, tmdbLanguage, selectedAppearance, enableSubtitlesByDefault, defaultSubtitleLanguage, playerSubtitleAppearanceEnabled, enableVLCSubtitleEditMenu, preferredAutoAudioLanguage, preferredAnimeAudioLanguage, inAppPlayer, playerChoice
+        case tmdbLanguage, enableSubtitlesByDefault, defaultSubtitleLanguage, playerSubtitleAppearanceEnabled, enableVLCSubtitleEditMenu, preferredAutoAudioLanguage, preferredAnimeAudioLanguage, inAppPlayer, playerChoice
         case localNotificationSubscriptions, localNotificationEpisodeReminders, localNotificationEpisodeLeadTime, localNotificationSeasonLeadTime, localNotificationIncludeAnimeSpecials
         case defaultPlaybackSpeed, holdSpeedPlayer, externalPlayer, preferDownloadedMedia, alwaysLandscape, playerPlaybackLockEnabled, aniSkipEnabled, introDBEnabled, introDBAppEnabled, aniSkipAutoSkip, skip85sEnabled, skip85sAlwaysVisible, showNextEpisodeButton, showEpisodeBrowserButton, showVLCEpisodeBrowserButton, showPlayerServicesButton, showNextEpisodePosterButton, nextEpisodeThreshold, nextEpisodeSkipFillerEnabled, vlcHeaderProxyEnabled
-        case playerBrightnessGestureEnabled, playerVolumeGestureEnabled, vlcBrightnessGestureEnabled, vlcVolumeGestureEnabled, playerTwoFingerTapPlayPauseEnabled, playerCenterTapPlayPauseEnabled, playerDoubleTapSeekEnabled, vlcDoubleTapSeekEnabled, playerDoubleTapSeekSeconds, vlcDoubleTapSeekSeconds, playerOpenSubtitlesEnabled, vlcOpenSubtitlesEnabled, playerOpenSubtitlesAutoFallbackEnabled, vlcOpenSubtitlesAutoFallbackEnabled, playerPerformanceOverlayEnabled, mpvForegroundFPS, mpvRenderBackend, mpvMetalQualityProfile, mpvUpscalingMode, mpvNeuralUpscaler, mpvNeuralUpscalerTV, mpvPlayerSkin, mpvPlayerSkinCustomPrimaryColor, mpvPlayerSkinCustomSecondaryColor, mpvPlayerSkinAnimationsEnabled, mpvPlayerSkinTintControlsOnly, mpvPictureInPictureEnabled, mpvAppExitPictureInPictureEnabled, mpvHDRMode, mpvSurroundSoundEnabled, mpvDolbyAtmosEnabled, mpvDolbyVisionEnabled, smartInAppPlayerChoosingEnabled, experimentalFeaturesEnabled, experimentalFeaturesLastChangedAt, experimentalMPVPreloadEnabled, experimentalMPVSmoothTransitionEnabled, experimentalMPVPreloadCellularEnabled, experimentalMPVPreloadWifiLimitMB, experimentalMPVPreloadCellularLimitMB, experimentalMPVShowRemainingTime, experimentalMPVPreciseProgress, experimentalMPVIgnoreSpecialSubtitleStyles, experimentalMPVPreloadAutoClear
+        case playerBrightnessGestureEnabled, playerVolumeGestureEnabled, vlcBrightnessGestureEnabled, vlcVolumeGestureEnabled, playerTwoFingerTapPlayPauseEnabled, playerCenterTapPlayPauseEnabled, playerDoubleTapSeekEnabled, vlcDoubleTapSeekEnabled, playerDoubleTapSeekSeconds, vlcDoubleTapSeekSeconds, playerOpenSubtitlesEnabled, vlcOpenSubtitlesEnabled, playerOpenSubtitlesAutoFallbackEnabled, vlcOpenSubtitlesAutoFallbackEnabled, playerPerformanceOverlayEnabled, mpvForegroundFPS, mpvRenderBackend, mpvMetalQualityProfile, mpvUpscalingMode, mpvNeuralUpscaler, mpvNeuralUpscalerTV, mpvPlayerSkin, mpvPlayerSkinCustomPrimaryColor, mpvPlayerSkinCustomSecondaryColor, mpvPlayerSkinAnimationsEnabled, mpvPlayerSkinTintControlsOnly, mpvPictureInPictureEnabled, mpvAppExitPictureInPictureEnabled, mpvHDRMode, mpvSurroundSoundEnabled, mpvDolbyAtmosEnabled, mpvDolbyVisionEnabled, smartInAppPlayerChoosingEnabled, experimentalMPVPreloadEnabled, experimentalMPVSmoothTransitionEnabled, experimentalMPVPreloadCellularEnabled, experimentalMPVPreloadWifiLimitMB, experimentalMPVPreloadCellularLimitMB, experimentalMPVShowRemainingTime, experimentalMPVPreciseProgress, experimentalMPVIgnoreSpecialSubtitleStyles, experimentalMPVPreloadAutoClear
         case subtitleForegroundColor, subtitleStrokeColor, subtitleStrokeWidth, subtitleFontSize, subtitleVerticalOffset, subtitlesVisible
-        case hideSplashScreen, modeSwitchAnimationEnabled, seasonMenu, horizontalEpisodeList, mediaDetailTitleArtworkEnabled, mediaDetailAlternatePosterEnabled, mediaDetailSimilarTitlesEnabled, homeAnimatedBackgroundEnabled, homeAnimatedBackgroundQuality, homeAnimatedBackgroundFrameRate, appPerformanceOverlayEnabled, experimentalMediaDesignPreset, experimentalHeroBleedLevel, experimentalMultiGradientPalette, experimentalHeroHeightScale, experimentalHeroBleedStrength, experimentalHeroFadeDistanceScale, experimentalSectionSpacingScale, experimentalCardRadiusScale, experimentalMediaCardScale, experimentalGlassStrength, experimentalGradientBaseDarkness, experimentalGradientAccentIntensity, experimentalGradientScrollMotion, experimentalGradientUseCustomColors, experimentalGradientColorA, experimentalGradientColorB, experimentalGradientColorC, atmosphereStyle, atmosphereSolidColorSource, atmosphereSolidColor, mediaDetailElementOrder, mediaDetailHiddenElements, mediaColumnsPortrait, mediaColumnsLandscape
-        case autoClearCacheEnabled, autoClearCacheThresholdMB, highQualityThreshold, backgroundHLSPipelineEnabled, autoUpdateServicesEnabled, servicesAutoModeEnabled, servicesAutoSelectEpisodesEnabled, servicesAutoModeErrorIntelligenceEnabled, servicesAutoModeSourceIds, servicesAutoModeSourceOrderIds, servicesAutoModeQualityPreference, servicesResultMinimumSimilarity, servicesDropMismatchedResults, servicesStremioStyleSheetEnabled, servicesIncludedStreamLanguages, servicesHiddenStreamLanguages, servicesHideStreamsWithoutLanguageData, servicesAssumeOriginalAudio, servicesTreatDubbedAnimeAsEnglish, servicesHiddenStreamQualities, servicesHideStreamsWithoutDetectedQuality, servicesExtraRulesSourceIds, githubReleaseAutoCheckEnabled, githubReleaseUpdateAvailable, githubReleaseLatestVersion, githubReleaseURL, githubReleaseShowAlertPending, githubReleaseLastPromptedVersion, filterHorrorContent = "filterHorror", selectedSimilarityAlgorithm
+        case seasonMenu, horizontalEpisodeList, mediaDetailTitleArtworkEnabled, mediaDetailAlternatePosterEnabled, mediaDetailSimilarTitlesEnabled, appPerformanceOverlayEnabled, experimentalMediaDesignPreset, experimentalHeroBleedLevel, experimentalHeroHeightScale, experimentalHeroBleedStrength, experimentalHeroFadeDistanceScale, experimentalSectionSpacingScale, experimentalCardRadiusScale, experimentalMediaCardScale, experimentalGlassStrength, mediaDetailElementOrder, mediaDetailHiddenElements, mediaColumnsPortrait, mediaColumnsLandscape
+        case autoClearCacheEnabled, autoClearCacheThresholdMB, highQualityThreshold, backgroundHLSPipelineEnabled, autoUpdateServicesEnabled, servicesAutoModeEnabled, servicesAutoSelectEpisodesEnabled, servicesAutoModeErrorIntelligenceEnabled, servicesAutoModeSourceIds, servicesAutoModeSourceOrderIds, servicesAutoModeQualityPreference, servicesResultMinimumSimilarity, servicesDropMismatchedResults, servicesIncludedStreamLanguages, servicesHiddenStreamLanguages, servicesHideStreamsWithoutLanguageData, servicesAssumeOriginalAudio, servicesTreatDubbedAnimeAsEnglish, servicesHiddenStreamQualities, servicesHideStreamsWithoutDetectedQuality, servicesExtraRulesSourceIds, githubReleaseAutoCheckEnabled, githubReleaseUpdateAvailable, githubReleaseLatestVersion, githubReleaseURL, githubReleaseShowAlertPending, githubReleaseLastPromptedVersion, filterHorrorContent = "filterHorror", selectedSimilarityAlgorithm
         case collections, progressData, services, stremioAddons, skyStream, nuvioPlugins
         case mangayomiMediaState
         case searchHistory
@@ -1086,8 +1064,6 @@ struct BackupData: Codable {
 
     private static func settingWireKeys(forStorageKey storageKey: String) -> [String] {
         switch storageKey {
-        case "eclipseThemeGradientColor":
-            return ["settingsGradientColor"]
         case "playbackEngine", "inAppPlayer":
             return ["inAppPlayer", "playerChoice"]
         case "playerSubtitleAppearanceEnabled":
@@ -1138,10 +1114,7 @@ struct BackupData: Codable {
 
         version = try container.decodeIfPresent(String.self, forKey: .version) ?? "1.0"
         createdDate = try container.decode(Date.self, forKey: .createdDate)
-        accentColor = try Self.decodeColorData(from: container, forKey: .accentColor)
-        settingsGradientColor = try Self.decodeColorData(from: container, forKey: .settingsGradientColor)
         tmdbLanguage = try container.decodeIfPresent(String.self, forKey: .tmdbLanguage) ?? "en-US"
-        selectedAppearance = Self.sanitizedAppearance(try container.decodeIfPresent(String.self, forKey: .selectedAppearance))
         enableSubtitlesByDefault = try container.decodeIfPresent(Bool.self, forKey: .enableSubtitlesByDefault) ?? false
         defaultSubtitleLanguage = try container.decodeIfPresent(String.self, forKey: .defaultSubtitleLanguage) ?? "en"
         playerSubtitleAppearanceEnabled = try container.decodeIfPresent(Bool.self, forKey: .playerSubtitleAppearanceEnabled)
@@ -1235,10 +1208,6 @@ struct BackupData: Codable {
         mpvDolbyAtmosEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvDolbyAtmosEnabled) ?? true
         mpvDolbyVisionEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvDolbyVisionEnabled) ?? true
         smartInAppPlayerChoosingEnabled = try container.decodeIfPresent(Bool.self, forKey: .smartInAppPlayerChoosingEnabled) ?? false
-        experimentalFeaturesEnabled = try container.decodeIfPresent(Bool.self, forKey: .experimentalFeaturesEnabled)
-        experimentalFeaturesLastChangedAt = Self.sanitizedExperimentalFeaturesLastChangedAt(
-            try container.decodeIfPresent(Double.self, forKey: .experimentalFeaturesLastChangedAt)
-        )
         experimentalMPVPreloadEnabled = try container.decodeIfPresent(Bool.self, forKey: .experimentalMPVPreloadEnabled) ?? true
         experimentalMPVSmoothTransitionEnabled = try container.decodeIfPresent(Bool.self, forKey: .experimentalMPVSmoothTransitionEnabled) ?? true
         experimentalMPVPreloadCellularEnabled = try container.decodeIfPresent(Bool.self, forKey: .experimentalMPVPreloadCellularEnabled) ?? false
@@ -1262,20 +1231,14 @@ struct BackupData: Codable {
         )
         subtitlesVisible = try container.decodeIfPresent(Bool.self, forKey: .subtitlesVisible) ?? false
 
-        hideSplashScreen = try container.decodeIfPresent(Bool.self, forKey: .hideSplashScreen)
-        modeSwitchAnimationEnabled = try container.decodeIfPresent(Bool.self, forKey: .modeSwitchAnimationEnabled) ?? ModeSwitchAnimationSettings.defaultEnabled
         seasonMenu = try container.decodeIfPresent(Bool.self, forKey: .seasonMenu) ?? false
         horizontalEpisodeList = try container.decodeIfPresent(Bool.self, forKey: .horizontalEpisodeList) ?? false
         mediaDetailTitleArtworkEnabled = try container.decodeIfPresent(Bool.self, forKey: .mediaDetailTitleArtworkEnabled) ?? MediaDetailTitleArtworkSettings.defaultEnabled
         mediaDetailAlternatePosterEnabled = try container.decodeIfPresent(Bool.self, forKey: .mediaDetailAlternatePosterEnabled) ?? MediaDetailAlternatePosterSettings.defaultEnabled
         mediaDetailSimilarTitlesEnabled = try container.decodeIfPresent(Bool.self, forKey: .mediaDetailSimilarTitlesEnabled) ?? MediaDetailSimilarTitlesSettings.defaultEnabled
-        homeAnimatedBackgroundEnabled = try container.decodeIfPresent(Bool.self, forKey: .homeAnimatedBackgroundEnabled)
-        homeAnimatedBackgroundQuality = Self.sanitizedAmbientBackgroundQuality(try container.decodeIfPresent(String.self, forKey: .homeAnimatedBackgroundQuality))
-        homeAnimatedBackgroundFrameRate = Self.sanitizedAmbientBackgroundFrameRate(try container.decodeIfPresent(String.self, forKey: .homeAnimatedBackgroundFrameRate))
         appPerformanceOverlayEnabled = try container.decodeIfPresent(Bool.self, forKey: .appPerformanceOverlayEnabled) ?? AppPerformanceOverlaySettings.defaultEnabled
         experimentalMediaDesignPreset = Self.sanitizedExperimentalMediaDesignPreset(try container.decodeIfPresent(String.self, forKey: .experimentalMediaDesignPreset))
         experimentalHeroBleedLevel = Self.sanitizedExperimentalHeroBleedLevel(try container.decodeIfPresent(String.self, forKey: .experimentalHeroBleedLevel))
-        experimentalMultiGradientPalette = Self.sanitizedExperimentalMultiGradientPalette(try container.decodeIfPresent(String.self, forKey: .experimentalMultiGradientPalette))
         experimentalHeroHeightScale = Self.sanitizedExperimentalHeroHeightScale(try container.decodeIfPresent(Double.self, forKey: .experimentalHeroHeightScale))
         experimentalHeroBleedStrength = Self.sanitizedExperimentalHeroBleedStrength(try container.decodeIfPresent(Double.self, forKey: .experimentalHeroBleedStrength))
         experimentalHeroFadeDistanceScale = Self.sanitizedExperimentalHeroFadeDistanceScale(try container.decodeIfPresent(Double.self, forKey: .experimentalHeroFadeDistanceScale))
@@ -1283,16 +1246,6 @@ struct BackupData: Codable {
         experimentalCardRadiusScale = Self.sanitizedExperimentalCardRadiusScale(try container.decodeIfPresent(Double.self, forKey: .experimentalCardRadiusScale))
         experimentalMediaCardScale = Self.sanitizedExperimentalMediaCardScale(try container.decodeIfPresent(Double.self, forKey: .experimentalMediaCardScale))
         experimentalGlassStrength = Self.sanitizedExperimentalGlassStrength(try container.decodeIfPresent(Double.self, forKey: .experimentalGlassStrength))
-        experimentalGradientBaseDarkness = Self.sanitizedExperimentalGradientBaseDarkness(try container.decodeIfPresent(Double.self, forKey: .experimentalGradientBaseDarkness))
-        experimentalGradientAccentIntensity = Self.sanitizedExperimentalGradientAccentIntensity(try container.decodeIfPresent(Double.self, forKey: .experimentalGradientAccentIntensity))
-        experimentalGradientScrollMotion = Self.sanitizedExperimentalGradientScrollMotion(try container.decodeIfPresent(Double.self, forKey: .experimentalGradientScrollMotion))
-        experimentalGradientUseCustomColors = try container.decodeIfPresent(Bool.self, forKey: .experimentalGradientUseCustomColors) ?? false
-        experimentalGradientColorA = try Self.decodeColorData(from: container, forKey: .experimentalGradientColorA)
-        experimentalGradientColorB = try Self.decodeColorData(from: container, forKey: .experimentalGradientColorB)
-        experimentalGradientColorC = try Self.decodeColorData(from: container, forKey: .experimentalGradientColorC)
-        atmosphereStyle = Self.sanitizedAtmosphereStyle(try container.decodeIfPresent(String.self, forKey: .atmosphereStyle))
-        atmosphereSolidColorSource = Self.sanitizedAtmosphereSolidColorSource(try container.decodeIfPresent(String.self, forKey: .atmosphereSolidColorSource))
-        atmosphereSolidColor = try Self.decodeColorData(from: container, forKey: .atmosphereSolidColor)
         mediaDetailElementOrder = Self.sanitizedMediaDetailElementOrder(try container.decodeIfPresent(String.self, forKey: .mediaDetailElementOrder))
         mediaDetailHiddenElements = Self.sanitizedMediaDetailHiddenElements(try container.decodeIfPresent(String.self, forKey: .mediaDetailHiddenElements))
         mediaColumnsPortrait = try container.decodeIfPresent(Int.self, forKey: .mediaColumnsPortrait) ?? 3
@@ -1315,7 +1268,6 @@ struct BackupData: Codable {
         servicesAutoModeQualityPreference = AutoModeQualityPreference.sanitizedRawValue(try container.decodeIfPresent(String.self, forKey: .servicesAutoModeQualityPreference))
         servicesResultMinimumSimilarity = Self.sanitizedServicesResultMinimumSimilarity(try container.decodeIfPresent(Double.self, forKey: .servicesResultMinimumSimilarity))
         servicesDropMismatchedResults = try container.decodeIfPresent(Bool.self, forKey: .servicesDropMismatchedResults) ?? ServicesResultRankingSettings.defaultDropMismatchedResults
-        servicesStremioStyleSheetEnabled = try container.decodeIfPresent(Bool.self, forKey: .servicesStremioStyleSheetEnabled) ?? ServicesSheetPresentationSettings.defaultStremioStyleEnabled
         servicesIncludedStreamLanguages = StreamLanguageFilter.sanitizedLanguageList(try container.decodeIfPresent([String].self, forKey: .servicesIncludedStreamLanguages) ?? [])
         servicesHiddenStreamLanguages = StreamLanguageFilter.sanitizedLanguageList(try container.decodeIfPresent([String].self, forKey: .servicesHiddenStreamLanguages) ?? [])
         servicesHideStreamsWithoutLanguageData = try container.decodeIfPresent(Bool.self, forKey: .servicesHideStreamsWithoutLanguageData) ?? false
@@ -1368,7 +1320,7 @@ struct BackupData: Codable {
             try? container.decodeIfPresent([String: UserRatingManager.LegacyAttachmentReceipt].self, forKey: .userRatingLegacyAttachments)
         )
         mediaStateSettings = try container.decodeIfPresent([String: Data].self, forKey: .mediaStateSettings)?
-            .filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) }
+            .filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) && !MediaStateSettingRegistry.isLegacyDroppableKey($0.key) }
 
         let decodedServicesSettings = try container.decodeIfPresent(
             [String: Data].self,
@@ -1412,16 +1364,10 @@ struct BackupData: Codable {
             decodedTopLevelSettingKeys = decodedSettingKeys
         }
         let decodedOptionalColorSettings: [(String, Data?)] = [
-            (CodingKeys.accentColor.rawValue, accentColor),
-            (CodingKeys.settingsGradientColor.rawValue, settingsGradientColor),
             (CodingKeys.mpvPlayerSkinCustomPrimaryColor.rawValue, mpvPlayerSkinCustomPrimaryColor),
             (CodingKeys.mpvPlayerSkinCustomSecondaryColor.rawValue, mpvPlayerSkinCustomSecondaryColor),
             (CodingKeys.subtitleForegroundColor.rawValue, subtitleForegroundColor),
             (CodingKeys.subtitleStrokeColor.rawValue, subtitleStrokeColor),
-            (CodingKeys.experimentalGradientColorA.rawValue, experimentalGradientColorA),
-            (CodingKeys.experimentalGradientColorB.rawValue, experimentalGradientColorB),
-            (CodingKeys.experimentalGradientColorC.rawValue, experimentalGradientColorC),
-            (CodingKeys.atmosphereSolidColor.rawValue, atmosphereSolidColor),
         ]
         for (key, value) in decodedOptionalColorSettings where value == nil {
             decodedTopLevelSettingKeys.remove(key)
@@ -1493,10 +1439,7 @@ struct BackupData: Codable {
                 forKey: .topLevelSettingKeys
             )
         }
-        try container.encodeIfPresent(accentColor, forKey: .accentColor)
-        try container.encodeIfPresent(settingsGradientColor, forKey: .settingsGradientColor)
         try container.encode(tmdbLanguage, forKey: .tmdbLanguage)
-        try container.encode(Self.sanitizedAppearance(selectedAppearance), forKey: .selectedAppearance)
         try container.encode(enableSubtitlesByDefault, forKey: .enableSubtitlesByDefault)
         try container.encode(defaultSubtitleLanguage, forKey: .defaultSubtitleLanguage)
         try container.encode(playerSubtitleAppearanceEnabled, forKey: .playerSubtitleAppearanceEnabled)
@@ -1567,11 +1510,6 @@ struct BackupData: Codable {
         try container.encode(mpvDolbyAtmosEnabled, forKey: .mpvDolbyAtmosEnabled)
         try container.encode(mpvDolbyVisionEnabled, forKey: .mpvDolbyVisionEnabled)
         try container.encode(smartInAppPlayerChoosingEnabled, forKey: .smartInAppPlayerChoosingEnabled)
-        try container.encodeIfPresent(experimentalFeaturesEnabled, forKey: .experimentalFeaturesEnabled)
-        try container.encodeIfPresent(
-            Self.sanitizedExperimentalFeaturesLastChangedAt(experimentalFeaturesLastChangedAt),
-            forKey: .experimentalFeaturesLastChangedAt
-        )
         try container.encode(experimentalMPVPreloadEnabled, forKey: .experimentalMPVPreloadEnabled)
         try container.encode(experimentalMPVSmoothTransitionEnabled, forKey: .experimentalMPVSmoothTransitionEnabled)
         try container.encode(experimentalMPVPreloadCellularEnabled, forKey: .experimentalMPVPreloadCellularEnabled)
@@ -1589,20 +1527,14 @@ struct BackupData: Codable {
         try container.encode(Self.sanitizedSubtitleVerticalOffset(subtitleVerticalOffset), forKey: .subtitleVerticalOffset)
         try container.encode(subtitlesVisible, forKey: .subtitlesVisible)
 
-        try container.encodeIfPresent(hideSplashScreen, forKey: .hideSplashScreen)
-        try container.encode(modeSwitchAnimationEnabled, forKey: .modeSwitchAnimationEnabled)
         try container.encode(seasonMenu, forKey: .seasonMenu)
         try container.encode(horizontalEpisodeList, forKey: .horizontalEpisodeList)
         try container.encode(mediaDetailTitleArtworkEnabled, forKey: .mediaDetailTitleArtworkEnabled)
         try container.encode(mediaDetailAlternatePosterEnabled, forKey: .mediaDetailAlternatePosterEnabled)
         try container.encode(mediaDetailSimilarTitlesEnabled, forKey: .mediaDetailSimilarTitlesEnabled)
-        try container.encodeIfPresent(homeAnimatedBackgroundEnabled, forKey: .homeAnimatedBackgroundEnabled)
-        try container.encode(Self.sanitizedAmbientBackgroundQuality(homeAnimatedBackgroundQuality), forKey: .homeAnimatedBackgroundQuality)
-        try container.encode(Self.sanitizedAmbientBackgroundFrameRate(homeAnimatedBackgroundFrameRate), forKey: .homeAnimatedBackgroundFrameRate)
         try container.encode(appPerformanceOverlayEnabled, forKey: .appPerformanceOverlayEnabled)
         try container.encode(Self.sanitizedExperimentalMediaDesignPreset(experimentalMediaDesignPreset), forKey: .experimentalMediaDesignPreset)
         try container.encode(Self.sanitizedExperimentalHeroBleedLevel(experimentalHeroBleedLevel), forKey: .experimentalHeroBleedLevel)
-        try container.encode(Self.sanitizedExperimentalMultiGradientPalette(experimentalMultiGradientPalette), forKey: .experimentalMultiGradientPalette)
         try container.encode(Self.sanitizedExperimentalHeroHeightScale(experimentalHeroHeightScale), forKey: .experimentalHeroHeightScale)
         try container.encode(Self.sanitizedExperimentalHeroBleedStrength(experimentalHeroBleedStrength), forKey: .experimentalHeroBleedStrength)
         try container.encode(Self.sanitizedExperimentalHeroFadeDistanceScale(experimentalHeroFadeDistanceScale), forKey: .experimentalHeroFadeDistanceScale)
@@ -1610,16 +1542,6 @@ struct BackupData: Codable {
         try container.encode(Self.sanitizedExperimentalCardRadiusScale(experimentalCardRadiusScale), forKey: .experimentalCardRadiusScale)
         try container.encode(Self.sanitizedExperimentalMediaCardScale(experimentalMediaCardScale), forKey: .experimentalMediaCardScale)
         try container.encode(Self.sanitizedExperimentalGlassStrength(experimentalGlassStrength), forKey: .experimentalGlassStrength)
-        try container.encode(Self.sanitizedExperimentalGradientBaseDarkness(experimentalGradientBaseDarkness), forKey: .experimentalGradientBaseDarkness)
-        try container.encode(Self.sanitizedExperimentalGradientAccentIntensity(experimentalGradientAccentIntensity), forKey: .experimentalGradientAccentIntensity)
-        try container.encode(Self.sanitizedExperimentalGradientScrollMotion(experimentalGradientScrollMotion), forKey: .experimentalGradientScrollMotion)
-        try container.encode(experimentalGradientUseCustomColors, forKey: .experimentalGradientUseCustomColors)
-        try container.encodeIfPresent(experimentalGradientColorA, forKey: .experimentalGradientColorA)
-        try container.encodeIfPresent(experimentalGradientColorB, forKey: .experimentalGradientColorB)
-        try container.encodeIfPresent(experimentalGradientColorC, forKey: .experimentalGradientColorC)
-        try container.encode(Self.sanitizedAtmosphereStyle(atmosphereStyle), forKey: .atmosphereStyle)
-        try container.encode(Self.sanitizedAtmosphereSolidColorSource(atmosphereSolidColorSource), forKey: .atmosphereSolidColorSource)
-        try container.encodeIfPresent(atmosphereSolidColor, forKey: .atmosphereSolidColor)
         try container.encode(Self.sanitizedMediaDetailElementOrder(mediaDetailElementOrder), forKey: .mediaDetailElementOrder)
         try container.encode(Self.sanitizedMediaDetailHiddenElements(mediaDetailHiddenElements), forKey: .mediaDetailHiddenElements)
         try container.encode(mediaColumnsPortrait, forKey: .mediaColumnsPortrait)
@@ -1638,7 +1560,6 @@ struct BackupData: Codable {
         try container.encode(AutoModeQualityPreference.sanitizedRawValue(servicesAutoModeQualityPreference), forKey: .servicesAutoModeQualityPreference)
         try container.encode(Self.sanitizedServicesResultMinimumSimilarity(servicesResultMinimumSimilarity), forKey: .servicesResultMinimumSimilarity)
         try container.encode(servicesDropMismatchedResults, forKey: .servicesDropMismatchedResults)
-        try container.encode(servicesStremioStyleSheetEnabled, forKey: .servicesStremioStyleSheetEnabled)
         try container.encode(StreamLanguageFilter.sanitizedLanguageList(servicesIncludedStreamLanguages), forKey: .servicesIncludedStreamLanguages)
         try container.encode(StreamLanguageFilter.sanitizedLanguageList(servicesHiddenStreamLanguages), forKey: .servicesHiddenStreamLanguages)
         try container.encode(servicesHideStreamsWithoutLanguageData, forKey: .servicesHideStreamsWithoutLanguageData)
@@ -1684,7 +1605,7 @@ struct BackupData: Codable {
             try container.encodeIfPresent(encodedLegacyAttachments, forKey: .userRatingLegacyAttachments)
         }
         try container.encodeIfPresent(
-            mediaStateSettings?.filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) },
+            mediaStateSettings?.filter { !MediaStateSettingRegistry.isLegacyReaderKey($0.key) && !MediaStateSettingRegistry.isLegacyDroppableKey($0.key) },
             forKey: .mediaStateSettings
         )
         let safeServicesSettings = Self.servicesSettingsForExperimentalCloudSync(
@@ -1705,10 +1626,7 @@ struct BackupData: Codable {
     init(
         version: String = BackupData.currentCloudSchemaVersion,
         createdDate: Date,
-        accentColor: Data? = nil,
-        settingsGradientColor: Data? = nil,
         tmdbLanguage: String,
-        selectedAppearance: String,
         enableSubtitlesByDefault: Bool,
         defaultSubtitleLanguage: String,
         playerSubtitleAppearanceEnabled: Bool,
@@ -1767,8 +1685,6 @@ struct BackupData: Codable {
         mpvDolbyAtmosEnabled: Bool = true,
         mpvDolbyVisionEnabled: Bool = true,
         smartInAppPlayerChoosingEnabled: Bool = false,
-        experimentalFeaturesEnabled: Bool? = nil,
-        experimentalFeaturesLastChangedAt: Double? = nil,
         experimentalMPVPreloadEnabled: Bool = true,
         experimentalMPVSmoothTransitionEnabled: Bool = true,
         experimentalMPVPreloadCellularEnabled: Bool = false,
@@ -1786,20 +1702,14 @@ struct BackupData: Codable {
         subtitleVerticalOffset: Double = -6.0,
         subtitlesVisible: Bool = false,
 
-        hideSplashScreen: Bool? = nil,
-        modeSwitchAnimationEnabled: Bool = ModeSwitchAnimationSettings.defaultEnabled,
         seasonMenu: Bool = false,
         horizontalEpisodeList: Bool = false,
         mediaDetailTitleArtworkEnabled: Bool = MediaDetailTitleArtworkSettings.defaultEnabled,
         mediaDetailAlternatePosterEnabled: Bool = MediaDetailAlternatePosterSettings.defaultEnabled,
         mediaDetailSimilarTitlesEnabled: Bool = MediaDetailSimilarTitlesSettings.defaultEnabled,
-        homeAnimatedBackgroundEnabled: Bool? = nil,
-        homeAnimatedBackgroundQuality: String = AmbientBackgroundQuality.defaultValue.rawValue,
-        homeAnimatedBackgroundFrameRate: String = AmbientBackgroundFrameRate.defaultValue.rawValue,
         appPerformanceOverlayEnabled: Bool = AppPerformanceOverlaySettings.defaultEnabled,
         experimentalMediaDesignPreset: String = ExperimentalMediaDesignPreset.defaultValue.rawValue,
         experimentalHeroBleedLevel: String = ExperimentalHeroBleedLevel.defaultValue.rawValue,
-        experimentalMultiGradientPalette: String = ExperimentalMultiGradientPalette.defaultValue.rawValue,
         experimentalHeroHeightScale: Double = ExperimentalVisualTuning.defaultHeroHeightScale,
         experimentalHeroBleedStrength: Double = ExperimentalVisualTuning.defaultHeroBleedStrength,
         experimentalHeroFadeDistanceScale: Double = ExperimentalVisualTuning.defaultHeroFadeDistanceScale,
@@ -1807,16 +1717,6 @@ struct BackupData: Codable {
         experimentalCardRadiusScale: Double = ExperimentalVisualTuning.defaultCardRadiusScale,
         experimentalMediaCardScale: Double = ExperimentalVisualTuning.defaultMediaCardScale,
         experimentalGlassStrength: Double = ExperimentalVisualTuning.defaultGlassStrength,
-        experimentalGradientBaseDarkness: Double = ExperimentalVisualTuning.defaultGradientBaseDarkness,
-        experimentalGradientAccentIntensity: Double = ExperimentalVisualTuning.defaultGradientAccentIntensity,
-        experimentalGradientScrollMotion: Double = ExperimentalVisualTuning.defaultGradientScrollMotion,
-        experimentalGradientUseCustomColors: Bool = false,
-        experimentalGradientColorA: Data? = nil,
-        experimentalGradientColorB: Data? = nil,
-        experimentalGradientColorC: Data? = nil,
-        atmosphereStyle: String = AtmosphereStyle.gradient.rawValue,
-        atmosphereSolidColorSource: String = AtmosphereSolidColorSource.dominant.rawValue,
-        atmosphereSolidColor: Data? = nil,
         mediaDetailElementOrder: String = MediaDetailElement.defaultOrderRawValue,
         mediaDetailHiddenElements: String = "",
         mediaColumnsPortrait: Int = 3,
@@ -1835,7 +1735,6 @@ struct BackupData: Codable {
         servicesAutoModeQualityPreference: String = AutoModeQualityPreference.defaultPreference.rawValue,
         servicesResultMinimumSimilarity: Double = ServicesResultRankingSettings.defaultMinimumSimilarity,
         servicesDropMismatchedResults: Bool = ServicesResultRankingSettings.defaultDropMismatchedResults,
-        servicesStremioStyleSheetEnabled: Bool = ServicesSheetPresentationSettings.defaultStremioStyleEnabled,
         servicesIncludedStreamLanguages: [String] = [],
         servicesHiddenStreamLanguages: [String] = [],
         servicesHideStreamsWithoutLanguageData: Bool = false,
@@ -1871,10 +1770,7 @@ struct BackupData: Codable {
     ) {
         self.version = version
         self.createdDate = createdDate
-        self.accentColor = accentColor
-        self.settingsGradientColor = settingsGradientColor
         self.tmdbLanguage = tmdbLanguage
-        self.selectedAppearance = Self.sanitizedAppearance(selectedAppearance)
         self.enableSubtitlesByDefault = enableSubtitlesByDefault
         self.defaultSubtitleLanguage = defaultSubtitleLanguage
         self.playerSubtitleAppearanceEnabled = playerSubtitleAppearanceEnabled
@@ -1941,10 +1837,6 @@ struct BackupData: Codable {
         self.mpvDolbyAtmosEnabled = mpvDolbyAtmosEnabled
         self.mpvDolbyVisionEnabled = mpvDolbyVisionEnabled
         self.smartInAppPlayerChoosingEnabled = smartInAppPlayerChoosingEnabled
-        self.experimentalFeaturesEnabled = experimentalFeaturesEnabled
-        self.experimentalFeaturesLastChangedAt = Self.sanitizedExperimentalFeaturesLastChangedAt(
-            experimentalFeaturesLastChangedAt
-        )
         self.experimentalMPVPreloadEnabled = experimentalMPVPreloadEnabled
         self.experimentalMPVSmoothTransitionEnabled = experimentalMPVSmoothTransitionEnabled
         self.experimentalMPVPreloadCellularEnabled = experimentalMPVPreloadCellularEnabled
@@ -1962,20 +1854,14 @@ struct BackupData: Codable {
         self.subtitleVerticalOffset = Self.sanitizedSubtitleVerticalOffset(subtitleVerticalOffset)
         self.subtitlesVisible = subtitlesVisible
 
-        self.hideSplashScreen = hideSplashScreen
-        self.modeSwitchAnimationEnabled = modeSwitchAnimationEnabled
         self.seasonMenu = seasonMenu
         self.horizontalEpisodeList = horizontalEpisodeList
         self.mediaDetailTitleArtworkEnabled = mediaDetailTitleArtworkEnabled
         self.mediaDetailAlternatePosterEnabled = mediaDetailAlternatePosterEnabled
         self.mediaDetailSimilarTitlesEnabled = mediaDetailSimilarTitlesEnabled
-        self.homeAnimatedBackgroundEnabled = homeAnimatedBackgroundEnabled
-        self.homeAnimatedBackgroundQuality = Self.sanitizedAmbientBackgroundQuality(homeAnimatedBackgroundQuality)
-        self.homeAnimatedBackgroundFrameRate = Self.sanitizedAmbientBackgroundFrameRate(homeAnimatedBackgroundFrameRate)
         self.appPerformanceOverlayEnabled = appPerformanceOverlayEnabled
         self.experimentalMediaDesignPreset = Self.sanitizedExperimentalMediaDesignPreset(experimentalMediaDesignPreset)
         self.experimentalHeroBleedLevel = Self.sanitizedExperimentalHeroBleedLevel(experimentalHeroBleedLevel)
-        self.experimentalMultiGradientPalette = Self.sanitizedExperimentalMultiGradientPalette(experimentalMultiGradientPalette)
         self.experimentalHeroHeightScale = Self.sanitizedExperimentalHeroHeightScale(experimentalHeroHeightScale)
         self.experimentalHeroBleedStrength = Self.sanitizedExperimentalHeroBleedStrength(experimentalHeroBleedStrength)
         self.experimentalHeroFadeDistanceScale = Self.sanitizedExperimentalHeroFadeDistanceScale(experimentalHeroFadeDistanceScale)
@@ -1983,16 +1869,6 @@ struct BackupData: Codable {
         self.experimentalCardRadiusScale = Self.sanitizedExperimentalCardRadiusScale(experimentalCardRadiusScale)
         self.experimentalMediaCardScale = Self.sanitizedExperimentalMediaCardScale(experimentalMediaCardScale)
         self.experimentalGlassStrength = Self.sanitizedExperimentalGlassStrength(experimentalGlassStrength)
-        self.experimentalGradientBaseDarkness = Self.sanitizedExperimentalGradientBaseDarkness(experimentalGradientBaseDarkness)
-        self.experimentalGradientAccentIntensity = Self.sanitizedExperimentalGradientAccentIntensity(experimentalGradientAccentIntensity)
-        self.experimentalGradientScrollMotion = Self.sanitizedExperimentalGradientScrollMotion(experimentalGradientScrollMotion)
-        self.experimentalGradientUseCustomColors = experimentalGradientUseCustomColors
-        self.experimentalGradientColorA = experimentalGradientColorA
-        self.experimentalGradientColorB = experimentalGradientColorB
-        self.experimentalGradientColorC = experimentalGradientColorC
-        self.atmosphereStyle = Self.sanitizedAtmosphereStyle(atmosphereStyle)
-        self.atmosphereSolidColorSource = Self.sanitizedAtmosphereSolidColorSource(atmosphereSolidColorSource)
-        self.atmosphereSolidColor = atmosphereSolidColor
         self.mediaDetailElementOrder = Self.sanitizedMediaDetailElementOrder(mediaDetailElementOrder)
         self.mediaDetailHiddenElements = Self.sanitizedMediaDetailHiddenElements(mediaDetailHiddenElements)
         self.mediaColumnsPortrait = mediaColumnsPortrait
@@ -2011,7 +1887,6 @@ struct BackupData: Codable {
         self.servicesAutoModeQualityPreference = AutoModeQualityPreference.sanitizedRawValue(servicesAutoModeQualityPreference)
         self.servicesResultMinimumSimilarity = Self.sanitizedServicesResultMinimumSimilarity(servicesResultMinimumSimilarity)
         self.servicesDropMismatchedResults = servicesDropMismatchedResults
-        self.servicesStremioStyleSheetEnabled = servicesStremioStyleSheetEnabled
         self.servicesIncludedStreamLanguages = StreamLanguageFilter.sanitizedLanguageList(servicesIncludedStreamLanguages)
         self.servicesHiddenStreamLanguages = StreamLanguageFilter.sanitizedLanguageList(servicesHiddenStreamLanguages)
         self.servicesHideStreamsWithoutLanguageData = servicesHideStreamsWithoutLanguageData
@@ -2278,11 +2153,6 @@ struct BackupData: Codable {
             range: 5...60,
             defaultsWhenNonPositive: true
         )
-    }
-
-    static func sanitizedExperimentalFeaturesLastChangedAt(_ value: Double?) -> Double? {
-        guard let value, value.isFinite, value >= 0 else { return nil }
-        return min(value, Date.distantFuture.timeIntervalSince1970)
     }
 
     static func sanitizedSubtitleStrokeWidth(_ value: Double?) -> Double {
@@ -2577,22 +2447,6 @@ struct BackupData: Codable {
         return trimmed.isEmpty ? defaultValue : trimmed
     }
 
-    static func sanitizedAppearance(_ value: String?) -> String {
-        guard let value,
-              let appearance = Appearance(rawValue: value) else {
-            return Appearance.system.rawValue
-        }
-        return appearance.rawValue
-    }
-
-    static func sanitizedAmbientBackgroundQuality(_ value: String?) -> String {
-        AmbientBackgroundQuality.resolved(value).rawValue
-    }
-
-    static func sanitizedAmbientBackgroundFrameRate(_ value: String?) -> String {
-        AmbientBackgroundFrameRate.resolved(value).rawValue
-    }
-
     static func sanitizedExperimentalMediaDesignPreset(_ value: String?) -> String {
         guard let value,
               let preset = ExperimentalMediaDesignPreset(rawValue: value) else {
@@ -2607,14 +2461,6 @@ struct BackupData: Codable {
             return ExperimentalHeroBleedLevel.defaultValue.rawValue
         }
         return level.rawValue
-    }
-
-    static func sanitizedExperimentalMultiGradientPalette(_ value: String?) -> String {
-        guard let value,
-              let palette = ExperimentalMultiGradientPalette(rawValue: value) else {
-            return ExperimentalMultiGradientPalette.defaultValue.rawValue
-        }
-        return palette.rawValue
     }
 
     static func sanitizedExperimentalHeroHeightScale(_ value: Double?) -> Double {
@@ -2643,34 +2489,6 @@ struct BackupData: Codable {
 
     static func sanitizedExperimentalGlassStrength(_ value: Double?) -> Double {
         ExperimentalVisualTuning.sanitizedGlassStrength(value)
-    }
-
-    static func sanitizedExperimentalGradientBaseDarkness(_ value: Double?) -> Double {
-        ExperimentalVisualTuning.sanitizedGradientBaseDarkness(value)
-    }
-
-    static func sanitizedExperimentalGradientAccentIntensity(_ value: Double?) -> Double {
-        ExperimentalVisualTuning.sanitizedGradientAccentIntensity(value)
-    }
-
-    static func sanitizedExperimentalGradientScrollMotion(_ value: Double?) -> Double {
-        ExperimentalVisualTuning.sanitizedGradientScrollMotion(value)
-    }
-
-    static func sanitizedAtmosphereStyle(_ value: String?) -> String {
-        guard let value,
-              let style = AtmosphereStyle(rawValue: value) else {
-            return AtmosphereStyle.gradient.rawValue
-        }
-        return style.rawValue
-    }
-
-    static func sanitizedAtmosphereSolidColorSource(_ value: String?) -> String {
-        guard let value,
-              let source = AtmosphereSolidColorSource(rawValue: value) else {
-            return AtmosphereSolidColorSource.dominant.rawValue
-        }
-        return source.rawValue
     }
 
     static func sanitizedStringList(_ values: [String]?) -> [String] {
@@ -5536,13 +5354,6 @@ private struct ScopedSettingsDefaults {
         let activeProfileID = capturedScope.profileID
         let userDefaults = ScopedSettingsDefaults()
 
-        var accentColorData: Data?
-        if let colorData = userDefaults.data(forKey: "accentColor") {
-            accentColorData = colorData
-        }
-        let settingsGradientColor = userDefaults.data(forKey: "eclipseThemeGradientColor")
-
-        let selectedAppearance = BackupData.sanitizedAppearance(userDefaults.string(forKey: "selectedAppearance"))
         let enableSubtitlesByDefault = userDefaults.bool(forKey: "enableSubtitlesByDefault")
         let defaultSubtitleLanguage = userDefaults.string(forKey: "defaultSubtitleLanguage") ?? "en"
         let playerSubtitleAppearanceEnabled: Bool
@@ -5647,11 +5458,7 @@ private struct ScopedSettingsDefaults {
         let mpvDolbyAtmosEnabled = userDefaults.object(forKey: "mpvDolbyAtmosEnabled") == nil ? true : userDefaults.bool(forKey: "mpvDolbyAtmosEnabled")
         let mpvDolbyVisionEnabled = userDefaults.object(forKey: "mpvDolbyVisionEnabled") == nil ? true : userDefaults.bool(forKey: "mpvDolbyVisionEnabled")
         let smartInAppPlayerChoosingEnabled = false
-        ExperimentalFeatureState.registerDefaults()
-        let experimentalFeaturesEnabled = userDefaults.bool(forKey: ExperimentalFeatureState.enabledKey)
-        let experimentalFeaturesLastChangedAt = BackupData.sanitizedExperimentalFeaturesLastChangedAt(
-            userDefaults.double(forKey: ExperimentalFeatureState.lastChangedAtKey)
-        )
+        ExperimentalFeatureState.registerMPVDefaults(in: ProfileSettingsStore.active)
         let experimentalMPVPreloadEnabled = userDefaults.bool(forKey: ExperimentalFeatureState.mpvPreloadEnabledKey)
         let experimentalMPVSmoothTransitionEnabled = userDefaults.bool(forKey: ExperimentalFeatureState.mpvSmoothTransitionEnabledKey)
         let experimentalMPVPreloadCellularEnabled = userDefaults.bool(forKey: ExperimentalFeatureState.mpvPreloadCellularEnabledKey)
@@ -5684,20 +5491,14 @@ private struct ScopedSettingsDefaults {
         }
         let subtitlesVisible = userDefaults.bool(forKey: "subtitles_isVisible")
 
-        let hideSplashScreen = userDefaults.bool(forKey: "hideSplashScreen")
-        let modeSwitchAnimationEnabled = ModeSwitchAnimationSettings.isEnabled()
         let seasonMenu = MediaDetailPlatformDefaults.usesCompactSeasonMenu()
         let horizontalEpisodeList = MediaDetailPlatformDefaults.usesHorizontalEpisodes()
         let mediaDetailTitleArtworkEnabled = MediaDetailTitleArtworkSettings.isEnabled()
         let mediaDetailAlternatePosterEnabled = MediaDetailAlternatePosterSettings.isEnabled()
         let mediaDetailSimilarTitlesEnabled = MediaDetailSimilarTitlesSettings.isEnabled()
-        let homeAnimatedBackgroundEnabled = AmbientBackgroundSettings.isEnabled()
-        let homeAnimatedBackgroundQuality = BackupData.sanitizedAmbientBackgroundQuality(userDefaults.string(forKey: AmbientBackgroundQuality.storageKey))
-        let homeAnimatedBackgroundFrameRate = BackupData.sanitizedAmbientBackgroundFrameRate(userDefaults.string(forKey: AmbientBackgroundFrameRate.storageKey))
         let appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.isEnabled()
         let experimentalMediaDesignPreset = BackupData.sanitizedExperimentalMediaDesignPreset(userDefaults.string(forKey: ExperimentalMediaDesignPreset.storageKey))
         let experimentalHeroBleedLevel = BackupData.sanitizedExperimentalHeroBleedLevel(userDefaults.string(forKey: ExperimentalHeroBleedLevel.storageKey))
-        let experimentalMultiGradientPalette = BackupData.sanitizedExperimentalMultiGradientPalette(userDefaults.string(forKey: ExperimentalMultiGradientPalette.storageKey))
         let experimentalHeroHeightScale = BackupData.sanitizedExperimentalHeroHeightScale(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.heroHeightScaleKey), defaultValue: ExperimentalVisualTuning.defaultHeroHeightScale))
         let experimentalHeroBleedStrength = BackupData.sanitizedExperimentalHeroBleedStrength(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.heroBleedStrengthKey), defaultValue: ExperimentalVisualTuning.defaultHeroBleedStrength))
         let experimentalHeroFadeDistanceScale = BackupData.sanitizedExperimentalHeroFadeDistanceScale(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.heroFadeDistanceScaleKey), defaultValue: ExperimentalVisualTuning.defaultHeroFadeDistanceScale))
@@ -5705,16 +5506,6 @@ private struct ScopedSettingsDefaults {
         let experimentalCardRadiusScale = BackupData.sanitizedExperimentalCardRadiusScale(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.cardRadiusScaleKey), defaultValue: ExperimentalVisualTuning.defaultCardRadiusScale))
         let experimentalMediaCardScale = BackupData.sanitizedExperimentalMediaCardScale(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.mediaCardScaleKey), defaultValue: ExperimentalVisualTuning.defaultMediaCardScale))
         let experimentalGlassStrength = BackupData.sanitizedExperimentalGlassStrength(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.glassStrengthKey), defaultValue: ExperimentalVisualTuning.defaultGlassStrength))
-        let experimentalGradientBaseDarkness = BackupData.sanitizedExperimentalGradientBaseDarkness(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.gradientBaseDarknessKey), defaultValue: ExperimentalVisualTuning.defaultGradientBaseDarkness))
-        let experimentalGradientAccentIntensity = BackupData.sanitizedExperimentalGradientAccentIntensity(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.gradientAccentIntensityKey), defaultValue: ExperimentalVisualTuning.defaultGradientAccentIntensity))
-        let experimentalGradientScrollMotion = BackupData.sanitizedExperimentalGradientScrollMotion(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.gradientScrollMotionKey), defaultValue: ExperimentalVisualTuning.defaultGradientScrollMotion))
-        let experimentalGradientUseCustomColors = userDefaults.bool(forKey: ExperimentalVisualTuning.gradientUseCustomColorsKey)
-        let experimentalGradientColorA = userDefaults.data(forKey: ExperimentalVisualTuning.gradientColorAKey)
-        let experimentalGradientColorB = userDefaults.data(forKey: ExperimentalVisualTuning.gradientColorBKey)
-        let experimentalGradientColorC = userDefaults.data(forKey: ExperimentalVisualTuning.gradientColorCKey)
-        let atmosphereStyle = BackupData.sanitizedAtmosphereStyle(userDefaults.string(forKey: "atmosphereStyle"))
-        let atmosphereSolidColorSource = BackupData.sanitizedAtmosphereSolidColorSource(userDefaults.string(forKey: "atmosphereSolidColorSource"))
-        let atmosphereSolidColor = userDefaults.data(forKey: "atmosphereSolidColor")
         let mediaDetailElementOrder = BackupData.sanitizedMediaDetailElementOrder(userDefaults.string(forKey: MediaDetailElement.orderStorageKey))
         let mediaDetailHiddenElements = MediaDetailElement.rawValue(for: MediaDetailElement.hiddenElements())
         let mediaColumnsPortrait = userDefaults.object(forKey: "mediaColumnsPortrait") != nil ? userDefaults.integer(forKey: "mediaColumnsPortrait") : 3
@@ -5737,7 +5528,6 @@ private struct ScopedSettingsDefaults {
         let servicesAutoModeQualityPreference = AutoModeQualityPreference.sanitizedRawValue(userDefaults.string(forKey: AutoModeQualityPreference.storageKey))
         let servicesResultMinimumSimilarity = ServicesResultRankingSettings.minimumSimilarity()
         let servicesDropMismatchedResults = ServicesResultRankingSettings.dropsMismatchedResults()
-        let servicesStremioStyleSheetEnabled = ServicesSheetPresentationSettings.usesStremioStyle()
         let servicesIncludedStreamLanguages = StreamLanguageFilter.includedLanguages()
         let servicesHiddenStreamLanguages = StreamLanguageFilter.hiddenLanguages()
         let servicesHideStreamsWithoutLanguageData = StreamLanguageFilter.hidesStreamsWithoutLanguageData()
@@ -5906,10 +5696,7 @@ private struct ScopedSettingsDefaults {
 
         let backup = BackupData(
             createdDate: Date(),
-            accentColor: accentColorData,
-            settingsGradientColor: settingsGradientColor,
             tmdbLanguage: tmdbLanguage,
-            selectedAppearance: selectedAppearance,
             enableSubtitlesByDefault: enableSubtitlesByDefault,
             defaultSubtitleLanguage: defaultSubtitleLanguage,
             playerSubtitleAppearanceEnabled: playerSubtitleAppearanceEnabled,
@@ -5968,8 +5755,6 @@ private struct ScopedSettingsDefaults {
             mpvDolbyAtmosEnabled: mpvDolbyAtmosEnabled,
             mpvDolbyVisionEnabled: mpvDolbyVisionEnabled,
             smartInAppPlayerChoosingEnabled: smartInAppPlayerChoosingEnabled,
-            experimentalFeaturesEnabled: experimentalFeaturesEnabled,
-            experimentalFeaturesLastChangedAt: experimentalFeaturesLastChangedAt,
             experimentalMPVPreloadEnabled: experimentalMPVPreloadEnabled,
             experimentalMPVSmoothTransitionEnabled: experimentalMPVSmoothTransitionEnabled,
             experimentalMPVPreloadCellularEnabled: experimentalMPVPreloadCellularEnabled,
@@ -5987,20 +5772,14 @@ private struct ScopedSettingsDefaults {
             subtitleVerticalOffset: subtitleVerticalOffset,
             subtitlesVisible: subtitlesVisible,
 
-            hideSplashScreen: hideSplashScreen,
-            modeSwitchAnimationEnabled: modeSwitchAnimationEnabled,
             seasonMenu: seasonMenu,
             horizontalEpisodeList: horizontalEpisodeList,
             mediaDetailTitleArtworkEnabled: mediaDetailTitleArtworkEnabled,
             mediaDetailAlternatePosterEnabled: mediaDetailAlternatePosterEnabled,
             mediaDetailSimilarTitlesEnabled: mediaDetailSimilarTitlesEnabled,
-            homeAnimatedBackgroundEnabled: homeAnimatedBackgroundEnabled,
-            homeAnimatedBackgroundQuality: homeAnimatedBackgroundQuality,
-            homeAnimatedBackgroundFrameRate: homeAnimatedBackgroundFrameRate,
             appPerformanceOverlayEnabled: appPerformanceOverlayEnabled,
             experimentalMediaDesignPreset: experimentalMediaDesignPreset,
             experimentalHeroBleedLevel: experimentalHeroBleedLevel,
-            experimentalMultiGradientPalette: experimentalMultiGradientPalette,
             experimentalHeroHeightScale: experimentalHeroHeightScale,
             experimentalHeroBleedStrength: experimentalHeroBleedStrength,
             experimentalHeroFadeDistanceScale: experimentalHeroFadeDistanceScale,
@@ -6008,16 +5787,6 @@ private struct ScopedSettingsDefaults {
             experimentalCardRadiusScale: experimentalCardRadiusScale,
             experimentalMediaCardScale: experimentalMediaCardScale,
             experimentalGlassStrength: experimentalGlassStrength,
-            experimentalGradientBaseDarkness: experimentalGradientBaseDarkness,
-            experimentalGradientAccentIntensity: experimentalGradientAccentIntensity,
-            experimentalGradientScrollMotion: experimentalGradientScrollMotion,
-            experimentalGradientUseCustomColors: experimentalGradientUseCustomColors,
-            experimentalGradientColorA: experimentalGradientColorA,
-            experimentalGradientColorB: experimentalGradientColorB,
-            experimentalGradientColorC: experimentalGradientColorC,
-            atmosphereStyle: atmosphereStyle,
-            atmosphereSolidColorSource: atmosphereSolidColorSource,
-            atmosphereSolidColor: atmosphereSolidColor,
             mediaDetailElementOrder: mediaDetailElementOrder,
             mediaDetailHiddenElements: mediaDetailHiddenElements,
             mediaColumnsPortrait: mediaColumnsPortrait,
@@ -6036,7 +5805,6 @@ private struct ScopedSettingsDefaults {
             servicesAutoModeQualityPreference: servicesAutoModeQualityPreference,
             servicesResultMinimumSimilarity: servicesResultMinimumSimilarity,
             servicesDropMismatchedResults: servicesDropMismatchedResults,
-            servicesStremioStyleSheetEnabled: servicesStremioStyleSheetEnabled,
             servicesIncludedStreamLanguages: servicesIncludedStreamLanguages,
             servicesHiddenStreamLanguages: servicesHiddenStreamLanguages,
             servicesHideStreamsWithoutLanguageData: servicesHideStreamsWithoutLanguageData,
@@ -7017,7 +6785,7 @@ private struct ScopedSettingsDefaults {
     static let maximumProfileSettingKeys = 1_024
 
     static func carriesProfileScopedSetting(_ key: String) -> Bool {
-        !MediaStateSettingRegistry.isLegacyReaderKey(key)
+        !MediaStateSettingRegistry.isLegacyReaderKey(key) && !MediaStateSettingRegistry.isLegacyDroppableKey(key)
             && isLunaSettingKey(key)
             && LunaSettingsRegistry.scope(for: key) == .profile
             && !BackupData.isTypedMangayomiMediaSetting(key)
@@ -7026,6 +6794,10 @@ private struct ScopedSettingsDefaults {
     }
 
     static func validatedBackupSettingValue(from data: Data, forKey key: String) -> Any? {
+        // Removed Classic/Interface/Animation/Startup/stream keys (and older
+        // schedule/tracker keys) in old backups are ignored, never restored
+        // or re-exported.
+        guard !MediaStateSettingRegistry.isLegacyDroppableKey(key) else { return nil }
         guard data.count <= maximumProfileSettingValueBytes else { return nil }
         if let scope = MediaStateSettingRegistry.scope(for: key) {
             guard scope.appliesToCurrentPlatform else { return nil }
@@ -7039,7 +6811,8 @@ private struct ScopedSettingsDefaults {
     }
 
     static func servicesSettingParticipatesInPrivateCloud(_ key: String) -> Bool {
-        LunaSettingsRegistry.scope(for: key) == .services
+        !MediaStateSettingRegistry.isLegacyDroppableKey(key)
+            && LunaSettingsRegistry.scope(for: key) == .services
             && !BackupData.cloudUnsafeServicesSettingsKeys.contains(key)
             && !BackupData.isLegacySourceSetting(key)
             && !BackupData.isTypedMangayomiMediaSetting(key)
@@ -7378,10 +7151,7 @@ private struct ScopedSettingsDefaults {
         }
 
         let version = json["version"] as? String ?? "1.0"
-        let accentColor = BackupData.backupColorData(from: json["accentColor"])
-        let settingsGradientColor = BackupData.backupColorData(from: json["settingsGradientColor"])
         let tmdbLanguage = json["tmdbLanguage"] as? String ?? "en-US"
-        let selectedAppearance = BackupData.sanitizedAppearance(json["selectedAppearance"] as? String)
         let enableSubtitlesByDefault = json["enableSubtitlesByDefault"] as? Bool ?? false
         let defaultSubtitleLanguage = json["defaultSubtitleLanguage"] as? String ?? "en"
         let playerSubtitleAppearanceEnabled = json["playerSubtitleAppearanceEnabled"] as? Bool
@@ -7462,10 +7232,6 @@ private struct ScopedSettingsDefaults {
         let mpvDolbyAtmosEnabled = json["mpvDolbyAtmosEnabled"] as? Bool ?? true
         let mpvDolbyVisionEnabled = json["mpvDolbyVisionEnabled"] as? Bool ?? true
         let smartInAppPlayerChoosingEnabled = json["smartInAppPlayerChoosingEnabled"] as? Bool ?? false
-        let experimentalFeaturesEnabled = json["experimentalFeaturesEnabled"] as? Bool
-        let experimentalFeaturesLastChangedAt = BackupData.sanitizedExperimentalFeaturesLastChangedAt(
-            json["experimentalFeaturesLastChangedAt"] as? Double
-        )
         let experimentalMPVPreloadEnabled = json["experimentalMPVPreloadEnabled"] as? Bool ?? true
         let experimentalMPVSmoothTransitionEnabled = json["experimentalMPVSmoothTransitionEnabled"] as? Bool ?? true
         let experimentalMPVPreloadCellularEnabled = json["experimentalMPVPreloadCellularEnabled"] as? Bool ?? false
@@ -7489,20 +7255,14 @@ private struct ScopedSettingsDefaults {
         )
         let subtitlesVisible = json["subtitlesVisible"] as? Bool ?? false
 
-        let hideSplashScreen = json["hideSplashScreen"] as? Bool
-        let modeSwitchAnimationEnabled = json["modeSwitchAnimationEnabled"] as? Bool ?? ModeSwitchAnimationSettings.defaultEnabled
         let seasonMenu = json["seasonMenu"] as? Bool ?? false
         let horizontalEpisodeList = json["horizontalEpisodeList"] as? Bool ?? false
         let mediaDetailTitleArtworkEnabled = json["mediaDetailTitleArtworkEnabled"] as? Bool ?? MediaDetailTitleArtworkSettings.defaultEnabled
         let mediaDetailAlternatePosterEnabled = json["mediaDetailAlternatePosterEnabled"] as? Bool ?? MediaDetailAlternatePosterSettings.defaultEnabled
         let mediaDetailSimilarTitlesEnabled = json["mediaDetailSimilarTitlesEnabled"] as? Bool ?? MediaDetailSimilarTitlesSettings.defaultEnabled
-        let homeAnimatedBackgroundEnabled = json["homeAnimatedBackgroundEnabled"] as? Bool
-        let homeAnimatedBackgroundQuality = BackupData.sanitizedAmbientBackgroundQuality(json["homeAnimatedBackgroundQuality"] as? String)
-        let homeAnimatedBackgroundFrameRate = BackupData.sanitizedAmbientBackgroundFrameRate(json["homeAnimatedBackgroundFrameRate"] as? String)
         let appPerformanceOverlayEnabled = json["appPerformanceOverlayEnabled"] as? Bool ?? AppPerformanceOverlaySettings.defaultEnabled
         let experimentalMediaDesignPreset = BackupData.sanitizedExperimentalMediaDesignPreset(json["experimentalMediaDesignPreset"] as? String)
         let experimentalHeroBleedLevel = BackupData.sanitizedExperimentalHeroBleedLevel(json["experimentalHeroBleedLevel"] as? String)
-        let experimentalMultiGradientPalette = BackupData.sanitizedExperimentalMultiGradientPalette(json["experimentalMultiGradientPalette"] as? String)
         let experimentalHeroHeightScale = BackupData.sanitizedExperimentalHeroHeightScale(BackupData.optionalDouble(from: json["experimentalHeroHeightScale"], defaultValue: ExperimentalVisualTuning.defaultHeroHeightScale))
         let experimentalHeroBleedStrength = BackupData.sanitizedExperimentalHeroBleedStrength(BackupData.optionalDouble(from: json["experimentalHeroBleedStrength"], defaultValue: ExperimentalVisualTuning.defaultHeroBleedStrength))
         let experimentalHeroFadeDistanceScale = BackupData.sanitizedExperimentalHeroFadeDistanceScale(BackupData.optionalDouble(from: json["experimentalHeroFadeDistanceScale"], defaultValue: ExperimentalVisualTuning.defaultHeroFadeDistanceScale))
@@ -7510,16 +7270,6 @@ private struct ScopedSettingsDefaults {
         let experimentalCardRadiusScale = BackupData.sanitizedExperimentalCardRadiusScale(BackupData.optionalDouble(from: json["experimentalCardRadiusScale"], defaultValue: ExperimentalVisualTuning.defaultCardRadiusScale))
         let experimentalMediaCardScale = BackupData.sanitizedExperimentalMediaCardScale(BackupData.optionalDouble(from: json["experimentalMediaCardScale"], defaultValue: ExperimentalVisualTuning.defaultMediaCardScale))
         let experimentalGlassStrength = BackupData.sanitizedExperimentalGlassStrength(BackupData.optionalDouble(from: json["experimentalGlassStrength"], defaultValue: ExperimentalVisualTuning.defaultGlassStrength))
-        let experimentalGradientBaseDarkness = BackupData.sanitizedExperimentalGradientBaseDarkness(BackupData.optionalDouble(from: json["experimentalGradientBaseDarkness"], defaultValue: ExperimentalVisualTuning.defaultGradientBaseDarkness))
-        let experimentalGradientAccentIntensity = BackupData.sanitizedExperimentalGradientAccentIntensity(BackupData.optionalDouble(from: json["experimentalGradientAccentIntensity"], defaultValue: ExperimentalVisualTuning.defaultGradientAccentIntensity))
-        let experimentalGradientScrollMotion = BackupData.sanitizedExperimentalGradientScrollMotion(BackupData.optionalDouble(from: json["experimentalGradientScrollMotion"], defaultValue: ExperimentalVisualTuning.defaultGradientScrollMotion))
-        let experimentalGradientUseCustomColors = json["experimentalGradientUseCustomColors"] as? Bool ?? false
-        let experimentalGradientColorA = BackupData.backupColorData(from: json["experimentalGradientColorA"])
-        let experimentalGradientColorB = BackupData.backupColorData(from: json["experimentalGradientColorB"])
-        let experimentalGradientColorC = BackupData.backupColorData(from: json["experimentalGradientColorC"])
-        let atmosphereStyle = BackupData.sanitizedAtmosphereStyle(json["atmosphereStyle"] as? String)
-        let atmosphereSolidColorSource = BackupData.sanitizedAtmosphereSolidColorSource(json["atmosphereSolidColorSource"] as? String)
-        let atmosphereSolidColor = BackupData.backupColorData(from: json["atmosphereSolidColor"])
         let mediaDetailElementOrder = BackupData.sanitizedMediaDetailElementOrder(json["mediaDetailElementOrder"] as? String)
         let mediaDetailHiddenElements = BackupData.sanitizedMediaDetailHiddenElements(json["mediaDetailHiddenElements"] as? String)
         let mediaColumnsPortrait = json["mediaColumnsPortrait"] as? Int ?? 3
@@ -7544,7 +7294,6 @@ private struct ScopedSettingsDefaults {
             BackupData.optionalDouble(from: json["servicesResultMinimumSimilarity"], defaultValue: ServicesResultRankingSettings.defaultMinimumSimilarity)
         )
         let servicesDropMismatchedResults = json["servicesDropMismatchedResults"] as? Bool ?? ServicesResultRankingSettings.defaultDropMismatchedResults
-        let servicesStremioStyleSheetEnabled = json["servicesStremioStyleSheetEnabled"] as? Bool ?? ServicesSheetPresentationSettings.defaultStremioStyleEnabled
         let servicesIncludedStreamLanguages = StreamLanguageFilter.sanitizedLanguageList(BackupData.stringList(from: json["servicesIncludedStreamLanguages"]))
         let servicesHiddenStreamLanguages = StreamLanguageFilter.sanitizedLanguageList(BackupData.stringList(from: json["servicesHiddenStreamLanguages"]))
         let servicesHideStreamsWithoutLanguageData = json["servicesHideStreamsWithoutLanguageData"] as? Bool ?? false
@@ -7642,10 +7391,7 @@ private struct ScopedSettingsDefaults {
         var lenient = BackupData(
             version: version,
             createdDate: createdDate,
-            accentColor: accentColor,
-            settingsGradientColor: settingsGradientColor,
             tmdbLanguage: tmdbLanguage,
-            selectedAppearance: selectedAppearance,
             enableSubtitlesByDefault: enableSubtitlesByDefault,
             defaultSubtitleLanguage: defaultSubtitleLanguage,
             playerSubtitleAppearanceEnabled: playerSubtitleAppearanceEnabled,
@@ -7702,8 +7448,6 @@ private struct ScopedSettingsDefaults {
             mpvDolbyAtmosEnabled: mpvDolbyAtmosEnabled,
             mpvDolbyVisionEnabled: mpvDolbyVisionEnabled,
             smartInAppPlayerChoosingEnabled: smartInAppPlayerChoosingEnabled,
-            experimentalFeaturesEnabled: experimentalFeaturesEnabled,
-            experimentalFeaturesLastChangedAt: experimentalFeaturesLastChangedAt,
             experimentalMPVPreloadEnabled: experimentalMPVPreloadEnabled,
             experimentalMPVSmoothTransitionEnabled: experimentalMPVSmoothTransitionEnabled,
             experimentalMPVPreloadCellularEnabled: experimentalMPVPreloadCellularEnabled,
@@ -7719,20 +7463,14 @@ private struct ScopedSettingsDefaults {
             subtitleFontSize: subtitleFontSize,
             subtitleVerticalOffset: subtitleVerticalOffset,
             subtitlesVisible: subtitlesVisible,
-            hideSplashScreen: hideSplashScreen,
-            modeSwitchAnimationEnabled: modeSwitchAnimationEnabled,
             seasonMenu: seasonMenu,
             horizontalEpisodeList: horizontalEpisodeList,
             mediaDetailTitleArtworkEnabled: mediaDetailTitleArtworkEnabled,
             mediaDetailAlternatePosterEnabled: mediaDetailAlternatePosterEnabled,
             mediaDetailSimilarTitlesEnabled: mediaDetailSimilarTitlesEnabled,
-            homeAnimatedBackgroundEnabled: homeAnimatedBackgroundEnabled,
-            homeAnimatedBackgroundQuality: homeAnimatedBackgroundQuality,
-            homeAnimatedBackgroundFrameRate: homeAnimatedBackgroundFrameRate,
             appPerformanceOverlayEnabled: appPerformanceOverlayEnabled,
             experimentalMediaDesignPreset: experimentalMediaDesignPreset,
             experimentalHeroBleedLevel: experimentalHeroBleedLevel,
-            experimentalMultiGradientPalette: experimentalMultiGradientPalette,
             experimentalHeroHeightScale: experimentalHeroHeightScale,
             experimentalHeroBleedStrength: experimentalHeroBleedStrength,
             experimentalHeroFadeDistanceScale: experimentalHeroFadeDistanceScale,
@@ -7740,16 +7478,6 @@ private struct ScopedSettingsDefaults {
             experimentalCardRadiusScale: experimentalCardRadiusScale,
             experimentalMediaCardScale: experimentalMediaCardScale,
             experimentalGlassStrength: experimentalGlassStrength,
-            experimentalGradientBaseDarkness: experimentalGradientBaseDarkness,
-            experimentalGradientAccentIntensity: experimentalGradientAccentIntensity,
-            experimentalGradientScrollMotion: experimentalGradientScrollMotion,
-            experimentalGradientUseCustomColors: experimentalGradientUseCustomColors,
-            experimentalGradientColorA: experimentalGradientColorA,
-            experimentalGradientColorB: experimentalGradientColorB,
-            experimentalGradientColorC: experimentalGradientColorC,
-            atmosphereStyle: atmosphereStyle,
-            atmosphereSolidColorSource: atmosphereSolidColorSource,
-            atmosphereSolidColor: atmosphereSolidColor,
             mediaDetailElementOrder: mediaDetailElementOrder,
             mediaDetailHiddenElements: mediaDetailHiddenElements,
             mediaColumnsPortrait: mediaColumnsPortrait,
@@ -7767,7 +7495,6 @@ private struct ScopedSettingsDefaults {
             servicesAutoModeQualityPreference: servicesAutoModeQualityPreference,
             servicesResultMinimumSimilarity: servicesResultMinimumSimilarity,
             servicesDropMismatchedResults: servicesDropMismatchedResults,
-            servicesStremioStyleSheetEnabled: servicesStremioStyleSheetEnabled,
             servicesIncludedStreamLanguages: servicesIncludedStreamLanguages,
             servicesHiddenStreamLanguages: servicesHiddenStreamLanguages,
             servicesHideStreamsWithoutLanguageData: servicesHideStreamsWithoutLanguageData,
@@ -8077,7 +7804,6 @@ private struct ScopedSettingsDefaults {
         performOnMainThread {
             LunaTheme.shared.reloadForActiveProfile()
             AlgorithmManager.shared.reloadForActiveProfile()
-            AccentColorManager.shared.reloadForActiveProfile()
             Settings.current?.reloadForActiveProfile()
         }
 
@@ -8486,14 +8212,7 @@ private struct ScopedSettingsDefaults {
             )
         }
 
-        if let accentColorData = backup.accentColor {
-            userDefaults.set(accentColorData, forKey: "accentColor")
-        }
-        if let settingsGradientColor = backup.settingsGradientColor {
-            userDefaults.set(settingsGradientColor, forKey: "eclipseThemeGradientColor")
-        }
         userDefaults.set(backup.tmdbLanguage, forKey: "tmdbLanguage")
-        userDefaults.set(BackupData.sanitizedAppearance(backup.selectedAppearance), forKey: "selectedAppearance")
         userDefaults.set(backup.enableSubtitlesByDefault, forKey: "enableSubtitlesByDefault")
         userDefaults.set(backup.defaultSubtitleLanguage, forKey: "defaultSubtitleLanguage")
         userDefaults.set(backup.playerSubtitleAppearanceEnabled, forKey: "playerSubtitleAppearanceEnabled")
@@ -8607,15 +8326,6 @@ private struct ScopedSettingsDefaults {
         userDefaults.set(backup.mpvDolbyAtmosEnabled, forKey: "mpvDolbyAtmosEnabled")
         userDefaults.set(backup.mpvDolbyVisionEnabled, forKey: "mpvDolbyVisionEnabled")
         userDefaults.set(backup.smartInAppPlayerChoosingEnabled, forKey: "smartInAppPlayerChoosingEnabled")
-        if let experimentalFeaturesEnabled = backup.experimentalFeaturesEnabled {
-            userDefaults.set(experimentalFeaturesEnabled, forKey: ExperimentalFeatureState.enabledKey)
-            userDefaults.set(
-                BackupData.sanitizedExperimentalFeaturesLastChangedAt(
-                    backup.experimentalFeaturesLastChangedAt
-                ) ?? 0,
-                forKey: ExperimentalFeatureState.lastChangedAtKey
-            )
-        }
         userDefaults.set(backup.experimentalMPVPreloadEnabled, forKey: ExperimentalFeatureState.mpvPreloadEnabledKey)
         userDefaults.set(backup.experimentalMPVSmoothTransitionEnabled, forKey: ExperimentalFeatureState.mpvSmoothTransitionEnabledKey)
         userDefaults.set(backup.experimentalMPVPreloadCellularEnabled, forKey: ExperimentalFeatureState.mpvPreloadCellularEnabledKey)
@@ -8646,24 +8356,14 @@ private struct ScopedSettingsDefaults {
         )
         userDefaults.set(backup.subtitlesVisible, forKey: "subtitles_isVisible")
 
-        if let hideSplashScreen = backup.hideSplashScreen {
-            userDefaults.set(hideSplashScreen, forKey: "hideSplashScreen")
-        }
-        userDefaults.set(backup.modeSwitchAnimationEnabled, forKey: ModeSwitchAnimationSettings.enabledKey)
         userDefaults.set(backup.seasonMenu, forKey: "seasonMenu")
         userDefaults.set(backup.horizontalEpisodeList, forKey: "horizontalEpisodeList")
         userDefaults.set(backup.mediaDetailTitleArtworkEnabled, forKey: MediaDetailTitleArtworkSettings.enabledKey)
         userDefaults.set(backup.mediaDetailAlternatePosterEnabled, forKey: MediaDetailAlternatePosterSettings.enabledKey)
         userDefaults.set(backup.mediaDetailSimilarTitlesEnabled, forKey: MediaDetailSimilarTitlesSettings.enabledKey)
-        if let homeAnimatedBackgroundEnabled = backup.homeAnimatedBackgroundEnabled {
-            userDefaults.set(homeAnimatedBackgroundEnabled, forKey: AmbientBackgroundSettings.enabledKey)
-        }
-        userDefaults.set(BackupData.sanitizedAmbientBackgroundQuality(backup.homeAnimatedBackgroundQuality), forKey: AmbientBackgroundQuality.storageKey)
-        userDefaults.set(BackupData.sanitizedAmbientBackgroundFrameRate(backup.homeAnimatedBackgroundFrameRate), forKey: AmbientBackgroundFrameRate.storageKey)
         userDefaults.set(backup.appPerformanceOverlayEnabled, forKey: AppPerformanceOverlaySettings.enabledKey)
         userDefaults.set(BackupData.sanitizedExperimentalMediaDesignPreset(backup.experimentalMediaDesignPreset), forKey: ExperimentalMediaDesignPreset.storageKey)
         userDefaults.set(BackupData.sanitizedExperimentalHeroBleedLevel(backup.experimentalHeroBleedLevel), forKey: ExperimentalHeroBleedLevel.storageKey)
-        userDefaults.set(BackupData.sanitizedExperimentalMultiGradientPalette(backup.experimentalMultiGradientPalette), forKey: ExperimentalMultiGradientPalette.storageKey)
         userDefaults.set(BackupData.sanitizedExperimentalHeroHeightScale(backup.experimentalHeroHeightScale), forKey: ExperimentalVisualTuning.heroHeightScaleKey)
         userDefaults.set(BackupData.sanitizedExperimentalHeroBleedStrength(backup.experimentalHeroBleedStrength), forKey: ExperimentalVisualTuning.heroBleedStrengthKey)
         userDefaults.set(BackupData.sanitizedExperimentalHeroFadeDistanceScale(backup.experimentalHeroFadeDistanceScale), forKey: ExperimentalVisualTuning.heroFadeDistanceScaleKey)
@@ -8671,24 +8371,6 @@ private struct ScopedSettingsDefaults {
         userDefaults.set(BackupData.sanitizedExperimentalCardRadiusScale(backup.experimentalCardRadiusScale), forKey: ExperimentalVisualTuning.cardRadiusScaleKey)
         userDefaults.set(BackupData.sanitizedExperimentalMediaCardScale(backup.experimentalMediaCardScale), forKey: ExperimentalVisualTuning.mediaCardScaleKey)
         userDefaults.set(BackupData.sanitizedExperimentalGlassStrength(backup.experimentalGlassStrength), forKey: ExperimentalVisualTuning.glassStrengthKey)
-        userDefaults.set(BackupData.sanitizedExperimentalGradientBaseDarkness(backup.experimentalGradientBaseDarkness), forKey: ExperimentalVisualTuning.gradientBaseDarknessKey)
-        userDefaults.set(BackupData.sanitizedExperimentalGradientAccentIntensity(backup.experimentalGradientAccentIntensity), forKey: ExperimentalVisualTuning.gradientAccentIntensityKey)
-        userDefaults.set(BackupData.sanitizedExperimentalGradientScrollMotion(backup.experimentalGradientScrollMotion), forKey: ExperimentalVisualTuning.gradientScrollMotionKey)
-        userDefaults.set(backup.experimentalGradientUseCustomColors, forKey: ExperimentalVisualTuning.gradientUseCustomColorsKey)
-        if let experimentalGradientColorA = backup.experimentalGradientColorA {
-            userDefaults.set(experimentalGradientColorA, forKey: ExperimentalVisualTuning.gradientColorAKey)
-        }
-        if let experimentalGradientColorB = backup.experimentalGradientColorB {
-            userDefaults.set(experimentalGradientColorB, forKey: ExperimentalVisualTuning.gradientColorBKey)
-        }
-        if let experimentalGradientColorC = backup.experimentalGradientColorC {
-            userDefaults.set(experimentalGradientColorC, forKey: ExperimentalVisualTuning.gradientColorCKey)
-        }
-        userDefaults.set(BackupData.sanitizedAtmosphereStyle(backup.atmosphereStyle), forKey: "atmosphereStyle")
-        userDefaults.set(BackupData.sanitizedAtmosphereSolidColorSource(backup.atmosphereSolidColorSource), forKey: "atmosphereSolidColorSource")
-        if let atmosphereSolidColor = backup.atmosphereSolidColor {
-            userDefaults.set(atmosphereSolidColor, forKey: "atmosphereSolidColor")
-        }
         let restoredMediaDetailHiddenElements = BackupData.sanitizedMediaDetailHiddenElements(backup.mediaDetailHiddenElements)
         userDefaults.set(BackupData.sanitizedMediaDetailElementOrder(backup.mediaDetailElementOrder), forKey: MediaDetailElement.orderStorageKey)
         userDefaults.set(restoredMediaDetailHiddenElements, forKey: MediaDetailElement.hiddenStorageKey)
@@ -8763,7 +8445,6 @@ private struct ScopedSettingsDefaults {
                 StreamLanguageFilter.setHidesStreamsWithoutDetectedQuality(backup.servicesHideStreamsWithoutDetectedQuality)
             }
         }
-        userDefaults.set(backup.servicesStremioStyleSheetEnabled, forKey: ServicesSheetPresentationSettings.stremioStyleEnabledKey)
         let restoredExtraRulesSourceIds: [String]?
         if backup.servicesExtraRulesSourceIds == nil,
            currentExtraRulesSourceIds == nil {

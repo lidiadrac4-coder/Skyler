@@ -403,14 +403,29 @@ enum MediaStateEnvelopeValidator {
         records: [String: MediaStateEnvelope],
         droppedRecordNames: [String],
         droppedRecordReasons: [String],
-        repairedRecordNames: [String]
+        repairedRecordNames: [String],
+        prunedLegacyRecordNames: [String]
     ) {
         var accepted: [String: MediaStateEnvelope] = [:]
         var dropped: [String] = []
         var droppedReasons: [String] = []
         var repaired: [String] = []
+        var prunedLegacy: [String] = []
         accepted.reserveCapacity(records.count)
         for (key, envelope) in records {
+            // Settings from removed features (schedule/tracker,
+            // Classic/Interface/Animation/Startup, stream appearance)
+            // are not corruption and must not make an otherwise
+            // complete bundle incomplete. Omit them here; the
+            // transport forces one corrective upload so they are
+            // pruned from OneDrive too.
+            if MediaStateSettingRegistry.isLegacyDroppableRecord(
+                recordName: key,
+                envelope: envelope
+            ) {
+                prunedLegacy.append(key)
+                continue
+            }
             // Archives created by older builds can carry
             // .distantPast or out-of-range envelope clocks (notably empty
             // collection records). Normalize only the envelope timestamps first;
@@ -438,7 +453,13 @@ enum MediaStateEnvelopeValidator {
                 droppedReasons.append("\(key): \(reason)")
             }
         }
-        return (accepted, dropped.sorted(), droppedReasons.sorted(), repaired.sorted())
+        return (
+            accepted,
+            dropped.sorted(),
+            droppedReasons.sorted(),
+            repaired.sorted(),
+            prunedLegacy.sorted()
+        )
     }
 
     private static func repairingInvalidNestedProgressContext(
@@ -1364,7 +1385,6 @@ enum MediaStateSettingRegistry {
         "servicesHideStreamsWithoutDetectedQuality",
         "servicesAssumeOriginalAudio",
         "servicesTreatDubbedAnimeAsEnglish",
-        "servicesStremioStyleSheetEnabled",
         "servicesResultMinimumSimilarity",
         "servicesDropMismatchedResults",
         "servicesExtraRulesSourceIds",
@@ -1373,14 +1393,6 @@ enum MediaStateSettingRegistry {
         "mediaDetailSimilarTitlesEnabled",
         "mediaDetailTitleArtworkEnabled",
         "mediaDetailAlternatePosterEnabled",
-        "appearancePalette",
-        "appearanceBleedStrength",
-        "appearanceBackgroundIntensity",
-        "appearanceMotion",
-        "atmosphereStyle",
-        "homeAnimatedBackgroundEnabled",
-        "homeAnimatedBackgroundQuality",
-        "homeAnimatedBackgroundFrameRate",
         "mpvPlayerSkinTintControlsOnly",
         "experimentalMediaDesignPreset",
         "experimentalHeroHeightScale",
@@ -1394,11 +1406,6 @@ enum MediaStateSettingRegistry {
         "subtitles_closedCaptionBackground",
         "playerSubtitleOverlayBottomConstant",
 
-        "atmosphereSolidColorSource",
-        "atmosphereSolidColor",
-        "appearanceCustomColors",
-        "accentColor",
-        "eclipseThemeGradientColor",
 
         "libraryShowBookmarksSection",
         "showUnairedEpisodes",
@@ -1425,7 +1432,6 @@ enum MediaStateSettingRegistry {
         "localNotificationSeasonLeadTime",
         "localNotificationIncludeAnimeSpecials",
 
-        "selectedAppearance",
 
         "mpvPlayerSkin",
         "mpvPlayerSkinCustomPrimaryColor",
@@ -1503,12 +1509,94 @@ enum MediaStateSettingRegistry {
         legacyReaderKeys.contains(key)
     }
 
+    /// Settings left in old OneDrive bundles / backups by removed
+    /// features: schedule and tracker, the Classic theme and its
+    /// Interface / Animation / Startup settings, the experimental
+    /// master gate, and the stream-list / stream-results-appearance
+    /// settings. They are pruned silently on sync: never captured,
+    /// applied, exported, or allowed to mark a bundle incomplete /
+    /// block upload / protect collections. Old payloads carrying
+    /// them still decode; the records are simply dropped.
+    static let legacyDroppableKeys: Set<String> = [
+        // Schedule / tracker (pre-existing).
+        "defaultScheduleMode",
+        "scheduleWindowDays",
+        "showLocalScheduleTime",
+        "trackerDeepLibraryEnabled",
+        // Classic theme / Interface.
+        "luna.visualTheme",
+        "appearancePalette",
+        "appearanceBackgroundIntensity",
+        "appearanceMotion",
+        "appearanceCustomColors",
+        "appearanceBleedStrength",
+        "atmosphereStyle",
+        "atmosphereSolidColorSource",
+        "atmosphereSolidColor",
+        "accentColor",
+        "eclipseThemeGradientColor",
+        "settingsGradientColor",
+        "selectedAppearance",
+        "liquidGlassDarkBarColor",
+        "liquidGlassLightBarColor",
+        "liquidGlassBottomBarColor",
+        "browseFilterChipColor",
+        "browseFilterButtonColor",
+        "browseFilterOptionsColor",
+        // Animation.
+        "homeAnimatedBackgroundEnabled",
+        "homeAnimatedBackgroundQuality",
+        "homeAnimatedBackgroundFrameRate",
+        "homeAnimatedBackgroundParticleColor",
+        "homeAnimatedBackgroundCustomParticleColorData",
+        "detailAnimatedBackgroundEnabled",
+        "downloadsAnimatedBackgroundEnabled",
+        "modeSwitchAnimationEnabled",
+        "experimentalMultiGradientPalette",
+        "experimentalGradientBaseDarkness",
+        "experimentalGradientAccentIntensity",
+        "experimentalGradientScrollMotion",
+        "experimentalGradientUseCustomColors",
+        "experimentalGradientColorA",
+        "experimentalGradientColorB",
+        "experimentalGradientColorC",
+        // Startup.
+        "hideSplashScreen",
+        "splashScreenEnabled",
+        "splashScreenMinimumDuration",
+        "splashScreenMaximumDuration",
+        "openAppInLibrary",
+        // Experimental master gate.
+        "experimentalFeaturesEnabled",
+        "experimentalFeaturesLastChangedAt",
+        // Stream list / Stream Results Appearance.
+        "servicesStremioStyleSheetEnabled",
+        "servicesStreamCardColor",
+        "servicesStreamIconColor",
+        "servicesShowStreamFrame",
+        "servicesStreamFrameColor",
+        "servicesStreamFrameWidth",
+        "servicesStreamCardCornerRadius",
+        "servicesHideAddonMessages"
+    ]
+
+    static func isLegacyDroppableKey(_ key: String) -> Bool {
+        legacyDroppableKeys.contains(key)
+    }
+
+    static func isLegacyDroppableRecord(
+        recordName: String,
+        envelope: MediaStateEnvelope
+    ) -> Bool {
+        guard envelope.kind == .setting,
+              recordName == envelope.recordName,
+              let identifier = MediaStateRecordName.identifier(from: recordName)
+        else { return false }
+        return isLegacyDroppableKey(identifier)
+    }
+
     private static let previousScopes: [String: MediaStateSettingScope] = [
-        "playerDoubleTapSeekSeconds": .tvOS,
-        // These appearance controls were previously iOS-only. Accept their
-        // existing local records after moving them into the cross-platform
-        // shared settings registry.
-        "appearanceBleedStrength": .iOS
+        "playerDoubleTapSeekSeconds": .tvOS
     ]
 
     static var allKeys: Set<String> { sharedKeys.union(tvOSKeys).union(iOSKeys) }
@@ -1541,9 +1629,9 @@ enum MediaStateSettingValueValidator {
         "servicesAutoModeErrorIntelligenceEnabled",
         "servicesHideStreamsWithoutLanguageData", "servicesHideStreamsWithoutDetectedQuality",
         "servicesAssumeOriginalAudio", "servicesTreatDubbedAnimeAsEnglish",
-        "servicesStremioStyleSheetEnabled", "servicesDropMismatchedResults",
+        "servicesDropMismatchedResults",
         "mediaDetailSimilarTitlesEnabled", "mediaDetailTitleArtworkEnabled",
-        "mediaDetailAlternatePosterEnabled", "homeAnimatedBackgroundEnabled",
+        "mediaDetailAlternatePosterEnabled",
         "mpvPlayerSkinTintControlsOnly",
         "subtitles_closedCaptionBackground",
         "localNotificationIncludeAnimeSpecials", "mediaDetailAgeRatingEnabled",
@@ -1555,7 +1643,7 @@ enum MediaStateSettingValueValidator {
         "aniSkipEnabled", "skip85sEnabled", "skip85sAlwaysVisible",
         "showEpisodeBrowserButton", "showNextEpisodePosterButton",
         "nextEpisodeSkipFillerEnabled", "mpvAppExitPictureInPictureEnabled",
-        "preferDownloadedMedia", "modeSwitchAnimationEnabled",
+        "preferDownloadedMedia",
         "readerGlobalAppearanceEnabled",
         "Reader.downsampleImages", "Reader.cropBorders",
         "Reader.disableQuickActions", "Reader.disableDoubleTap",
@@ -1565,10 +1653,8 @@ enum MediaStateSettingValueValidator {
     ]
 
     private static let stringAllowLists: [String: Set<String>] = [
-        "atmosphereSolidColorSource": ["dominant", "custom"],
         "readerAtmosphereSolidColorSource": ["dominant", "custom"],
         "readerAtmosphereStyle": ["gradient", "multiGradient", "aurora", "ember", "solid"],
-        "selectedAppearance": ["system", "light", "dark"],
         "readerSelectedAppearance": ["system", "light", "dark"],
         "readerNovelReadingMode": ["scroll", "paged"],
         "selectedSimilarityAlgorithm": ["hybrid", "jaro_winkler", "levenshtein"],
@@ -1618,10 +1704,9 @@ enum MediaStateSettingValueValidator {
     ]
 
     private static let archivedColorKeys: Set<String> = [
-        "atmosphereSolidColor", "accentColor", "eclipseThemeGradientColor",
         "mpvPlayerSkinCustomPrimaryColor", "mpvPlayerSkinCustomSecondaryColor",
         "readerAtmosphereSolidColor", "readerThemeGradientColor", "readerAccentColor",
-        "appearanceCustomColors", "readerAppearanceCustomColors"
+        "readerAppearanceCustomColors"
     ]
 
     private static let maximumArchivedColorBytes = 4_096
@@ -1631,9 +1716,6 @@ enum MediaStateSettingValueValidator {
         "servicesResultMinimumSimilarity": 0.50...1.00,
         "nextEpisodeThreshold": 0.50...0.99,
         "playerSubtitleDelaySeconds": -60...60,
-        "appearanceBleedStrength": 0...1.2,
-        "appearanceBackgroundIntensity": 0.6...1.3,
-        "appearanceMotion": 0...1.2,
         "experimentalHeroHeightScale": 0.75...1.15,
         "experimentalSectionSpacingScale": 0.75...1.35,
         "experimentalCardRadiusScale": 0.7...1.4,
@@ -1654,7 +1736,10 @@ enum MediaStateSettingValueValidator {
     ]
 
     static func validatedValue(from data: Data, forKey key: String) -> Any? {
-        guard data.count <= MediaStateEnvelope.maximumPayloadBytes,
+        // Removed-feature keys are legacy-droppable: never admitted
+        // for capture, restore, or re-export.
+        guard !MediaStateSettingRegistry.isLegacyDroppableKey(key),
+              data.count <= MediaStateEnvelope.maximumPayloadBytes,
               let value = try? PropertyListSerialization.propertyList(
                 from: data,
                 options: [],
@@ -1756,12 +1841,6 @@ enum MediaStateSettingValueValidator {
     private static func decodesAsArchivedColorPayload(_ data: Data, forKey key: String) -> Bool {
 #if canImport(UIKit) || os(macOS)
         switch key {
-        case "appearanceCustomColors":
-            guard let colors = try? NSKeyedUnarchiver.unarchivedArrayOfObjects(
-                ofClass: UIColor.self,
-                from: data
-            ) else { return false }
-            return colors.count == 3
         case "readerAppearanceCustomColors":
             guard let colors = try? NSKeyedUnarchiver.unarchivedArrayOfObjects(
                 ofClass: UIColor.self,

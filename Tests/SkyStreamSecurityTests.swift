@@ -3627,7 +3627,6 @@ final class SkyStreamCloudProgressPrivacyTests: XCTestCase {
         let backup = BackupData(
             createdDate: Date(),
             tmdbLanguage: "en",
-            selectedAppearance: "system",
             enableSubtitlesByDefault: false,
             defaultSubtitleLanguage: "en",
             playerSubtitleAppearanceEnabled: true,

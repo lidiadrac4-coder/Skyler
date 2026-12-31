@@ -52,6 +52,12 @@ struct MediaStateRemoteFetch: Sendable {
     /// are especially sensitive because a partial definition list can hide a
     /// newly-created local collection after restart.
     var protectedKinds: Set<MediaStateKind> = []
+
+    /// True when the fetched bundle carried only legacy-droppable
+    /// removed-feature setting records that were pruned locally.
+    /// The merged bundle must be uploaded once to prune them remotely
+    /// even if no other record changed.
+    var requiresLegacyPruneUpload: Bool = false
 }
 
 struct MediaStateRemoteRevisionConflict: Error {}
@@ -194,7 +200,7 @@ extension MediaStateSyncTransport {
                 current: MediaStatePlaybackLease.snapshot
             ) else { return .skipped }
 
-            if outcome.remoteNeedsPush {
+            if outcome.remoteNeedsPush || fetched.requiresLegacyPruneUpload {
                 guard fetched.isComplete,
                       fetched.revision?.isComplete != false else {
                     Logger.shared.log(
@@ -393,7 +399,16 @@ enum MediaStateEnvelopeReconciler {
     static func strippedForRemote(
         _ records: [String: MediaStateEnvelope]
     ) -> [String: MediaStateEnvelope] {
-        records
+        // Never re-export settings from removed features
+        // (Classic/Interface/Animation/Startup, stream appearance/list,
+        // schedule/tracker); pruning here also keeps them from making an
+        // outgoing bundle unpublishable.
+        records.filter { recordName, envelope in
+            !MediaStateSettingRegistry.isLegacyDroppableRecord(
+                recordName: recordName,
+                envelope: envelope
+            )
+        }
     }
 }
 
@@ -425,8 +440,6 @@ final class MediaStateRemoteEnvelopeTransport: MediaStateSyncTransport {
     var providerDisplayName: String { provider.displayName }
 
     var isEnabled: Bool {
-        guard ExperimentalFeatureState.isEnabledAtLaunch else { return false }
-
         guard !UserDefaults.standard.bool(forKey: provider.accountBoundaryPendingKey) else {
             return false
         }
@@ -493,6 +506,16 @@ final class MediaStateRemoteEnvelopeTransport: MediaStateSyncTransport {
             throw MediaStateRemoteBundleError.invalid(reason)
         }
         let usable = MediaStateEnvelopeValidator.structurallyValidRemoteRecords(bundle.records)
+        if !usable.prunedLegacyRecordNames.isEmpty {
+            MediaStateLegacyPruneLogGate.logOnce(
+                signature: usable.prunedLegacyRecordNames.joined(separator: ",")
+            ) {
+                Logger.shared.log(
+                    "MediaStateSync: pruned \(usable.prunedLegacyRecordNames.count) legacy removed-feature setting record(s) from the \(provider.rawValue) bundle; the remaining bundle is complete",
+                    type: "CloudSync"
+                )
+            }
+        }
         if !usable.droppedRecordNames.isEmpty {
             Logger.shared.log(
                 "MediaStateSync: dropped \(usable.droppedRecordNames.count) invalid record(s) from the \(provider.rawValue) bundle and kept the remaining \(usable.records.count); reasons=\(usable.droppedRecordReasons.joined(separator: " | "))",
@@ -524,7 +547,8 @@ final class MediaStateRemoteEnvelopeTransport: MediaStateSyncTransport {
             records: usable.records,
             revision: fetched.revision,
             isComplete: isComplete,
-            protectedKinds: protectedKinds
+            protectedKinds: protectedKinds,
+            requiresLegacyPruneUpload: !usable.prunedLegacyRecordNames.isEmpty
         )
     }
 
@@ -579,6 +603,18 @@ final class MediaStateRemoteEnvelopeTransport: MediaStateSyncTransport {
               self.accountContinuityToken == accountContinuityToken else {
             throw MediaStateSyncPassInvalidated()
         }
+    }
+}
+
+private enum MediaStateLegacyPruneLogGate {
+    private static let lock = NSLock()
+    private static var loggedSignatures: Set<String> = []
+
+    static func logOnce(signature: String, log: () -> Void) {
+        lock.lock()
+        let shouldLog = loggedSignatures.insert(signature).inserted
+        lock.unlock()
+        if shouldLog { log() }
     }
 }
 

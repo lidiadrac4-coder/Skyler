@@ -20,29 +20,7 @@ import UniformTypeIdentifiers
 #endif
 
 enum AppearanceSettingsSearchTarget: String, Hashable {
-    case palette
-    case backgroundStyle
-    case solidColorSource
-    case customBackgroundColor
-    case backgroundIntensity
-    case interface
-    case accentColor
-    case liquidGlassDarkBarColor
-    case liquidGlassLightBarColor
-    case liquidGlassBottomBarColor
-    case browseFilterChipColor
-    case browseFilterButtonColor
-    case browseFilterOptionsColor
-    case animatedBackground
-    case animationQuality
-    case animationColor
-    case customAnimationColor
-    case animationFrameRate
     case appPerformanceOverlay
-    case hideSplashScreen
-    case splashScreenDuration
-    case splashScreenMaximumDuration
-    case openInLibrary
     case alternativeSeasonMenu
     case horizontalEpisodeList
     case episodeCardColor
@@ -74,14 +52,8 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
 
     var sectionKey: String {
         switch self {
-        case .palette, .backgroundStyle, .solidColorSource, .customBackgroundColor, .backgroundIntensity:
-            return "theme"
-        case .interface, .accentColor, .liquidGlassDarkBarColor, .liquidGlassLightBarColor, .liquidGlassBottomBarColor, .browseFilterChipColor, .browseFilterButtonColor, .browseFilterOptionsColor:
-            return "interface"
-        case .animatedBackground, .animationQuality, .animationColor, .customAnimationColor, .animationFrameRate, .appPerformanceOverlay:
-            return "animation"
-        case .hideSplashScreen, .splashScreenDuration, .splashScreenMaximumDuration, .openInLibrary:
-            return "startup"
+        case .appPerformanceOverlay:
+            return "performance"
         case .alternativeSeasonMenu, .horizontalEpisodeList, .episodeCardColor, .titleLogoPosition, .titleLogoSize, .titleLogoWeight, .heroActionPosition, .heroSynopsisPosition, .portraitHeroBleedIntensity, .landscapeHeroBleedIntensity, .landscapeTitleLogoPosition, .landscapeTitleLogoHorizontalPosition, .landscapeTitleLogoSize, .landscapeTitleLogoWeight, .landscapeHeroActionPosition, .landscapeHeroSynopsisPosition, .landscapeContentHorizontalPosition, .dataSaver:
             return "details"
         case .ageRating, .similarTitles, .showUnairedEpisodes, .hideEpisodesWithUnknownAirDates:
@@ -129,24 +101,7 @@ struct AlternativeUIView: View {
     @AppStorage(ExperimentalVisualTuning.mediaCardScaleKey) private var experimentalMediaCardScale = ExperimentalVisualTuning.defaultMediaCardScale
     @AppStorage(ExperimentalVisualTuning.glassStrengthKey) private var experimentalGlassStrength = ExperimentalVisualTuning.defaultGlassStrength
     @AppStorage(ExperimentalVisualTuning.heroHeightScaleKey) private var experimentalHeroHeightScale = ExperimentalVisualTuning.defaultHeroHeightScale
-    @AppStorage(AmbientBackgroundSettings.enabledKey, store: ProfileSettingsStore.active) private var ambientBackgroundEnabled = AmbientBackgroundSettings.defaultEnabled
-    @AppStorage(AmbientBackgroundQuality.storageKey, store: ProfileSettingsStore.active) private var ambientBackgroundQuality = AmbientBackgroundQuality.defaultValue.rawValue
-    @AppStorage(AmbientBackgroundFrameRate.storageKey, store: ProfileSettingsStore.active) private var ambientBackgroundFrameRate = AmbientBackgroundFrameRate.defaultValue.rawValue
-    @AppStorage(AmbientBackgroundParticleColor.storageKey, store: ProfileSettingsStore.active) private var ambientBackgroundParticleColor = AmbientBackgroundParticleColor.defaultValue.rawValue
-    @AppStorage(AmbientBackgroundSettings.detailBackgroundKey, store: ProfileSettingsStore.active) private var detailAnimatedBackgroundEnabled = true
-    @AppStorage(AmbientBackgroundSettings.downloadsBackgroundKey, store: ProfileSettingsStore.active) private var downloadsAnimatedBackgroundEnabled = true
-    @AppStorage(AmbientBackgroundParticleColor.customColorDataKey, store: ProfileSettingsStore.active) private var customAnimationParticleColorData = Data()
     @AppStorage(AppPerformanceOverlaySettings.enabledKey) private var appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.defaultEnabled
-#if !os(tvOS)
-    @AppStorage("splashScreenEnabled", store: ProfileSettingsStore.device) private var splashScreenEnabled = false
-    @AppStorage("splashScreenMinimumDuration", store: ProfileSettingsStore.device) private var splashScreenMinimumDuration = 1.6
-    @AppStorage("splashScreenMaximumDuration", store: ProfileSettingsStore.device) private var splashScreenMaximumDuration = 4.0
-    @AppStorage("openAppInLibrary", store: ProfileSettingsStore.device) private var openAppInLibrary = false
-#endif
-
-    @AppStorage(ExperimentalFeatureState.enabledKey, store: ProfileSettingsStore.device)
-    private var modernInterfaceEnabled = true
-    @State private var showRestartAlert = false
 #if !os(tvOS)
     @State private var customBackgroundPhotoItem: PhotosPickerItem?
     @State private var showCustomBackgroundFileImporter = false
@@ -160,16 +115,12 @@ struct AlternativeUIView: View {
     @State private var appIconError: String?
 #endif
 
-    @StateObject private var accentColorManager = AccentColorManager.shared
-    @StateObject private var glassAppearance = LiquidGlassAppearanceSettings.shared
     @ObservedObject private var theme = LunaTheme.shared
     @State private var mediaDetailElements = MediaDetailElement.orderedElements()
     @State private var hiddenMediaDetailElements = MediaDetailElement.hiddenElements()
 
     private var accent: Color {
-        theme.usesKitsuneTheme
-            ? KitsuneVisualTheme.kitsune.toggleTint
-            : accentColorManager.currentAccentColor
+        KitsuneVisualTheme.kitsune.toggleTint
     }
 
     private var hideUnreleasedEpisodesBinding: Binding<Bool> {
@@ -186,8 +137,6 @@ struct AlternativeUIView: View {
     var body: some View {
         List {
             LunaScrollingPageHeading("Appearance")
-            visualThemeSection
-                .lunaExperimentalSettingsRows()
 #if !os(tvOS)
             customBackgroundSection
                 .lunaExperimentalSettingsRows()
@@ -196,11 +145,7 @@ struct AlternativeUIView: View {
             appIconSection
                 .lunaExperimentalSettingsRows()
 #endif
-            if !theme.usesKitsuneTheme {
-                customizationSection
-                    .lunaExperimentalSettingsRows()
-            }
-            behaviorSection
+            performanceSection
                 .lunaExperimentalSettingsRows()
             layoutAndDetailsSection
                 .lunaExperimentalSettingsRows()
@@ -210,9 +155,9 @@ struct AlternativeUIView: View {
         .lunaPageTitle("Appearance")
         .accessibilityIdentifier("tv.settings.appearance.screen")
         .lunaSettingsStyle()
-        .tint(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : accent)
+        .tint(KitsuneVisualTheme.kitsune.accent)
         .onAppear {
-            KitsuneThemeAppearance.apply(theme.usesKitsuneTheme ? .kitsune : .classic)
+            KitsuneThemeAppearance.apply()
             AppPerformanceRuntimeContext.shared.setSurface("settings.appearance")
             reloadMediaDetailElements()
 #if os(iOS)
@@ -239,11 +184,6 @@ struct AlternativeUIView: View {
             Text(appIconError ?? "")
         }
 #endif
-        .alert("Restart Required", isPresented: $showRestartAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("The interface style is applied when Luna launches. Restart the app to switch between the Modern and Classic layouts.")
-        }
 #if !os(tvOS)
         .fileImporter(
             isPresented: $showCustomBackgroundFileImporter,
@@ -284,52 +224,6 @@ struct AlternativeUIView: View {
 #endif
     }
 
-    /// Clear Classic/Kitsune switch at the very top of Appearance, so the
-    /// theme can be changed without opening the Theme subpage.
-    private var visualThemeSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    if theme.usesKitsuneTheme {
-                        KitsuneSettingsIcon(icon: "paintbrush.pointed")
-                    } else {
-                        Image(systemName: "paintbrush.pointed")
-                            .font(.body)
-                            .foregroundColor(accent)
-                            .frame(width: 24)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("App Theme")
-                            .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.itemTitleFont : .subheadline.weight(.medium))
-                            .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.primary)
-                        Text(theme.usesKitsuneTheme
-                            ? "Midnight indigo, champagne-gold details, and the Pandora illustrated background."
-                            : "Luna's classic appearance, palette, and background atmosphere.")
-                            .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
-                            .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-                Picker("App Theme", selection: $theme.visualThemeRaw) {
-                    Text("Classic").tag(KitsuneVisualTheme.classic.rawValue)
-                    Text("Pandora").tag(KitsuneVisualTheme.kitsune.rawValue)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            .padding(.vertical, 4)
-            .accessibilityIdentifier("settings.appearance.visualTheme.top")
-        } header: {
-            Text(theme.usesKitsuneTheme ? "VISUAL THEME" : "Visual Theme")
-                .font(theme.usesKitsuneTheme
-                    ? .system(size: 12, weight: .semibold, design: .rounded)
-                    : .footnote.weight(.semibold))
-                .tracking(theme.usesKitsuneTheme ? 1.2 : 0)
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
-        }
-    }
-
-
 #if os(iOS)
     /// Bundled Home Screen icon choices. The sleeping fox is Luna's
     /// primary icon; the other four are alternate icons compiled into
@@ -367,18 +261,16 @@ struct AlternativeUIView: View {
             .padding(.vertical, 6)
             .accessibilityIdentifier("settings.appearance.appIcon.picker")
         } header: {
-            Text(theme.usesKitsuneTheme ? "APP ICON" : "App Icon")
-                .font(theme.usesKitsuneTheme
-                    ? .system(size: 12, weight: .semibold, design: .rounded)
-                    : .footnote.weight(.semibold))
-                .tracking(theme.usesKitsuneTheme ? 1.2 : 0)
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
+            Text("APP ICON")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .tracking(1.2)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         } footer: {
             Text(UIApplication.shared.supportsAlternateIcons
                 ? "Sleeping Fox is Luna's main icon. Tap another design to use it on your Home Screen; iOS will ask you to confirm."
                 : "This device does not support alternate app icons.")
                 .font(.caption)
-                .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
         }
     }
 
@@ -416,14 +308,10 @@ struct AlternativeUIView: View {
                     }
                 }
                 Text(choice.title)
-                    .font(theme.usesKitsuneTheme
-                        ? .system(size: 11, weight: .semibold, design: .rounded)
-                        : .caption2.weight(.medium))
-                    .foregroundStyle(isSelected && theme.usesKitsuneTheme
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(isSelected
                         ? KitsuneVisualTheme.kitsune.accent
-                        : (theme.usesKitsuneTheme
-                            ? KitsuneVisualTheme.kitsune.primaryText
-                            : Color.primary))
+                        : KitsuneVisualTheme.kitsune.primaryText)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -528,7 +416,7 @@ struct AlternativeUIView: View {
     /// Import a personal photo as the app-wide backdrop. The image is
     /// copied into Luna's container (never referenced in place), the
     /// selection persists per profile, and removing/resetting returns
-    /// to the Kitsune or Classic theme background.
+    /// to the Pandora theme background.
     private var customBackgroundSection: some View {
         Section {
             HStack(spacing: 12) {
@@ -541,9 +429,7 @@ struct AlternativeUIView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(
-                                    theme.usesKitsuneTheme
-                                        ? KitsuneVisualTheme.kitsune.border
-                                        : Color.white.opacity(0.18),
+                                    KitsuneVisualTheme.kitsune.border,
                                     lineWidth: 0.8
                                 )
                         )
@@ -562,11 +448,11 @@ struct AlternativeUIView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Custom Background")
-                        .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.itemTitleFont : .subheadline.weight(.medium))
-                        .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.primary)
+                        .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                     Text(customBackgroundStatusText)
-                        .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
-                        .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                        .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                        .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -607,7 +493,7 @@ struct AlternativeUIView: View {
                         theme.resetToThemeBackground()
                     } label: {
                         Label(
-                            "Reset to \(theme.usesKitsuneTheme ? "Pandora" : "Classic") Background",
+                            "Reset to Pandora Background",
                             systemImage: "arrow.uturn.backward"
                         )
                     }
@@ -622,16 +508,14 @@ struct AlternativeUIView: View {
                 .accessibilityIdentifier("settings.appearance.customBackground.remove")
             }
         } header: {
-            Text(theme.usesKitsuneTheme ? "CUSTOM BACKGROUND" : "Custom Background")
-                .font(theme.usesKitsuneTheme
-                    ? .system(size: 12, weight: .semibold, design: .rounded)
-                    : .footnote.weight(.semibold))
-                .tracking(theme.usesKitsuneTheme ? 1.2 : 0)
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
+            Text("CUSTOM BACKGROUND")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .tracking(1.2)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         } footer: {
-            Text("Your picture is copied into Luna and centre-cropped to cover the screen. It replaces the Pandora/Classic backdrop until you reset or remove it.")
+            Text("Your picture is copied into Luna and centre-cropped to cover the screen. It replaces the Pandora backdrop until you reset or remove it.")
                 .font(.caption)
-                .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
         }
     }
 
@@ -642,7 +526,7 @@ struct AlternativeUIView: View {
         if theme.hasCustomBackgroundImage {
             return "Imported picture saved. Turn on Use Custom Background to show it."
         }
-        return "Use your own picture instead of the \(theme.usesKitsuneTheme ? "Pandora" : "Classic") background."
+        return "Use your own picture instead of the Pandora background."
     }
 
     private func handleCustomBackgroundFileImport(_ result: Result<[URL], Error>) {
@@ -675,103 +559,18 @@ struct AlternativeUIView: View {
 
 #endif
 
-    private var customizationSection: some View {
+    private var performanceSection: some View {
         Section {
-            // Under Kitsune the Theme page has nothing left to set:
-            // palette/atmosphere/intensity are Classic-only and the
-            // Classic/Kitsune switch lives at the top of Appearance.
-            if !theme.usesKitsuneTheme {
-            NavigationLink {
-                AppearanceSettingsSubpage(title: "Theme", sectionKey: "theme", initialSearchTarget: initialSearchTarget) {
-                    themeSection
-                        .lunaExperimentalSettingsRows()
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Theme",
-                    description: theme.usesKitsuneTheme
-                        ? "Pandora illustrated theme. Palette and background options return in Classic."
-                        : "Palette, background style, and color intensity.",
-                    systemImage: "paintpalette"
-                )
-            }
-            }
-#if os(tvOS)
-            NavigationLink {
-                AppearanceSettingsSubpage(title: "Accent Color", sectionKey: "interface", initialSearchTarget: initialSearchTarget) {
-                    tvColorPresetSection(
-                        title: "Accent Color",
-                        selection: Binding(
-                            get: { accentColorManager.currentAccentColor },
-                            set: { accentColorManager.saveAccentColor($0) }
-                        ),
-                        presets: tvAccentPresets
-                    )
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Accent Color",
-                    description: "Color for buttons, links, and selection indicators.",
-                    systemImage: "paintbrush"
-                )
-            }
-            .accessibilityIdentifier("tv.appearance.accentColor")
-#endif
+            toggleRow(
+                title: "App Performance Overlay",
+                description: "Show live CPU, RAM, thermal state, and background quality diagnostics throughout Luna. While visible, sparse samples and CPU spikes are added to Performance logs. Sampling and logging pause when the app is inactive or playback covers the interface.",
+                isOn: $appPerformanceOverlayEnabled
+            )
+            .id(AppearanceSettingsSearchTarget.appPerformanceOverlay.anchorID)
         } header: {
-            Text("Customize")
-                .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.sectionHeadingFont : .footnote.weight(.semibold))
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
-        }
-    }
-
-    private var behaviorSection: some View {
-        Section {
-#if !os(tvOS)
-            NavigationLink {
-                AppearanceSettingsSubpage(title: "Interface", sectionKey: "interface", initialSearchTarget: initialSearchTarget) {
-                    interfaceSection
-                        .lunaExperimentalSettingsRows()
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Interface",
-                    description: "Layout style and accent color.",
-                    systemImage: "rectangle.3.group"
-                )
-            }
-#endif
-
-            NavigationLink {
-                AppearanceSettingsSubpage(title: "Animation", sectionKey: "animation", initialSearchTarget: initialSearchTarget) {
-                    animationSection
-                        .lunaExperimentalSettingsRows()
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Animation",
-                    description: theme.usesKitsuneTheme
-                        ? "Performance overlay. Animated backgrounds return in Classic."
-                        : "Animated backgrounds, style, color, quality, and performance.",
-                    systemImage: "sparkles"
-                )
-            }
-
-            NavigationLink {
-                AppearanceSettingsSubpage(title: "Startup", sectionKey: "startup", initialSearchTarget: initialSearchTarget) {
-                    startupSection
-                        .lunaExperimentalSettingsRows()
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Startup",
-                    description: "Choose what Luna displays when it launches.",
-                    systemImage: "power"
-                )
-            }
-        } header: {
-            Text("Behavior")
-                .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.sectionHeadingFont : .footnote.weight(.semibold))
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
+            Text("Performance")
+                .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         }
     }
 
@@ -817,369 +616,8 @@ struct AlternativeUIView: View {
             }
         } header: {
             Text("Layout & Details")
-                .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.sectionHeadingFont : .footnote.weight(.semibold))
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
-        }
-    }
-
-    private var themeSection: some View {
-        Section {
-            // Palette and background-atmosphere controls only apply to the
-            // Classic theme; the Kitsune illustration replaces them.
-            if !theme.usesKitsuneTheme {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Palette")
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        ForEach(availablePaletteIDs) { id in
-                            paletteSwatch(id)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Background Atmosphere")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(AtmosphereStyle.allCases) { style in
-                                let selected = backgroundStyleBinding.wrappedValue == style
-                                Button {
-                                    backgroundStyleBinding.wrappedValue = style
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        if selected {
-                                            Image(systemName: "checkmark")
-                                        }
-                                        Text(style.displayName)
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 8)
-                                    .background(
-                                        LunaLiquidGlassSurface(shape: Capsule(), tint: selected
-                                            ? Color.accentColor.opacity(0.22)
-                                            : Color.white.opacity(0.05), interactive: true)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("settings.appearance.atmosphere.\(style.rawValue)")
-                            }
-                        }
-                    }
-                    .id(AppearanceSettingsSearchTarget.backgroundStyle.anchorID)
-                }
-            }
-            .padding(.vertical, 4)
-            .id(AppearanceSettingsSearchTarget.palette.anchorID)
-
-#if !os(tvOS)
-            if theme.appearancePaletteRaw == AtmospherePaletteID.custom.rawValue {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Custom palette colors blend into a multi-gradient. Pick three.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    ColorPicker("Color 1", selection: customColorBinding(0))
-                    ColorPicker("Color 2", selection: customColorBinding(1))
-                    ColorPicker("Color 3", selection: customColorBinding(2))
-                }
-                .padding(.vertical, 2)
-                .id(AppearanceSettingsSearchTarget.customBackgroundColor.anchorID)
-            }
-#endif
-
-            if backgroundStyleBinding.wrappedValue == .solid {
-                settingRow(
-                    title: "Solid Color Source",
-                    description: "Use the poster's color where available, or a custom color everywhere."
-                ) {
-                    Picker("", selection: $theme.atmosphereSolidColorSource) {
-                        ForEach(AtmosphereSolidColorSource.allCases) { source in
-                            Text(source.displayName).tag(source)
-                        }
-                }
-                .pickerStyle(.menu)
-                    .id(AppearanceSettingsSearchTarget.solidColorSource.anchorID)
-                }
-
-                if theme.atmosphereSolidColorSource == .custom {
-#if os(tvOS)
-                    NavigationLink("Custom Background Color") {
-                        AppearanceSettingsSubpage(title: "Background Color", sectionKey: "theme", initialSearchTarget: nil) {
-                            tvColorPresetSection(
-                                title: "Background Color",
-                                selection: $theme.atmosphereSolidColor,
-                                presets: tvBackgroundPresets
-                            )
-                        }
-                    }
-#else
-                    ColorPicker("Custom Background Color", selection: $theme.atmosphereSolidColor)
-                        .id(AppearanceSettingsSearchTarget.customBackgroundColor.anchorID)
-#endif
-                }
-            }
-
-            if theme.atmosphereStyle != .solid {
-                sliderRow(
-                    title: "Background Intensity",
-                    description: "Lighten or deepen the overall background.",
-                    value: $theme.backgroundIntensity,
-                    range: AppearanceConfig.intensityRange,
-                    step: 0.05
-                )
-                .id(AppearanceSettingsSearchTarget.backgroundIntensity.anchorID)
-            }
-            }
-        }
-    }
-
-#if !os(tvOS)
-    private var interfaceSection: some View {
-        Section {
-#if !os(macOS)
-            settingRow(
-                title: "Interface",
-                description: "Modern is the redesigned look. Classic restores the original layout (requires restart)."
-            ) {
-                Picker("", selection: interfaceBinding) {
-                    Text("Modern").tag(true)
-                    Text("Classic").tag(false)
-                }
-                .pickerStyle(.menu)
-                .id(AppearanceSettingsSearchTarget.interface.anchorID)
-            }
-
-            if modernInterfaceEnabled != ExperimentalFeatureState.isEnabledAtLaunch {
-                Label("Restart required to apply the interface change", systemImage: "arrow.clockwise")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-#endif
-#if !os(tvOS)
-            // Accent and Liquid Glass colors only apply to the Classic
-            // theme; Kitsune uses its own palette for tint and bars.
-            if !theme.usesKitsuneTheme {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Accent Color")
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Text("Affects buttons, links and other interactive elements.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
-                ColorPicker("", selection: $accentColorManager.currentAccentColor)
-                    .labelsHidden()
-                .onChangeComp(of: accentColorManager.currentAccentColor) { _, newColor in
-                    accentColorManager.saveAccentColor(newColor)
-                }
-            }
-            .id(AppearanceSettingsSearchTarget.accentColor.anchorID)
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Liquid Glass")
-                    .font(.subheadline.weight(.semibold))
-                Text("Liquid Glass buttons and selected controls follow Accent Color. Choose separate colors for the bars behind them.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                settingRow(
-                    title: "Dark Liquid Glass Bars",
-                    description: "Color for darker control bars and search fields."
-                ) {
-                    ColorPicker("", selection: $glassAppearance.darkBarColor)
-                        .labelsHidden()
-                }
-                .id(AppearanceSettingsSearchTarget.liquidGlassDarkBarColor.anchorID)
-
-                settingRow(
-                    title: "Light Liquid Glass Bars",
-                    description: "Color for lighter control bars and search fields."
-                ) {
-                    ColorPicker("", selection: $glassAppearance.lightBarColor)
-                        .labelsHidden()
-                }
-                .id(AppearanceSettingsSearchTarget.liquidGlassLightBarColor.anchorID)
-
-                settingRow(
-                    title: "Bottom Tab Bar",
-                    description: "Color for the bottom tab bar behind the main sections."
-                ) {
-                    ColorPicker("", selection: $glassAppearance.bottomBarColor)
-                        .labelsHidden()
-                }
-                .id(AppearanceSettingsSearchTarget.liquidGlassBottomBarColor.anchorID)
-
-                settingRow(
-                    title: "Browse Filter Chips",
-                    description: "Background color for the genre, year, country, order, rating, and age filter chips in Browse."
-                ) {
-                    ColorPicker("", selection: $glassAppearance.browseFilterChipColor)
-                        .labelsHidden()
-                }
-                .id(AppearanceSettingsSearchTarget.browseFilterChipColor.anchorID)
-
-                settingRow(
-                    title: "Browse Filters Button",
-                    description: "Background color for the Filters button shown above Browse results."
-                ) {
-                    ColorPicker("", selection: $glassAppearance.browseFilterButtonColor)
-                        .labelsHidden()
-                }
-                .id(AppearanceSettingsSearchTarget.browseFilterButtonColor.anchorID)
-
-                settingRow(
-                    title: "Browse Filter Options Panel",
-                    description: "Background color for the expanded list of filter choices."
-                ) {
-                    ColorPicker("", selection: $glassAppearance.browseFilterOptionsColor)
-                        .labelsHidden()
-                }
-                .id(AppearanceSettingsSearchTarget.browseFilterOptionsColor.anchorID)
-            }
-            .padding(.vertical, 6)
-            }
-#endif
-        } header: {
-            Text("Interface & Scope")
-                .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.sectionHeadingFont : .footnote.weight(.semibold))
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
-        }
-    }
-#endif
-
-    private var animationSection: some View {
-        Section {
-            // Kitsune illustration replaces animated backgrounds
-            // everywhere, so these controls do nothing under Kitsune.
-            if !theme.usesKitsuneTheme {
-            toggleRow(
-                title: "Animated Background",
-                description: "Show ambient motion behind broad app surfaces.",
-                isOn: $ambientBackgroundEnabled
-            )
-            .id(AppearanceSettingsSearchTarget.animatedBackground.anchorID)
-
-
-            Section {
-                toggleRow(title: "Detail Page Animated Background", description: "Show ambient motion on media detail pages.", isOn: $detailAnimatedBackgroundEnabled)
-                toggleRow(title: "Downloads Animated Background", description: "Show ambient motion on Downloads and downloaded-show pages.", isOn: $downloadsAnimatedBackgroundEnabled)
-            } header: {
-                Text("Page Appearance")
-            }
-
-            settingRow(
-                title: "Animation Quality",
-                description: "Low keeps the core Luna rings and particles. Medium adds a plasma field, starfield, orbiting embers, energy wavefronts, and a corona. High adds denser motion, a kinetic mesh, more orbiting embers, and meteor bursts."
-            ) {
-                Picker("", selection: $ambientBackgroundQuality) {
-                    ForEach(AmbientBackgroundQuality.allCases) { quality in
-                        Text(quality.displayName).tag(quality.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                .id(AppearanceSettingsSearchTarget.animationQuality.anchorID)
-            }
-
-            settingRow(
-                title: "Animation Color",
-                description: "Choose the particle color used by animated backgrounds throughout the app."
-            ) {
-                Picker("", selection: $ambientBackgroundParticleColor) {
-                    ForEach(AmbientBackgroundParticleColor.allCases) { color in
-                        Text(color.displayName).tag(color.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityLabel("Animation Color")
-                .accessibilityIdentifier("settings.appearance.animationColor")
-                .accessibilityValue(AmbientBackgroundParticleColor.resolved(ambientBackgroundParticleColor).displayName)
-                .id(AppearanceSettingsSearchTarget.animationColor.anchorID)
-            }
-            if AmbientBackgroundParticleColor.resolved(ambientBackgroundParticleColor) == .custom {
-                settingRow(
-                    title: "Custom Animation Color",
-                    description: "Choose the exact color used by all animated background particles and motion layers."
-                ) {
-                    ColorPicker("Custom Animation Color", selection: customAnimationParticleColorBinding, supportsOpacity: false)
-                        .labelsHidden()
-                        .accessibilityIdentifier("settings.appearance.customAnimationColor")
-                        .id(AppearanceSettingsSearchTarget.customAnimationColor.anchorID)
-                }
-            }
-
-
-            settingRow(
-                title: "Animation Frame Rate",
-                description: "Choose 20, 30, 60, or 120 FPS for background motion. Higher rates use more power; the display and system may limit the actual rate."
-            ) {
-                Picker("", selection: $ambientBackgroundFrameRate) {
-                    ForEach(AmbientBackgroundFrameRate.allCases) { frameRate in
-                        Text(frameRate.displayName).tag(frameRate.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                .id(AppearanceSettingsSearchTarget.animationFrameRate.anchorID)
-                .accessibilityLabel("Animation Frame Rate")
-                .accessibilityIdentifier("settings.appearance.animationFrameRate")
-                .accessibilityValue(AmbientBackgroundFrameRate(rawValue: ambientBackgroundFrameRate)?.displayName ?? ambientBackgroundFrameRate)
-            }
-
-            }
-
-            toggleRow(
-                title: "App Performance Overlay",
-                description: "Show live CPU, RAM, thermal state, and background quality diagnostics throughout Luna. While visible, sparse samples and CPU spikes are added to Performance logs. Sampling and logging pause when the app is inactive or playback covers the interface.",
-                isOn: $appPerformanceOverlayEnabled
-            )
-            .id(AppearanceSettingsSearchTarget.appPerformanceOverlay.anchorID)
-
-        }
-    }
-
-    private var startupSection: some View {
-        Section {
-#if os(iOS)
-            toggleRow(
-                title: "Splash Screen",
-                description: "Show the animated launch splash when Luna opens. Off by default.",
-                isOn: $splashScreenEnabled
-            )
-            .id(AppearanceSettingsSearchTarget.hideSplashScreen.anchorID)
-
-            sliderRow(
-                title: "Splash Screen Duration",
-                description: "Set the minimum time the animated splash remains visible before the app continues.",
-                value: $splashScreenMinimumDuration,
-                range: 1.5...10.0,
-                step: 0.5
-            )
-            .id(AppearanceSettingsSearchTarget.splashScreenDuration.anchorID)
-
-            sliderRow(
-                title: "Maximum Splash Screen Duration",
-                description: "Set the longest time the splash screen can remain visible while startup finishes. The app will continue automatically when this limit is reached.",
-                value: $splashScreenMaximumDuration,
-                range: 3...30,
-                step: 1
-            )
-            .id(AppearanceSettingsSearchTarget.splashScreenMaximumDuration.anchorID)
-
-            toggleRow(
-                title: "Open in Library",
-                description: "Open Luna directly to your Library when the app launches.",
-                isOn: $openAppInLibrary
-            )
-            .id(AppearanceSettingsSearchTarget.openInLibrary.anchorID)
-#endif
+                .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         }
     }
 
@@ -1204,29 +642,6 @@ struct AlternativeUIView: View {
 #endif
                 if let data = try? PortableColorArchive.data(for: archived, requiringSecureCoding: true) {
                     episodeCardColorData = data
-                }
-            }
-        )
-    }
-
-    private var customAnimationParticleColorBinding: Binding<Color> {
-        Binding(
-            get: {
-                guard let archived = try? PortableColorArchive.color(from: customAnimationParticleColorData, allowingLegacyNonSecure: true) else { return .purple }
-#if os(macOS)
-                return Color(nsColor: archived)
-#else
-                return Color(uiColor: archived)
-#endif
-            },
-            set: { color in
-#if os(macOS)
-                let archived = NSColor(color)
-#else
-                let archived = UIColor(color)
-#endif
-                if let data = try? PortableColorArchive.data(for: archived, requiringSecureCoding: false) {
-                    customAnimationParticleColorData = data
                 }
             }
         )
@@ -1305,9 +720,6 @@ struct AlternativeUIView: View {
                 range: MediaDetailRatingNotesPositionSettings.supportedRange,
                 step: MediaDetailRatingNotesPositionSettings.step
             )
-            // No poster-colour bleed under Kitsune: hero fades into the
-            // illustrated backdrop, so this Classic-only slider is hidden.
-            if !theme.usesKitsuneTheme {
             sliderRow(
                 title: "Portrait Hero Color Bleed Intensity",
                 description: "Set how strongly the detail-page hero color extends down the page in portrait mode.",
@@ -1316,7 +728,6 @@ struct AlternativeUIView: View {
                 step: 0.05
             )
             .id(AppearanceSettingsSearchTarget.portraitHeroBleedIntensity.anchorID)
-            }
 
             Divider()
             Text("Landscape Detail Page").font(.subheadline.weight(.semibold))
@@ -1341,7 +752,6 @@ struct AlternativeUIView: View {
                 range: MediaDetailRatingNotesPositionSettings.supportedRange,
                 step: MediaDetailRatingNotesPositionSettings.step
             )
-            if !theme.usesKitsuneTheme {
             sliderRow(
                 title: "Landscape Hero Color Bleed Intensity",
                 description: "Adjust the strength of the artwork color fade at the bottom of the landscape detail hero.",
@@ -1350,7 +760,6 @@ struct AlternativeUIView: View {
                 step: 0.05
             )
             .id(AppearanceSettingsSearchTarget.landscapeHeroBleedIntensity.anchorID)
-            }
         }
     }
 
@@ -1388,7 +797,7 @@ struct AlternativeUIView: View {
                         Text("Reset Appearance")
                             .font(.subheadline)
                             .fontWeight(.medium)
-                        Text("Restore the default theme, layout, animation, and startup display values.")
+                        Text("Restore the default Pandora appearance and detail display values.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.leading)
@@ -1399,7 +808,7 @@ struct AlternativeUIView: View {
                 }
             }
         } footer: {
-            Text("Resets theme, layout, app experience, and per-catalog overrides to their defaults.")
+            Text("Resets appearance, app experience, and per-catalog overrides to their defaults.")
         }
     }
 
@@ -1481,43 +890,17 @@ struct AlternativeUIView: View {
             }
         } header: {
             Text("Media Detail Page")
-                .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.sectionHeadingFont : .footnote.weight(.semibold))
-                .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.accent : Color.secondary)
+                .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         } footer: {
 #if os(tvOS)
             Text("Use the arrow buttons to change section order. Hidden rows will not appear on media detail pages.")
 #else
-            Text("Drag rows to change their order. Hidden rows will not appear on media detail pages. Episodes only appear for series. Stills and Trailers appear in the Modern interface.")
+            Text("Drag rows to change their order. Hidden rows will not appear on media detail pages. Episodes only appear for series. Stills and Trailers appear on detail pages.")
 #endif
         }
 #if !os(tvOS) && !os(macOS)
         .environment(\.editMode, .constant(.active))
-#endif
-    }
-
-    private var backgroundStyleBinding: Binding<AtmosphereStyle> {
-        Binding(
-            get: { theme.atmosphereStyle },
-            set: { theme.atmosphereStyle = $0 }
-        )
-    }
-
-    private var interfaceBinding: Binding<Bool> {
-        Binding(
-            get: { modernInterfaceEnabled },
-            set: { newValue in
-                ExperimentalFeatureState.setStoredValue(newValue)
-                modernInterfaceEnabled = newValue
-                showRestartAlert = true
-            }
-        )
-    }
-
-    private var availablePaletteIDs: [AtmospherePaletteID] {
-#if os(tvOS)
-        AtmospherePaletteID.allCases.filter { $0 != .custom }
-#else
-        AtmospherePaletteID.allCases
 #endif
     }
 
@@ -1526,147 +909,7 @@ struct AlternativeUIView: View {
         mediaDetailElements.filter { $0 != .trailers }
     }
 
-    private var tvAccentPresets: [(name: String, color: Color)] {
-        [
-            ("Luna", AccentColorManager.defaultAccentColor),
-            ("Blue", .blue),
-            ("Teal", .teal),
-            ("Green", .green),
-            ("Orange", .orange),
-            ("Red", .red),
-            ("Pink", .pink),
-            ("White", .white)
-        ]
-    }
-
-    private var tvBackgroundPresets: [(name: String, color: Color)] {
-        [
-            ("Black", .black),
-            ("Charcoal", Color(white: 0.07)),
-            ("Midnight", Color(red: 0.025, green: 0.045, blue: 0.10)),
-            ("Luna", Color(red: 0.09, green: 0.045, blue: 0.14)),
-            ("Forest", Color(red: 0.025, green: 0.09, blue: 0.07)),
-            ("Warm Gray", Color(red: 0.10, green: 0.08, blue: 0.07))
-        ]
-    }
-
-    private func tvColorPresetSection(
-        title: String,
-        selection: Binding<Color>,
-        presets: [(name: String, color: Color)]
-    ) -> some View {
-        Section {
-            HStack {
-                Text("Current Color")
-                Spacer()
-                Circle()
-                    .fill(selection.wrappedValue)
-                    .frame(width: 34, height: 34)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
-            }
-
-            ForEach(presets.indices, id: \.self) { index in
-                let preset = presets[index]
-                let selected = tvColorsMatch(selection.wrappedValue, preset.color)
-                Button {
-                    selection.wrappedValue = preset.color
-                } label: {
-                    HStack(spacing: 18) {
-                        Circle()
-                            .fill(preset.color)
-                            .frame(width: 34, height: 34)
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-                        Text(preset.name)
-                        Spacer()
-                        if selected {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                    .foregroundColor(.white.opacity(0.88))
-                    .padding(12)
-                }
-                .buttonStyle(TVGlassRowButtonStyle())
-                .accessibilityLabel("\(title), \(preset.name)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        } header: {
-            Text(title)
-        } footer: {
-            Text("Choose a preset with the remote. A custom color synced from another device remains in use until you select a preset.")
-        }
-    }
-
-    private func tvColorsMatch(_ first: Color, _ second: Color) -> Bool {
-        var firstRed: CGFloat = 0
-        var firstGreen: CGFloat = 0
-        var firstBlue: CGFloat = 0
-        var firstAlpha: CGFloat = 0
-        var secondRed: CGFloat = 0
-        var secondGreen: CGFloat = 0
-        var secondBlue: CGFloat = 0
-        var secondAlpha: CGFloat = 0
-        guard UIColor(first).getRed(&firstRed, green: &firstGreen, blue: &firstBlue, alpha: &firstAlpha),
-              UIColor(second).getRed(&secondRed, green: &secondGreen, blue: &secondBlue, alpha: &secondAlpha) else { return false }
-        return abs(firstRed - secondRed) < 0.005
-            && abs(firstGreen - secondGreen) < 0.005
-            && abs(firstBlue - secondBlue) < 0.005
-            && abs(firstAlpha - secondAlpha) < 0.005
-    }
 #endif
-
-#if !os(tvOS)
-    private func customColorBinding(_ index: Int) -> Binding<Color> {
-        Binding(
-            get: {
-                let colors = theme.customPaletteColors
-                if colors.indices.contains(index) { return colors[index] }
-                if AppearanceConfig.defaultCustomColors.indices.contains(index) { return AppearanceConfig.defaultCustomColors[index] }
-                return .purple
-            },
-            set: { newColor in
-                var colors = theme.customPaletteColors
-                while colors.count <= index { colors.append(.purple) }
-                colors[index] = newColor
-                theme.customPaletteColors = colors
-            }
-        )
-    }
-#endif
-
-    private func paletteSwatch(_ id: AtmospherePaletteID) -> some View {
-        let palette = AppearancePalettes.resolved(id: id, customColors: theme.customPaletteColors)
-        let selected = theme.appearancePaletteRaw == id.rawValue
-        return Button {
-            withAnimation(.easeInOut(duration: 0.25)) {
-                theme.appearancePaletteRaw = id.rawValue
-            }
-        } label: {
-            VStack(spacing: isTvOS ? 10 : 6) {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(LinearGradient(stops: palette.verticalStops, startPoint: .top, endPoint: .bottom))
-                    .frame(width: isTvOS ? 120 : 56, height: isTvOS ? 120 : 56)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .strokeBorder(selected ? accent : Color.white.opacity(0.14), lineWidth: selected ? 2.5 : 1)
-                    )
-                    .scaleEffect(selected ? 1.05 : 1.0)
-
-                Text(id.displayName)
-                    .font(.system(size: isTvOS ? 25 : 11, weight: selected ? .semibold : .regular))
-                    .foregroundColor(isTvOS ? (selected ? Color.primary : Color.secondary) : (selected ? Color.white : Color.white.opacity(0.6)))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(width: isTvOS ? 134 : 62)
-            }
-        }
-#if os(tvOS)
-        .buttonStyle(TVMediaCardButtonStyle(cornerRadius: 13))
-        .accessibilityLabel(id.displayName)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-#else
-        .buttonStyle(.plain)
-#endif
-    }
 
     private func appearanceCategoryLabel(
         title: String,
@@ -1674,22 +917,15 @@ struct AlternativeUIView: View {
         systemImage: String
     ) -> some View {
         HStack(spacing: 12) {
-            if theme.usesKitsuneTheme {
-                KitsuneSettingsIcon(icon: systemImage)
-            } else {
-                Image(systemName: systemImage)
-                    .font(.body)
-                    .foregroundColor(accent)
-                    .frame(width: 24)
-            }
+            KitsuneSettingsIcon(icon: systemImage)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.itemTitleFont : .subheadline.weight(.medium))
-                    .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.primary)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                 Text(description)
-                    .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
-                    .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                     .multilineTextAlignment(.leading)
             }
         }
@@ -1704,11 +940,11 @@ struct AlternativeUIView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.itemTitleFont : .subheadline.weight(.medium))
-                    .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.primary)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                 Text(description)
-                    .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
-                    .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                     .multilineTextAlignment(.leading)
             }
             Spacer()
@@ -1720,11 +956,11 @@ struct AlternativeUIView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.itemTitleFont : .subheadline.weight(.medium))
-                    .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.primary)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                 Text(description)
-                    .font(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.descriptionFont : .caption)
-                    .foregroundColor(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.secondaryText : .secondary)
+                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                     .multilineTextAlignment(.leading)
             }
             Spacer()
@@ -1873,28 +1109,13 @@ struct AlternativeUIView: View {
     }
 
     private func resetAppearance() {
-        withAnimation(.easeInOut(duration: 0.25)) {
-            theme.visualThemeRaw = KitsuneVisualTheme.defaultValue.rawValue
-            theme.appearancePaletteRaw = AtmospherePaletteID.defaultValue.rawValue
-            theme.bleedStrength = AppearanceConfig.defaultBleedStrength
-            theme.backgroundIntensity = AppearanceConfig.defaultBackgroundIntensity
-            theme.atmosphereMotion = AppearanceConfig.defaultMotion
-            theme.customPaletteColors = AppearanceConfig.defaultCustomColors
-        }
         experimentalDesignPreset = ExperimentalMediaDesignPreset.defaultValue.rawValue
         experimentalHeroHeightScale = ExperimentalVisualTuning.defaultHeroHeightScale
         experimentalSectionSpacingScale = ExperimentalVisualTuning.defaultSectionSpacingScale
         experimentalCardRadiusScale = ExperimentalVisualTuning.defaultCardRadiusScale
         experimentalMediaCardScale = ExperimentalVisualTuning.defaultMediaCardScale
         experimentalGlassStrength = ExperimentalVisualTuning.defaultGlassStrength
-        ambientBackgroundEnabled = AmbientBackgroundSettings.defaultEnabled
-        ambientBackgroundQuality = AmbientBackgroundQuality.defaultValue.rawValue
-        ambientBackgroundFrameRate = AmbientBackgroundFrameRate.defaultValue.rawValue
-        ambientBackgroundParticleColor = AmbientBackgroundParticleColor.defaultValue.rawValue
         appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.defaultEnabled
-#if !os(tvOS)
-        splashScreenEnabled = false
-#endif
         mediaDetailAgeRatingEnabled = MediaDetailAgeRatingSettings.defaultEnabled
         showUnairedEpisodes = MediaDetailEpisodeVisibilitySettings.defaultShowUnairedEpisodes
         hideEpisodesWithUnknownAirDates = MediaDetailEpisodeVisibilitySettings.defaultHideEpisodesWithUnknownAirDates

@@ -56,9 +56,8 @@ struct SettingsView: View {
     @State private var isCheckingGitHubRelease = false
     @State private var githubReleaseCheckStatus: String?
     @StateObject private var profileManager = ProfileManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
-    // Observed so returning from Appearance after a Classic/Kitsune
-    // switch restyles the settings root immediately.
+    // Observed so returning from Appearance restyles the settings
+    // root immediately.
     @ObservedObject private var theme = LunaTheme.shared
 
     private var sourceCodeURL: URL { Bundle.main.lunaSourceURL }
@@ -175,30 +174,8 @@ struct SettingsView: View {
             .init(id: "skip-filler", title: "Skip Filler Episodes", location: "Media Player > Next Episode", icon: "forward.end.fill", color: .yellow, keywords: ["anime filler", "filler skip"], action: .destination(.playerTarget(.skipFillerEpisodes))),
             .init(id: "next-episode-threshold", title: "Next Episode Appearance Threshold", location: "Media Player > Next Episode", icon: "chart.bar.xaxis", color: .yellow, keywords: ["next episode percentage", "90 percent", "button timing"], action: .destination(.playerTarget(.appearanceThreshold))),
             .init(id: "appearance", title: "Appearance", location: "Basic", icon: "paintbrush.fill", color: .purple, keywords: ["theme", "layout", "details", "artwork", "UI"], action: .destination(.appearance)),
-            .init(id: "appearance-palette", title: "Color Palette", location: "Appearance > Theme", icon: "paintpalette", color: .purple, keywords: ["theme colors", "palette", "gradient colors"], action: .destination(.appearanceTarget(.palette))),
-            .init(id: "appearance-solid-color-source", title: "Solid Color Source", location: "Appearance > Theme", icon: "circle.lefthalf.filled", color: .purple, keywords: ["poster color", "custom solid background", "background source"], action: .destination(.appearanceTarget(.backgroundStyle))),
-            .init(id: "appearance-custom-background-color", title: "Custom Background Color", location: "Appearance > Theme", icon: "eyedropper", color: .purple, keywords: ["custom palette", "color picker", "background color"], action: .destination(.appearanceTarget(.palette))),
-            .init(id: "appearance-background-style", title: "Background Style", location: "Appearance > Theme", icon: "rectangle.fill", color: .purple, keywords: ["gradient", "solid", "background"], action: .destination(.appearanceTarget(.backgroundStyle))),
-            .init(id: "appearance-background-intensity", title: "Background Intensity", location: "Appearance > Theme", icon: "sun.max", color: .purple, keywords: ["lighten", "darken", "background brightness"], action: .destination(.appearanceTarget(.backgroundIntensity))),
-            .init(id: "appearance-interface", title: "Interface", location: "Appearance > Interface", icon: "rectangle.3.group", color: .purple, keywords: ["modern", "classic", "restart", "layout style"], action: .destination(.appearanceTarget(.interface))),
-            .init(id: "appearance-accent", title: "Accent Color", location: "Appearance > Interface", icon: "paintpalette", color: .purple, keywords: ["tint", "buttons", "links", "interactive color"], action: .destination(.appearanceTarget(.accentColor))),
-            .init(id: "appearance-liquid-glass-dark-bars", title: "Dark Liquid Glass Bars", location: "Appearance > Interface", icon: "rectangle.roundedtop", color: .purple, keywords: ["glass", "dark bar", "search field", "control background"], action: .destination(.appearanceTarget(.liquidGlassDarkBarColor))),
-            .init(id: "appearance-liquid-glass-light-bars", title: "Light Liquid Glass Bars", location: "Appearance > Interface", icon: "rectangle.roundedbottom", color: .purple, keywords: ["glass", "light bar", "search field", "control background"], action: .destination(.appearanceTarget(.liquidGlassLightBarColor))),
-            .init(id: "appearance-liquid-glass-bottom-bar", title: "Bottom Tab Bar", location: "Appearance > Interface", icon: "dock.rectangle", color: .purple, keywords: ["glass", "bottom bar", "tab bar", "tab bar color"], action: .destination(.appearanceTarget(.liquidGlassBottomBarColor))),
-            .init(id: "appearance-browse-filter-chips", title: "Browse Filter Chips", location: "Appearance > Interface", icon: "line.3.horizontal.decrease", color: .purple, keywords: ["browse", "filters", "genre", "year", "country", "chip color"], action: .destination(.appearanceTarget(.browseFilterChipColor))),
-            .init(id: "appearance-browse-filter-button", title: "Browse Filters Button", location: "Appearance > Interface", icon: "slider.horizontal.3", color: .purple, keywords: ["browse", "filters button", "filter color"], action: .destination(.appearanceTarget(.browseFilterButtonColor))),
-            .init(id: "appearance-browse-filter-options", title: "Browse Filter Options Panel", location: "Appearance > Interface", icon: "rectangle.inset.filled", color: .purple, keywords: ["browse", "filter options", "panel color"], action: .destination(.appearanceTarget(.browseFilterOptionsColor))),
-            .init(id: "appearance-animated-background", title: "Animated Background", location: "Appearance > Animation", icon: "sparkles", color: .purple, keywords: ["ambient motion", "background animation", "motion"], action: .destination(.appearanceTarget(.animatedBackground))),
-            .init(id: "appearance-animation-quality", title: "Animation Quality", location: "Appearance > Animation", icon: "dial.medium", color: .purple, keywords: ["low", "medium", "high", "FPS", "background quality"], action: .destination(.appearanceTarget(.animationQuality))),
-            .init(id: "appearance-animation-color", title: "Animation Color", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["stars", "circles", "particles", "rings", "ambient color"], action: .destination(.appearanceTarget(.animationColor))),
-            .init(id: "appearance-custom-animation-color", title: "Custom Animation Color", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["custom particles", "hex color", "background particle tint"], action: .destination(.appearanceTarget(.customAnimationColor))),
-            .init(id: "appearance-animation-frame-rate", title: "Animation Frame Rate", location: "Appearance > Animation", icon: "speedometer", color: .purple, keywords: ["20 FPS", "30 FPS", "60 FPS", "120 FPS", "smooth", "battery", "background motion"], action: .destination(.appearanceTarget(.animationFrameRate))),
             .init(id: "image-data-saver", title: "Image Data Saver", location: "Appearance", icon: "photo", color: .purple, keywords: ["lower quality", "images", "data saver", "bandwidth"], action: .destination(.appearanceTarget(.dataSaver))),
-            .init(id: "appearance-app-performance-overlay", title: "App Performance Overlay", location: "Appearance > Animation", icon: "gauge.with.dots.needle.67percent", color: .cyan, keywords: ["CPU", "RAM", "memory", "thermal", "stats", "logs", "spikes", "app performance", "home performance"], action: .destination(.appearanceTarget(.appPerformanceOverlay))),
-            .init(id: "appearance-hide-splash", title: "Splash Screen", location: "Appearance > Startup", icon: "sparkles", color: .purple, keywords: ["launch screen", "startup", "splash"], action: .destination(.appearanceTarget(.hideSplashScreen))),
-            .init(id: "appearance-splash-duration", title: "Splash Screen Duration", location: "Appearance > Startup", icon: "timer", color: .purple, keywords: ["launch duration", "startup delay", "splash time"], action: .destination(.appearanceTarget(.splashScreenDuration))),
-            .init(id: "appearance-splash-maximum-duration", title: "Maximum Splash Screen Duration", location: "Appearance > Startup", icon: "timer", color: .purple, keywords: ["maximum startup duration", "splash timeout", "maximum splash time"], action: .destination(.appearanceTarget(.splashScreenMaximumDuration))),
-            .init(id: "appearance-open-in-library", title: "Open in Library", location: "Appearance > Startup", icon: "books.vertical", color: .purple, keywords: ["launch library", "startup tab", "default section"], action: .destination(.appearanceTarget(.openInLibrary))),
+            .init(id: "appearance-app-performance-overlay", title: "App Performance Overlay", location: "Appearance > Performance", icon: "gauge.with.dots.needle.67percent", color: .cyan, keywords: ["CPU", "RAM", "memory", "thermal", "stats", "logs", "spikes", "app performance", "home performance"], action: .destination(.appearanceTarget(.appPerformanceOverlay))),
             .init(id: "appearance-season-menu", title: "Alternative Season Menu", location: "Appearance > Detail Pages", icon: "list.bullet", color: .purple, keywords: ["season dropdown", "specials", "OVAs"], action: .destination(.appearanceTarget(.alternativeSeasonMenu))),
             .init(id: "appearance-horizontal-episodes", title: "Horizontal Episode List", location: "Appearance > Detail Pages", icon: "rectangle.split.3x1", color: .purple, keywords: ["episode layout", "vertical episodes"], action: .destination(.appearanceTarget(.horizontalEpisodeList))),
             .init(id: "appearance-episode-card-color", title: "Episode Card Color", location: "Appearance > Detail Pages", icon: "rectangle.fill", color: .purple, keywords: ["episode card background", "episode list color", "episode tint", "show episode tiles"], action: .destination(.appearanceTarget(.episodeCardColor))),
@@ -241,11 +218,6 @@ struct SettingsView: View {
             .init(id: "services-exclude-language", title: "Languages to Exclude", location: "Services > Extra Source Settings", icon: "xmark.bubble", color: .red, keywords: ["exclude language", "block", "hide", "streams", "Stremio"], action: .destination(.servicesTarget(.languagesToExclude))),
             .init(id: "services-assume-original-audio", title: "Assume Original Language", location: "Services > Extra Source Settings", icon: "waveform", color: .orange, keywords: ["original language", "untagged streams", "missing language", "TMDB language", "stream language"], action: .destination(.servicesTarget(.assumeOriginalAudio))),
             .init(id: "services-dubbed-anime-english", title: "Treat Dubbed Anime Streams as English", location: "Services > Extra Source Settings", icon: "waveform.and.mic", color: .orange, keywords: ["dubbed anime", "anime dub", "english audio", "english filter", "stream language"], action: .destination(.servicesTarget(.treatDubbedAnimeAsEnglish))),
-            .init(id: "services-stremio-style", title: "Stremio-Style Stream List", location: "Services > Extra Source Settings", icon: "rectangle.grid.1x2", color: .blue, keywords: ["stream list", "layout", "flat", "results", "Stremio"], action: .destination(.servicesTarget(.stremioStyleSheet))),
-            .init(id: "services-stream-card-color", title: "Stream Card Color", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "rectangle.fill", color: .blue, keywords: ["stream background", "source result card tint", "stream appearance"], action: .destination(.servicesTarget(.streamCardColor))),
-            .init(id: "services-stream-icon-color", title: "Stream Icon Color", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "play.circle.fill", color: .green, keywords: ["play icon", "download icon", "stream icon tint"], action: .destination(.servicesTarget(.streamIconColor))),
-            .init(id: "services-hide-addon-messages", title: "Hide Add-on Messages", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "message.slash", color: .orange, keywords: ["hide addon messages", "hide addon errors", "provider status messages"], action: .destination(.servicesTarget(.hideAddonMessages))),
-            .init(id: "services-stream-frame", title: "Stream Frame", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "square", color: .blue, keywords: ["stream border", "frame color", "frame thickness", "border boldness"], action: .destination(.servicesTarget(.streamFrame))),
             .init(id: "services-ranking-similarity", title: "Ranking Similarity", location: "Services > Extra Source Settings", icon: "chart.bar.xaxis", color: .orange, keywords: ["similarity percentage", "matching threshold", "rank results", "title match"], action: .destination(.servicesTarget(.rankingSimilarity))),
             .init(id: "services-drop-unmatched", title: "Drop Unmatched Search Results", location: "Services > Extra Source Settings", icon: "line.3.horizontal.decrease.circle", color: .orange, keywords: ["drop streams", "drop unmatched service results", "similarity filter", "mismatched results", "auto mode"], action: .destination(.servicesTarget(.dropMismatchedResults))),
             .init(id: "services-missing-language", title: "Hide Streams Without Language Data", location: "Services > Extra Source Settings", icon: "questionmark.bubble", color: .orange, keywords: ["unknown", "missing", "untagged"], action: .destination(.servicesTarget(.missingLanguageData))),
@@ -272,28 +244,23 @@ struct SettingsView: View {
         }
 #endif
 
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            entries.append(.init(id: "cloud-sync", title: "Cloud Sync", location: "Data", icon: "cloud", color: .blue, keywords: ["OneDrive", "sync", "library", "progress", "settings", "preferences", "across devices"], action: .destination(.cloud)))
-        }
-
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            entries.append(contentsOf: [
-                .init(id: "warmup-cache", title: "Stream Warmup Cache", location: "Media Player > MPV Advanced", icon: "bolt.horizontal.circle", color: .purple, keywords: ["preload", "warmup", "buffer", "faster retries"], action: .destination(.playerTarget(.streamWarmupCache))),
-                .init(id: "next-episode-staging", title: "Next Episode Staging", location: "Media Player > MPV Advanced", icon: "forward.end.fill", color: .purple, keywords: ["preload next episode", "prewarm", "smooth transition"], action: .destination(.playerTarget(.nextEpisodeStaging))),
-                .init(id: "cellular-warmup", title: "Allow Cellular Warmup", location: "Media Player > MPV Advanced", icon: "antenna.radiowaves.left.and.right", color: .purple, keywords: ["cellular preload", "mobile data"], action: .destination(.playerTarget(.allowCellularWarmup))),
-                .init(id: "warmup-auto-clear", title: "Auto-Clear Warmup Cache", location: "Media Player > MPV Advanced", icon: "trash", color: .purple, keywords: ["clear preload", "cache cleanup"], action: .destination(.playerTarget(.autoClearWarmupCache))),
-                .init(id: "wifi-cache-limit", title: "Wi-Fi Cache Limit", location: "Media Player > MPV Advanced", icon: "wifi", color: .purple, keywords: ["preload size", "wifi buffer", "MB"], action: .destination(.playerTarget(.wifiCacheLimit))),
-                .init(id: "cellular-cache-limit", title: "Cellular Cache Limit", location: "Media Player > MPV Advanced", icon: "antenna.radiowaves.left.and.right", color: .purple, keywords: ["preload size", "cellular buffer", "MB"], action: .destination(.playerTarget(.cellularCacheLimit))),
-                .init(id: "remaining-time", title: "Show Remaining Time", location: "Media Player > MPV Advanced", icon: "clock", color: .purple, keywords: ["time left", "player controls"], action: .destination(.playerTarget(.showRemainingTime))),
-                .init(id: "precise-progress", title: "Precise Progress Adjustment", location: "Media Player > MPV Advanced", icon: "slider.horizontal.3", color: .purple, keywords: ["fine progress", "scrubbing"], action: .destination(.playerTarget(.preciseProgressAdjustment))),
-                .init(id: "ignore-subtitle-styles", title: "Ignore Special Subtitle Styles", location: "Media Player > MPV Advanced", icon: "textformat", color: .purple, keywords: ["embedded subtitle effects", "subtitle override"], action: .destination(.playerTarget(.ignoreSpecialSubtitleStyles)))
-            ])
-        }
+        entries.append(.init(id: "cloud-sync", title: "Cloud Sync", location: "Data", icon: "cloud", color: .blue, keywords: ["OneDrive", "sync", "library", "progress", "settings", "preferences", "across devices"], action: .destination(.cloud)))
+        entries.append(contentsOf: [
+            .init(id: "warmup-cache", title: "Stream Warmup Cache", location: "Media Player > MPV Advanced", icon: "bolt.horizontal.circle", color: .purple, keywords: ["preload", "warmup", "buffer", "faster retries"], action: .destination(.playerTarget(.streamWarmupCache))),
+            .init(id: "next-episode-staging", title: "Next Episode Staging", location: "Media Player > MPV Advanced", icon: "forward.end.fill", color: .purple, keywords: ["preload next episode", "prewarm", "smooth transition"], action: .destination(.playerTarget(.nextEpisodeStaging))),
+            .init(id: "cellular-warmup", title: "Allow Cellular Warmup", location: "Media Player > MPV Advanced", icon: "antenna.radiowaves.left.and.right", color: .purple, keywords: ["cellular preload", "mobile data"], action: .destination(.playerTarget(.allowCellularWarmup))),
+            .init(id: "warmup-auto-clear", title: "Auto-Clear Warmup Cache", location: "Media Player > MPV Advanced", icon: "trash", color: .purple, keywords: ["clear preload", "cache cleanup"], action: .destination(.playerTarget(.autoClearWarmupCache))),
+            .init(id: "wifi-cache-limit", title: "Wi-Fi Cache Limit", location: "Media Player > MPV Advanced", icon: "wifi", color: .purple, keywords: ["preload size", "wifi buffer", "MB"], action: .destination(.playerTarget(.wifiCacheLimit))),
+            .init(id: "cellular-cache-limit", title: "Cellular Cache Limit", location: "Media Player > MPV Advanced", icon: "antenna.radiowaves.left.and.right", color: .purple, keywords: ["preload size", "cellular buffer", "MB"], action: .destination(.playerTarget(.cellularCacheLimit))),
+            .init(id: "remaining-time", title: "Show Remaining Time", location: "Media Player > MPV Advanced", icon: "clock", color: .purple, keywords: ["time left", "player controls"], action: .destination(.playerTarget(.showRemainingTime))),
+            .init(id: "precise-progress", title: "Precise Progress Adjustment", location: "Media Player > MPV Advanced", icon: "slider.horizontal.3", color: .purple, keywords: ["fine progress", "scrubbing"], action: .destination(.playerTarget(.preciseProgressAdjustment))),
+            .init(id: "ignore-subtitle-styles", title: "Ignore Special Subtitle Styles", location: "Media Player > MPV Advanced", icon: "textformat", color: .purple, keywords: ["embedded subtitle effects", "subtitle override"], action: .destination(.playerTarget(.ignoreSpecialSubtitleStyles)))
+        ])
         if PlatformCapabilities.current.supportsGitHubUpdates {
             entries.append(.init(id: "updates", title: "App Updates", location: "Updates", icon: "arrow.triangle.2.circlepath", color: .mint, keywords: ["GitHub releases", "check", "auto check", "latest version"], action: .anchor("settings-updates")))
         }
 #if os(macOS)
-        let unavailable = Set(["hold-speed", "force-landscape", "playback-lock", "brightness-gesture", "volume-gesture", "two-finger-play-pause", "center-tap-play-pause", "double-tap-seek", "pip-when-leaving", "cellular-warmup", "cellular-cache-limit", "appearance-interface", "appearance-hide-splash", "player-gestures", "wifi-cache-limit", "inline-frame-rate"])
+        let unavailable = Set(["hold-speed", "force-landscape", "playback-lock", "brightness-gesture", "volume-gesture", "two-finger-play-pause", "center-tap-play-pause", "double-tap-seek", "pip-when-leaving", "cellular-warmup", "cellular-cache-limit", "player-gestures", "wifi-cache-limit", "inline-frame-rate"])
         entries.removeAll { unavailable.contains($0.id) }
         entries.append(.init(id: "player-keyboard", title: "Keyboard and Pointer", location: "Media Player > Player Controls", icon: "keyboard", color: .purple, keywords: ["space", "arrow", "seek", "shortcuts", "fullscreen"], action: .destination(.playerTarget(.playbackGestures))))
         entries.append(.init(id: "warmup-cache-limit", title: "Warmup Cache Limit", location: "Media Player > MPV Advanced", icon: "internaldrive", color: .purple, keywords: ["preload size", "buffer", "MB"], action: .destination(.playerTarget(.wifiCacheLimit))))
@@ -326,35 +293,6 @@ struct SettingsView: View {
 #endif
         if !isAdministrable {
             entries.removeAll { $0.id == "backup" || $0.id == "cloud-sync" }
-        }
-        if theme.usesKitsuneTheme {
-            // Palette/atmosphere, Accent/Liquid Glass colors, and
-            // animated-background controls are hidden under Kitsune
-            // (see AlternativeUIView), so search must not lead to
-            // missing rows. App Performance Overlay stays: it remains
-            // available in Animation under Kitsune.
-            let kitsuneHiddenIDs: Set<String> = [
-                "appearance-palette",
-                "appearance-solid-color-source",
-                "appearance-custom-background-color",
-                "appearance-background-style",
-                "appearance-background-intensity",
-                "appearance-accent",
-                "appearance-liquid-glass-dark-bars",
-                "appearance-liquid-glass-light-bars",
-                "appearance-liquid-glass-bottom-bar",
-                "appearance-browse-filter-chips",
-                "appearance-browse-filter-button",
-                "appearance-browse-filter-options",
-                "appearance-animated-background",
-                "appearance-animation-quality",
-                "appearance-animation-color",
-                "appearance-custom-animation-color",
-                "appearance-animation-frame-rate",
-                "appearance-portrait-hero-bleed-intensity",
-                "appearance-landscape-hero-bleed-intensity"
-            ]
-            entries.removeAll { kitsuneHiddenIDs.contains($0.id) }
         }
 #if os(macOS) && arch(x86_64)
         let playbackEngine = PlaybackEngine.selected(
@@ -583,7 +521,7 @@ struct SettingsView: View {
         #else
         ScrollViewReader { scrollProxy in
             ScrollView {
-                LazyVStack(spacing: ExperimentalFeatureState.isEnabledAtLaunch ? 22 : 28) {
+                LazyVStack(spacing: 22) {
                     LunaScrollingPageHeading("Settings")
                     if settingsSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
 
@@ -748,18 +686,16 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.plain)
 
-                            if ExperimentalFeatureState.isEnabledAtLaunch {
-                                GlassDivider()
+                            GlassDivider()
 
-                                NavigationLink(destination: settingsSearchableContent(ExperimentalCloudSyncView())) {
-                                    GlassSettingsRow(icon: "cloud", iconColor: .blue, title: "Cloud Sync") {
-                                        Text("Available")
-                                            .font(.subheadline)
-                                            .foregroundColor(.white.opacity(0.5))
-                                    }
+                            NavigationLink(destination: settingsSearchableContent(ExperimentalCloudSyncView())) {
+                                GlassSettingsRow(icon: "cloud", iconColor: .blue, title: "Cloud Sync") {
+                                    Text("Available")
+                                        .font(.subheadline)
+                                        .foregroundColor(.white.opacity(0.5))
                                 }
-                                .buttonStyle(.plain)
                             }
+                            .buttonStyle(.plain)
                         }
 
                         GlassDivider()
@@ -848,7 +784,7 @@ struct SettingsView: View {
                         settingsSearchResults(scrollProxy: scrollProxy)
                     }
                 }
-                .padding(.top, ExperimentalFeatureState.isEnabledAtLaunch ? 12 : 16)
+                .padding(.top, 12)
             }
             // Bar title hidden: the visible "Settings" heading is
             // in-flow at the top of the scroll content (and the
@@ -1693,7 +1629,7 @@ private struct RatingSettingsEntryRow: View {
         if let result { return result.displayTitle }
         if legacyMatches.count == 1, let match = legacyMatches.first { return match.displayTitle }
         if entry.isMovie == nil { return "Legacy ID \(entry.tmdbID)" }
-        return "\(entry.isMovie == true ? "Movie" : "Show") · TMDB \(entry.tmdbID)"
+        return "\(entry.isMovie == "Movie") · TMDB \(entry.tmdbID)"
     }
 
     private var scope: String {
@@ -1858,7 +1794,6 @@ struct LazySettingsPage<Content: View>: View {
 
 struct ScopedSettingsSearchContainer<Content: View>: View {
     @State private var text = ""
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     let content: () -> Content
     let results: (String) -> AnyView
@@ -1887,7 +1822,6 @@ extension EnvironmentValues {
 
 struct SettingsSearchContainer<Content: View>: View {
     @Binding var text: String
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     let showsResults: Bool
     let content: Content
@@ -2072,7 +2006,6 @@ private struct NotificationSettingsView: View {
 
     @Environment(\.lunaSettingsSearchPresentation) private var settingsSearchPresentation
     @StateObject private var manager = LocalNotificationManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @AppStorage(LocalNotificationManager.episodeLeadTimeKey, store: ProfileSettingsStore.active)
     private var episodeLeadTimeRaw = EpisodeNotificationLeadTime.atAirtime.rawValue
@@ -2897,7 +2830,6 @@ private struct NotificationHistorySettingsRow: View {
 
 private struct NotificationSubscriptionSettingsRow: View {
     @StateObject private var manager = LocalNotificationManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @State private var isUpdating = false
     let subscription: LocalMediaNotificationSubscription
@@ -4156,7 +4088,6 @@ struct ExperimentalCloudSyncView: View {
     @State private var showSettingsSyncDirectionFailure = false
     @AppStorage(CloudSyncProvider.oneDrive.syncEnabledKey, store: ProfileSettingsStore.device) private var oneDriveSyncEnabled = false
     @StateObject private var cloudSyncManager = ExperimentalCloudSyncManager.shared
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @StateObject private var profileManager = ProfileManager.shared
 
@@ -4267,11 +4198,7 @@ struct ExperimentalCloudSyncView: View {
                         CloudSyncHealthSection()
                     }
 
-                    if ExperimentalFeatureState.isEnabledAtLaunch {
-                        GlassSectionFooter("Luna checks OneDrive at launch, when the app becomes active, and after local changes. Provider rate limits may delay a retry.")
-                    } else {
-                        GlassSectionFooter("Experimental Features are off, so Luna does not create full-app backup snapshots automatically. The OneDrive switch still controls media-state sync, and Sync Now writes a single snapshot on demand.")
-                    }
+                    GlassSectionFooter("Luna checks OneDrive at launch, when the app becomes active, and after local changes. Provider rate limits may delay a retry.")
                 } else {
                     GlassSectionFooter("This is a kids profile, so it cannot connect OneDrive, sync, or restore cloud data. Switch to a grown-up profile to make those changes.")
                 }
@@ -4728,7 +4655,6 @@ private struct CloudSyncHealthSection: View {
 
 
 private struct SearchPrivacySettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @AppStorage("searchHistorySavingEnabled", store: ProfileSettingsStore.active) private var saveSearchHistory = false
     @AppStorage("searchHistory", store: ProfileSettingsStore.active) private var searchHistoryData: Data = Data()
@@ -4833,7 +4759,7 @@ private struct SearchPrivacySettingsView: View {
         }
         .lunaPageTitle("Search & Privacy")
         .lunaSettingsStyle()
-        .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
         .tint(theme.effectiveAccentColor)
         .preferredColorScheme(.dark)
         .onAppear { hasCataloguePassword = CataloguePasswordStore.hasPassword }
@@ -4852,7 +4778,6 @@ private struct SearchPrivacySettingsView: View {
 }
 
 private struct AgeFiltersSettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @Binding var hideBelowPG13Movies: Bool
     @Binding var hideBelowTV14Shows: Bool
@@ -4915,14 +4840,13 @@ private struct AgeFiltersSettingsView: View {
         }
         .lunaPageTitle("Age Filters")
         .lunaSettingsStyle()
-        .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
         .tint(theme.effectiveAccentColor)
         .preferredColorScheme(.dark)
     }
 }
 
 private struct ProductionsSettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @AppStorage("catalogHideUnofficialContent", store: ProfileSettingsStore.active) private var hideUnofficialContent = true
 
@@ -4949,7 +4873,7 @@ private struct ProductionsSettingsView: View {
         }
         .lunaPageTitle("Productions")
         .lunaSettingsStyle()
-        .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
         .tint(theme.effectiveAccentColor)
         .preferredColorScheme(.dark)
         .onChange(of: hideUnofficialContent) { _ in filtersDidChange() }
@@ -4957,7 +4881,6 @@ private struct ProductionsSettingsView: View {
 }
 
 private struct AnimeFiltersSettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @AppStorage("catalogHideHentai", store: ProfileSettingsStore.active) private var hideHentai = true
     @AppStorage("catalogHideYuri", store: ProfileSettingsStore.active) private var hideYuri = true
@@ -5008,7 +4931,7 @@ private struct AnimeFiltersSettingsView: View {
         }
         .lunaPageTitle("Anime Filters")
         .lunaSettingsStyle()
-        .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
         .tint(theme.effectiveAccentColor)
         .preferredColorScheme(.dark)
         .onChange(of: hideHentai) { _ in filtersDidChange() }
@@ -5018,7 +4941,6 @@ private struct AnimeFiltersSettingsView: View {
 }
 
 private struct RuntimeFiltersSettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @AppStorage("catalogHideUnder20MinuteContent", store: ProfileSettingsStore.active) private var hideUnder20MinuteContent = true
 
@@ -5046,7 +4968,7 @@ private struct RuntimeFiltersSettingsView: View {
         }
         .lunaPageTitle("Runtime Filters")
         .lunaSettingsStyle()
-        .foregroundStyle(theme.usesKitsuneTheme ? KitsuneVisualTheme.kitsune.primaryText : Color.white)
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
         .tint(theme.effectiveAccentColor)
         .preferredColorScheme(.dark)
     }

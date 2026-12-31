@@ -1143,12 +1143,6 @@ final class MediaStateMergeTests: XCTestCase {
             "localNotificationEpisodeLeadTime": 3600,
             "localNotificationSeasonLeadTime": 86_400,
             "localNotificationIncludeAnimeSpecials": true,
-            "selectedAppearance": "dark",
-            "atmosphereSolidColorSource": "custom",
-            "atmosphereSolidColor": archivedColor,
-            "appearanceCustomColors": archivedColorTriple,
-            "accentColor": archivedColor,
-            "eclipseThemeGradientColor": archivedColor,
             "libraryShowBookmarksSection": false,
             "showUnairedEpisodes": true,
             "mediaDetailAgeRatingEnabled": true,
@@ -2269,6 +2263,60 @@ final class MediaStateMergeTests: XCTestCase {
 
         XCTAssertEqual(usable.droppedRecordNames, [badName])
         XCTAssertEqual(Set(usable.records.keys), [goodName])
+    }
+
+    func testRemovedFeatureSettingRecordsArePrunedNotDroppedFromRemoteBundle() throws {
+        let profileID = ProfileManager.defaultProfileID
+        var records: [String: MediaStateEnvelope] = [:]
+        var legacyNames: [String] = []
+        // Schedule/tracker plus Classic/Interface/Animation/Startup and
+        // stream list/appearance keys from an old bundle.
+        for key in [
+            "defaultScheduleMode", "trackerDeepLibraryEnabled",
+            "selectedAppearance", "appearancePalette", "accentColor",
+            "homeAnimatedBackgroundEnabled", "hideSplashScreen",
+            "experimentalFeaturesEnabled", "servicesStremioStyleSheetEnabled",
+            "servicesStreamCardColor", "servicesHideAddonMessages"
+        ] {
+            let name = MediaStateRecordName.make(
+                kind: .setting, identifier: key, profileID: profileID
+            )
+            legacyNames.append(name)
+            records[name] = MediaStateEnvelope(
+                recordName: name,
+                kind: .setting,
+                payload: try PropertyListSerialization.data(
+                    fromPropertyList: true, format: .binary, options: 0
+                ),
+                modifiedAt: Date(timeIntervalSince1970: 100),
+                settingScope: .shared
+            )
+        }
+        let keptKey = "enableSubtitlesByDefault"
+        let keptName = MediaStateRecordName.make(
+            kind: .setting, identifier: keptKey, profileID: profileID
+        )
+        records[keptName] = MediaStateEnvelope(
+            recordName: keptName,
+            kind: .setting,
+            payload: try PropertyListSerialization.data(
+                fromPropertyList: true, format: .binary, options: 0
+            ),
+            modifiedAt: Date(timeIntervalSince1970: 100),
+            settingScope: MediaStateSettingRegistry.scope(for: keptKey)
+        )
+
+        let usable = MediaStateEnvelopeValidator.structurallyValidRemoteRecords(records)
+        XCTAssertEqual(usable.prunedLegacyRecordNames, legacyNames.sorted())
+        XCTAssertTrue(
+            usable.droppedRecordNames.isEmpty,
+            "Removed-feature records are pruned, not corruption; they must not make the bundle incomplete"
+        )
+        XCTAssertEqual(Set(usable.records.keys), [keptName])
+
+        // Outgoing bundles never re-export them either.
+        let stripped = MediaStateEnvelopeReconciler.strippedForRemote(records)
+        XCTAssertEqual(Set(stripped.keys), [keptName])
     }
 
     func testRemoteCollectionWithLegacyDistantPastClockIsRecoveredWithoutDroppingPayload() throws {

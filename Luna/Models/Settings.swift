@@ -329,12 +329,6 @@ enum MPVPlayerSkinSettings {
     }
 }
 
-enum Appearance: String, CaseIterable, Identifiable {
-    case system, light, dark
-
-    var id: String { self.rawValue }
-}
-
 enum MediaDetailElement: String, CaseIterable, Identifiable {
     case actions
     case overview
@@ -510,17 +504,6 @@ enum MediaDetailSimilarTitlesSettings {
     }
 }
 
-enum ServicesSheetPresentationSettings {
-    static let stremioStyleEnabledKey = "servicesStremioStyleSheetEnabled"
-    static let defaultStremioStyleEnabled = true
-
-    static func usesStremioStyle(defaults: UserDefaults = ProfileSettingsStore.services) -> Bool {
-        defaults.object(forKey: stremioStyleEnabledKey) == nil
-            ? defaultStremioStyleEnabled
-            : defaults.bool(forKey: stremioStyleEnabledKey)
-    }
-}
-
 enum AutoModeSettings {
     static let enabledKey = "servicesAutoModeEnabled"
     static let defaultEnabled = false
@@ -573,104 +556,6 @@ enum ServicesResultRankingSettings {
     static func clampedMinimumSimilarity(_ value: Double) -> Double {
         guard value.isFinite else { return defaultMinimumSimilarity }
         return max(minimumSimilarityRange.lowerBound, min(value, minimumSimilarityRange.upperBound))
-    }
-}
-
-enum ServicesStreamAppearanceSettings {
-    static let streamCardColorKey = "servicesStreamCardColor"
-    static let streamIconColorKey = "servicesStreamIconColor"
-    static let showStreamFrameKey = "servicesShowStreamFrame"
-    static let streamFrameColorKey = "servicesStreamFrameColor"
-    static let streamFrameWidthKey = "servicesStreamFrameWidth"
-    static let streamCardCornerRadiusKey = "servicesStreamCardCornerRadius"
-    static let hideAddonMessagesKey = "servicesHideAddonMessages"
-
-    static let defaultShowStreamFrame = false
-    static let defaultStreamFrameWidth = 1.5
-    static let defaultStreamCardCornerRadius = 14.0
-    static let defaultHideAddonMessages = false
-
-    static func streamCardColor(defaults: UserDefaults = ProfileSettingsStore.services) -> Color {
-        archivedColor(forKey: streamCardColorKey, defaults: defaults) ?? Color.primary.opacity(0.07)
-    }
-
-    static func streamIconColor(defaults: UserDefaults = ProfileSettingsStore.services) -> Color {
-        archivedColor(forKey: streamIconColorKey, defaults: defaults) ?? .green
-    }
-
-    static func streamFrameColor(defaults: UserDefaults = ProfileSettingsStore.services) -> Color {
-        archivedColor(forKey: streamFrameColorKey, defaults: defaults) ?? .white
-    }
-
-    static func showsStreamFrame(defaults: UserDefaults = ProfileSettingsStore.services) -> Bool {
-        defaults.object(forKey: showStreamFrameKey) as? Bool ?? defaultShowStreamFrame
-    }
-
-    static func streamFrameWidth(defaults: UserDefaults = ProfileSettingsStore.services) -> Double {
-        let value = defaults.object(forKey: streamFrameWidthKey) as? Double ?? defaultStreamFrameWidth
-        return min(max(value, 0.5), 6)
-    }
-
-    static func streamCardCornerRadius(defaults: UserDefaults = ProfileSettingsStore.services) -> Double {
-        let value = defaults.object(forKey: streamCardCornerRadiusKey) as? Double ?? defaultStreamCardCornerRadius
-        return min(max(value, 0), 30)
-    }
-
-    static func hidesAddonMessages(defaults: UserDefaults = ProfileSettingsStore.services) -> Bool {
-        defaults.object(forKey: hideAddonMessagesKey) as? Bool ?? defaultHideAddonMessages
-    }
-
-    static func setStreamCardColor(_ color: Color, defaults: UserDefaults = ProfileSettingsStore.services) {
-        save(color, forKey: streamCardColorKey, defaults: defaults)
-    }
-
-    static func setStreamIconColor(_ color: Color, defaults: UserDefaults = ProfileSettingsStore.services) {
-        save(color, forKey: streamIconColorKey, defaults: defaults)
-    }
-
-    static func setStreamFrameColor(_ color: Color, defaults: UserDefaults = ProfileSettingsStore.services) {
-        save(color, forKey: streamFrameColorKey, defaults: defaults)
-    }
-
-    static func setStreamFrameWidth(_ width: Double, defaults: UserDefaults = ProfileSettingsStore.services) {
-        defaults.set(min(max(width, 0.5), 6), forKey: streamFrameWidthKey)
-    }
-
-    static func setStreamCardCornerRadius(_ radius: Double, defaults: UserDefaults = ProfileSettingsStore.services) {
-        defaults.set(min(max(radius, 0), 30), forKey: streamCardCornerRadiusKey)
-    }
-
-    static func reset(defaults: UserDefaults = ProfileSettingsStore.services) {
-        defaults.removeObject(forKey: streamCardColorKey)
-        defaults.removeObject(forKey: streamIconColorKey)
-        defaults.removeObject(forKey: showStreamFrameKey)
-        defaults.removeObject(forKey: streamFrameColorKey)
-        defaults.removeObject(forKey: streamFrameWidthKey)
-        defaults.removeObject(forKey: streamCardCornerRadiusKey)
-        defaults.removeObject(forKey: hideAddonMessagesKey)
-    }
-
-    private static func archivedColor(forKey key: String, defaults: UserDefaults) -> Color? {
-        guard let data = defaults.data(forKey: key), !data.isEmpty,
-              let color = try? PortableColorArchive.color(from: data) else { return nil }
-#if os(macOS)
-        return Color(nsColor: color)
-#else
-        return Color(uiColor: color)
-#endif
-    }
-
-    private static func save(_ color: Color, forKey key: String, defaults: UserDefaults) {
-        do {
-#if os(macOS)
-            let platformColor = NSColor(color)
-#else
-            let platformColor = UIColor(color)
-#endif
-            defaults.set(try PortableColorArchive.data(for: platformColor), forKey: key)
-        } catch {
-            Logger.shared.log("Failed to save stream appearance color", type: "Error")
-        }
     }
 }
 
@@ -1150,9 +1035,6 @@ struct MPVRenderBackendSupport {
 }
 
 enum ExperimentalFeatureState {
-    static let enabledKey = "experimentalFeaturesEnabled"
-    static let lastChangedAtKey = "experimentalFeaturesLastChangedAt"
-
     static let mpvPreloadEnabledKey = "experimentalMPVPreloadEnabled"
     static let mpvSmoothTransitionEnabledKey = "experimentalMPVSmoothTransitionEnabled"
     static let mpvPreloadCellularEnabledKey = "experimentalMPVPreloadCellularEnabled"
@@ -1168,47 +1050,17 @@ enum ExperimentalFeatureState {
     static let mpvPreloadWifiLimitRange = 32...2048
     static let mpvPreloadCellularLimitRange = 8...2048
 
-    static func clampedMPVPreloadWifiLimitMB(_ value: Int) -> Int {
-        max(mpvPreloadWifiLimitRange.lowerBound, min(value, mpvPreloadWifiLimitRange.upperBound))
-    }
-
-    static func clampedMPVPreloadCellularLimitMB(_ value: Int) -> Int {
-        max(mpvPreloadCellularLimitRange.lowerBound, min(value, mpvPreloadCellularLimitRange.upperBound))
-    }
-
-    static func resolvedMPVPreloadWifiLimitMB(_ value: Int) -> Int {
-        clampedMPVPreloadWifiLimitMB(value > 0 ? value : mpvPreloadWifiDefaultLimitMB)
-    }
-
-    static func resolvedMPVPreloadCellularLimitMB(_ value: Int) -> Int {
-        clampedMPVPreloadCellularLimitMB(value > 0 ? value : mpvPreloadCellularDefaultLimitMB)
-    }
-
-    private(set) static var isEnabledAtLaunch: Bool = {
-#if os(tvOS) || os(macOS)
-        true
-#else
-        (UserDefaults.standard.object(forKey: enabledKey) as? Bool) ?? true
-#endif
-    }()
-
-    static func configureLaunchState(defaults: UserDefaults = ProfileSettingsStore.device) {
-        registerDefaults(defaults: defaults)
-#if os(tvOS) || os(macOS)
-        isEnabledAtLaunch = true
-#else
-        isEnabledAtLaunch = (defaults.object(forKey: enabledKey) as? Bool) ?? true
-#endif
-    }
-
-    static func registerDefaults(defaults: UserDefaults = ProfileSettingsStore.device) {
-        defaults.register(defaults: [enabledKey: true])
+    /// MPV advanced-playback defaults only. The experimental master
+    /// gate and the Classic/Interface/Animation/Startup settings it
+    /// used to latch were removed; Pandora and these MPV defaults are
+    /// always in effect, so launch/profile-switch registration only
+    /// seeds the MPV keys below (registered defaults never overwrite
+    /// a value the user actually saved).
+    static func configureLaunchState() {
         registerMPVDefaults(in: ProfileSettingsStore.active)
+        registerMPVDefaults(in: ProfileSettingsStore.device)
     }
 
-    /// The experimental MPV toggles are profile-scoped: their UI and readers
-    /// use ProfileSettingsStore.active, so their defaults must be registered
-    /// there (per profile), not on the device store.
     static func registerMPVDefaults(in defaults: UserDefaults) {
         defaults.register(defaults: [
             mpvPreloadEnabledKey: true,
@@ -1223,19 +1075,20 @@ enum ExperimentalFeatureState {
         ])
     }
 
-    static var currentStoredValue: Bool {
-#if os(tvOS) || os(macOS)
-        true
-#else
-        UserDefaults.standard.bool(forKey: enabledKey)
-#endif
+    static func clampedMPVPreloadWifiLimitMB(_ value: Int) -> Int {
+        max(mpvPreloadWifiLimitRange.lowerBound, min(value, mpvPreloadWifiLimitRange.upperBound))
     }
 
-    static func setStoredValue(_ enabled: Bool, defaults: UserDefaults = ProfileSettingsStore.device) {
-#if !os(tvOS) && !os(macOS)
-        defaults.set(enabled, forKey: enabledKey)
-        defaults.set(Date().timeIntervalSince1970, forKey: lastChangedAtKey)
-#endif
+    static func clampedMPVPreloadCellularLimitMB(_ value: Int) -> Int {
+        max(mpvPreloadCellularLimitRange.lowerBound, min(value, mpvPreloadCellularLimitRange.upperBound))
+    }
+
+    static func resolvedMPVPreloadWifiLimitMB(_ value: Int) -> Int {
+        clampedMPVPreloadWifiLimitMB(value > 0 ? value : mpvPreloadWifiDefaultLimitMB)
+    }
+
+    static func resolvedMPVPreloadCellularLimitMB(_ value: Int) -> Int {
+        clampedMPVPreloadCellularLimitMB(value > 0 ? value : mpvPreloadCellularDefaultLimitMB)
     }
 
     static var isMPVPlaybackDefault: Bool {
@@ -2279,7 +2132,6 @@ final class ExperimentalCloudSyncManager: ObservableObject {
         rehydratePendingAccountBoundaryWarnings()
         guard !manualRestoreInterlockActive else { return }
         guard !MediaStateAccountBoundaryRecoveryGate.isBlockingSync else { return }
-        guard ExperimentalFeatureState.isEnabledAtLaunch else { return }
         let providers = enabledProvidersForAutomaticSync()
         guard !providers.isEmpty else { return }
 
@@ -3057,7 +2909,6 @@ final class ExperimentalCloudSyncManager: ObservableObject {
 
     private func scheduleAutomaticSync() {
         guard !manualRestoreInterlockActive,
-              ExperimentalFeatureState.isEnabledAtLaunch,
               !MediaStateAccountBoundaryRecoveryGate.isBlockingSync,
               !enabledProvidersForAutomaticSync().isEmpty else {
             return
@@ -4691,7 +4542,6 @@ final class ExperimentalCloudSyncManager: ObservableObject {
 
     static var canonicalMediaStateTransportIsAvailable: Bool {
         guard #available(iOS 17.0, *) else { return false }
-        guard ExperimentalFeatureState.isEnabledAtLaunch else { return false }
         return CloudSyncProvider.allCases.contains { provider in
             UserDefaults.standard.bool(forKey: provider.syncEnabledKey)
         }
@@ -6852,27 +6702,6 @@ class Settings: ObservableObject {
 
     static let shared = Settings()
 
-    @Published var accentColor: Color {
-        didSet {
-            saveAccentColor(accentColor)
-        }
-    }
-    @Published var selectedAppearance: Appearance {
-        didSet {
-            guard !isReloadingForProfileSwitch else { return }
-            ProfileSettingsStore.active.set(selectedAppearance.rawValue, forKey: "selectedAppearance")
-            updateAppearance()
-        }
-    }
-
-    var effectiveAccentColor: Color {
-        accentColor
-    }
-
-    var effectiveAppearance: Appearance {
-        selectedAppearance
-    }
-
     private func migratedBool(genericKey: String, legacyKey: String, defaultValue: Bool) -> Bool {
         if ProfileSettingsStore.active.object(forKey: genericKey) == nil {
             let value = ProfileSettingsStore.active.object(forKey: legacyKey) as? Bool ?? defaultValue
@@ -7162,233 +6991,11 @@ class Settings: ObservableObject {
     }
 
     private init() {
-        let resolvedAccentColor: Color
-        if let colorData = ProfileSettingsStore.active.data(forKey: "accentColor"),
-           let uiColor = try? PortableColorArchive.color(from: colorData) {
-            resolvedAccentColor = Color(uiColor)
-        } else {
-            resolvedAccentColor = .accentColor
-        }
-        self.accentColor = resolvedAccentColor
-        let resolvedAppearance: Appearance
-        if let appearanceRawValue = ProfileSettingsStore.active.string(forKey: "selectedAppearance"),
-           let appearance = Appearance(rawValue: appearanceRawValue) {
-            resolvedAppearance = appearance
-        } else {
-            resolvedAppearance = .system
-        }
-        self.selectedAppearance = resolvedAppearance
-        updateAppearance()
         Self.current = self
     }
 
     func reloadForActiveProfile() {
-        isReloadingForProfileSwitch = true
-        defer {
-            isReloadingForProfileSwitch = false
-            updateAppearance()
-        }
-        let resolvedAccentColor: Color
-        if let colorData = ProfileSettingsStore.active.data(forKey: "accentColor"),
-           let uiColor = try? PortableColorArchive.color(from: colorData) {
-            resolvedAccentColor = Color(uiColor)
-        } else {
-            resolvedAccentColor = .accentColor
-        }
-        accentColor = resolvedAccentColor
-        let resolvedAppearance = ProfileSettingsStore.active.string(forKey: "selectedAppearance")
-            .flatMap(Appearance.init(rawValue:)) ?? .system
-        selectedAppearance = resolvedAppearance
-    }
-
-    private func saveAccentColor(_ color: Color) {
-        guard !isReloadingForProfileSwitch else { return }
-
-        let uiColor = UIColor(color)
-        do {
-            let colorData = try PortableColorArchive.data(for: uiColor, requiringSecureCoding: false)
-            ProfileSettingsStore.active.set(colorData, forKey: "accentColor")
-        } catch {
-            Logger.shared.log("Failed to save accent color: \(error.localizedDescription)", type: "Settings")
-        }
-    }
-
-
-    func updateAppearance() {
-#if os(macOS)
-        let appearance: NSAppearance?
-        switch effectiveAppearance {
-        case .system: appearance = nil
-        case .light: appearance = NSAppearance(named: .aqua)
-        case .dark: appearance = NSAppearance(named: .darkAqua)
-        }
-        for window in NSApplication.shared.windows {
-            window.appearance = appearance
-        }
-#else
-        let windows = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-        guard !windows.isEmpty else { return }
-
-        let style: UIUserInterfaceStyle
-        switch effectiveAppearance {
-        case .system:
-            style = .unspecified
-        case .light:
-            style = .light
-        case .dark:
-            style = .dark
-        }
-        for window in windows {
-            window.overrideUserInterfaceStyle = style
-        }
-#endif
-    }
-}
-
-
-/// Shared, profile-persisted colors for Liquid Glass controls and their containing bars.
-@MainActor
-final class LiquidGlassAppearanceSettings: ObservableObject {
-    static let shared = LiquidGlassAppearanceSettings()
-
-    static let darkBarColorKey = "liquidGlassDarkBarColor"
-    static let lightBarColorKey = "liquidGlassLightBarColor"
-    static let bottomBarColorKey = "liquidGlassBottomBarColor"
-    static let browseFilterChipColorKey = "browseFilterChipColor"
-    static let browseFilterButtonColorKey = "browseFilterButtonColor"
-    static let browseFilterOptionsColorKey = "browseFilterOptionsColor"
-    static let defaultLightBarOpacity = 0.08
-
-    private var isReloadingProfile = false
-
-    @Published var darkBarColor: Color {
-        didSet {
-            guard !isReloadingProfile else { return }
-            Self.persist(darkBarColor, key: Self.darkBarColorKey)
-        }
-    }
-
-    @Published var lightBarColor: Color {
-        didSet {
-            guard !isReloadingProfile else { return }
-            Self.persist(lightBarColor, key: Self.lightBarColorKey)
-        }
-    }
-
-    @Published var bottomBarColor: Color {
-        didSet {
-            guard !isReloadingProfile else { return }
-            Self.persist(bottomBarColor, key: Self.bottomBarColorKey)
-        }
-    }
-
-    @Published var browseFilterChipColor: Color {
-        didSet {
-            guard !isReloadingProfile else { return }
-            Self.persist(browseFilterChipColor, key: Self.browseFilterChipColorKey)
-        }
-    }
-
-    @Published var browseFilterButtonColor: Color {
-        didSet {
-            guard !isReloadingProfile else { return }
-            Self.persist(browseFilterButtonColor, key: Self.browseFilterButtonColorKey)
-        }
-    }
-
-    @Published var browseFilterOptionsColor: Color {
-        didSet {
-            guard !isReloadingProfile else { return }
-            Self.persist(browseFilterOptionsColor, key: Self.browseFilterOptionsColorKey)
-        }
-    }
-
-    var bottomBarTint: Color { bottomBarColor.opacity(0.42) }
-
-    func searchFieldColor(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .light
-            ? lightBarColor.opacity(Self.defaultLightBarOpacity)
-            : darkBarColor
-    }
-
-    private init() {
-        darkBarColor = Self.restore(key: Self.darkBarColorKey, fallback: Color(red: 0.10, green: 0.10, blue: 0.15))
-        lightBarColor = Self.restore(key: Self.lightBarColorKey, fallback: Color(red: 0.42, green: 0.42, blue: 0.48))
-        bottomBarColor = Self.restore(key: Self.bottomBarColorKey, fallback: Color(red: 0.08, green: 0.08, blue: 0.13))
-        browseFilterChipColor = Self.restore(key: Self.browseFilterChipColorKey, fallback: Color(red: 0.20, green: 0.20, blue: 0.25))
-        browseFilterButtonColor = Self.restore(key: Self.browseFilterButtonColorKey, fallback: Color(red: 0.20, green: 0.20, blue: 0.25))
-        browseFilterOptionsColor = Self.restore(key: Self.browseFilterOptionsColorKey, fallback: Color(red: 0.14, green: 0.14, blue: 0.19))
-
-        NotificationCenter.default.addObserver(
-            forName: .activeProfileDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.reloadForActiveProfile()
-            }
-        }
-    }
-
-    private func reloadForActiveProfile() {
-        isReloadingProfile = true
-        darkBarColor = Self.restore(key: Self.darkBarColorKey, fallback: Color(red: 0.10, green: 0.10, blue: 0.15))
-        lightBarColor = Self.restore(key: Self.lightBarColorKey, fallback: Color(red: 0.42, green: 0.42, blue: 0.48))
-        bottomBarColor = Self.restore(key: Self.bottomBarColorKey, fallback: Color(red: 0.08, green: 0.08, blue: 0.13))
-        browseFilterChipColor = Self.restore(key: Self.browseFilterChipColorKey, fallback: Color(red: 0.20, green: 0.20, blue: 0.25))
-        browseFilterButtonColor = Self.restore(key: Self.browseFilterButtonColorKey, fallback: Color(red: 0.20, green: 0.20, blue: 0.25))
-        browseFilterOptionsColor = Self.restore(key: Self.browseFilterOptionsColorKey, fallback: Color(red: 0.14, green: 0.14, blue: 0.19))
-        isReloadingProfile = false
-    }
-
-    private static func restore(key: String, fallback: Color) -> Color {
-        guard let value = ProfileSettingsStore.active.string(forKey: key),
-              let color = color(fromHex: value) else { return fallback }
-        return color
-    }
-
-    private static func persist(_ color: Color, key: String) {
-        guard let value = hex(from: color) else { return }
-        ProfileSettingsStore.active.set(value, forKey: key)
-    }
-
-    private static func color(fromHex value: String) -> Color? {
-        let hex = value.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        guard (hex.count == 6 || hex.count == 8),
-              let number = UInt64(hex, radix: 16) else { return nil }
-        let alpha = hex.count == 8 ? Double(number & 0xFF) / 255 : 1
-        let rgb = hex.count == 8 ? number >> 8 : number
-        return Color(
-            red: Double((rgb >> 16) & 0xFF) / 255,
-            green: Double((rgb >> 8) & 0xFF) / 255,
-            blue: Double(rgb & 0xFF) / 255,
-            opacity: alpha
-        )
-    }
-
-    private static func hex(from color: Color) -> String? {
-#if os(macOS)
-        guard let native = NSColor(color).usingColorSpace(.deviceRGB) else { return nil }
-        let red = native.redComponent
-        let green = native.greenComponent
-        let blue = native.blueComponent
-        let alpha = native.alphaComponent
-#else
-        let native = UIColor(color)
-        var red: CGFloat = 0
-        var green: CGFloat = 0
-        var blue: CGFloat = 0
-        var alpha: CGFloat = 0
-        guard native.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
-#endif
-        return String(
-            format: "#%02X%02X%02X%02X",
-            Int((red * 255).rounded()),
-            Int((green * 255).rounded()),
-            Int((blue * 255).rounded()),
-            Int((alpha * 255).rounded())
-        )
+        // Player/subtitle settings are read from the active profile
+        // store on demand; there is no cached appearance state to reload.
     }
 }

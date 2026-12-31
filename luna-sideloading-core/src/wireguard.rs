@@ -3,8 +3,8 @@ use boringtun::{
     x25519::{PublicKey, StaticSecret},
 };
 use std::{
-    ffi::{c_char, c_void, CString},
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
+    ffi::{c_char, CString},
+    net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket},
     panic::{catch_unwind, AssertUnwindSafe},
     ptr,
     sync::{
@@ -27,6 +27,67 @@ const CHECK_LOOPS_BACK: i32 = 0;
 const CHECK_NOTHING_BACK: i32 = 1;
 const CHECK_FAILED: i32 = 2;
 const CHECK_INVALID: i32 = -1;
+/// The requested source (tunnel interface) address could not be bound,
+/// e.g. that tunnel dropped between detection and probing. Distinct
+/// from "nothing came back" so the caller tries the other tunnel.
+const CHECK_BIND_FAILED: i32 = 3;
+
+fn sockaddr_in_v4(address: Ipv4Addr, port: u16) -> libc::sockaddr_in {
+    let mut value: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    #[cfg(target_vendor = "apple")]
+    {
+        value.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+    }
+    value.sin_family = libc::AF_INET as libc::sa_family_t;
+    value.sin_port = port.to_be();
+    value.sin_addr = libc::in_addr { s_addr: u32::from_ne_bytes(address.octets()) };
+    value
+}
+
+/// Open a non-blocking TCP socket to `target`, optionally bound to a
+/// tunnel interface address first. Binding the source address is what
+/// selects the WireGuard (10.7.0.x) versus LocalDevVPN (10.7.1.x)
+/// route when both tunnels are up; an unbound connect leaves that
+/// choice to iOS and can silently use the tunnel whose responder is
+/// not running. Returns the fd (kept open by the caller so the SYN
+/// retransmits while a WireGuard session re-handshakes) or a check
+/// code describing why no probe could be sent.
+fn open_probe_socket(target: Ipv4Addr, port: u16, bind: Option<Ipv4Addr>) -> Result<i32, i32> {
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(CHECK_FAILED);
+    }
+    if let Some(source) = bind {
+        let local = sockaddr_in_v4(source, 0);
+        let bound = unsafe {
+            libc::bind(
+                fd,
+                &local as *const libc::sockaddr_in as *const libc::sockaddr,
+                std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+            )
+        };
+        if bound != 0 {
+            unsafe { libc::close(fd) };
+            return Err(CHECK_BIND_FAILED);
+        }
+    }
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        unsafe { libc::close(fd) };
+        return Err(CHECK_FAILED);
+    }
+    let remote = sockaddr_in_v4(target, port);
+    // EINPROGRESS is the expected outcome; even an immediate refusal
+    // is not the verdict — the accept side is (see check_loopback).
+    let _ = unsafe {
+        libc::connect(
+            fd,
+            &remote as *const libc::sockaddr_in as *const libc::sockaddr,
+            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+        )
+    };
+    Ok(fd)
+}
 
 /// Confirm that traffic to the device's Loopback address returns to this
 /// iPhone, rather than merely checking that a VPN interface exists.
@@ -42,7 +103,7 @@ const CHECK_INVALID: i32 = -1;
 /// return to this iPhone" even though it demonstrably had. Success is
 /// still strict: only an accepted connection whose peer is exactly the
 /// device Loopback address counts, never a bare connect success.
-fn check_loopback(device: Ipv4Addr, wait: Duration) -> i32 {
+fn check_loopback(device: Ipv4Addr, bind: Option<Ipv4Addr>, wait: Duration) -> i32 {
     let listener = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)) {
         Ok(value) => value,
         Err(_) => return CHECK_FAILED,
@@ -56,28 +117,31 @@ fn check_loopback(device: Ipv4Addr, wait: Duration) -> i32 {
     }
 
     let deadline = Instant::now() + wait;
-    let target = SocketAddr::V4(SocketAddrV4::new(device, port));
-    // Detached on purpose: dropping the listener at the deadline resets
-    // any half-open probe connection, which ends this thread. Its result
-    // is deliberately ignored — the accept side is the verdict.
-    let _probe = thread::Builder::new()
-        .name("luna-loopback-probe".into())
-        .spawn(move || {
-            let _ = TcpStream::connect_timeout(&target, wait);
-        });
-
-    loop {
+    // The probe socket is kept open for the whole window so its SYN
+    // retransmits (1s, 3s, 7s…) while a WireGuard session is being
+    // re-established; its own connect result is deliberately ignored —
+    // the accept side is the verdict, and only a peer that is exactly
+    // the device Loopback address counts.
+    let probe_fd = match open_probe_socket(device, port, bind) {
+        Ok(fd) => fd,
+        Err(code) => return code,
+    };
+    let result = loop {
         match listener.accept() {
-            Ok((_connection, peer)) if peer.ip() == target.ip() => return CHECK_LOOPS_BACK,
+            Ok((_connection, peer)) if peer.ip() == std::net::IpAddr::V4(device) => {
+                break CHECK_LOOPS_BACK;
+            }
             Ok(_) => {}
             Err(problem) if problem.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(_) => return CHECK_FAILED,
+            Err(_) => break CHECK_FAILED,
         }
         if Instant::now() >= deadline {
-            return CHECK_NOTHING_BACK;
+            break CHECK_NOTHING_BACK;
         }
         thread::sleep(Duration::from_millis(10));
-    }
+    };
+    unsafe { libc::close(probe_fd) };
+    result
 }
 
 /// Safety: device_ip must be null or a NUL-terminated UTF-8 IPv4 address.
@@ -90,12 +154,22 @@ pub unsafe extern "C" fn luna_loopback_check(device_ip: *const c_char, wait_ms: 
         Ok(value) => value,
         Err(_) => return CHECK_INVALID,
     };
-    let device = match text.trim().parse::<Ipv4Addr>() {
+    // "10.7.0.1" or "10.7.0.1@10.7.0.10" / "10.7.0.1@10.7.1.1" to
+    // bind the probe to a specific tunnel interface (both-tunnels
+    // route selection). The symbol and signature are unchanged.
+    let (device_text, bind) = match text.trim().split_once('@') {
+        Some((device, source)) => match source.trim().parse::<Ipv4Addr>() {
+            Ok(value) => (device, Some(value)),
+            Err(_) => return CHECK_INVALID,
+        },
+        None => (text.trim(), None),
+    };
+    let device = match device_text.trim().parse::<Ipv4Addr>() {
         Ok(value) => value,
         Err(_) => return CHECK_INVALID,
     };
     let wait = Duration::from_millis(wait_ms.clamp(1, 20_000) as u64);
-    catch_unwind(AssertUnwindSafe(|| check_loopback(device, wait)))
+    catch_unwind(AssertUnwindSafe(|| check_loopback(device, bind, wait)))
         .unwrap_or(CHECK_FAILED)
 }
 
@@ -454,8 +528,30 @@ mod tests {
     #[test]
     fn loopback_check_accepts_a_connection_that_returns_from_the_target_address() {
         assert_eq!(
-            check_loopback(Ipv4Addr::LOCALHOST, Duration::from_secs(1)),
+            check_loopback(Ipv4Addr::LOCALHOST, None, Duration::from_secs(1)),
             CHECK_LOOPS_BACK
+        );
+    }
+
+    #[test]
+    fn loopback_check_with_a_bound_source_still_loops_back() {
+        assert_eq!(
+            check_loopback(
+                Ipv4Addr::LOCALHOST,
+                Some(Ipv4Addr::LOCALHOST),
+                Duration::from_secs(1)
+            ),
+            CHECK_LOOPS_BACK
+        );
+        // An address that is not a local interface cannot be bound and
+        // must be reported distinctly, not as a dead tunnel.
+        assert_eq!(
+            check_loopback(
+                Ipv4Addr::LOCALHOST,
+                Some(Ipv4Addr::new(192, 0, 2, 1)),
+                Duration::from_millis(200)
+            ),
+            CHECK_BIND_FAILED
         );
     }
 

@@ -861,7 +861,6 @@ final class ProfileManager: ObservableObject {
 
         Settings.current?.reloadForActiveProfile()
         LunaTheme.shared.reloadForActiveProfile()
-        AccentColorManager.shared.reloadForActiveProfile()
         AlgorithmManager.shared.reloadForActiveProfile()
         LocalizationManager.shared.reloadForActiveProfile()
 

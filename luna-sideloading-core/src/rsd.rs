@@ -12,22 +12,42 @@ use serde_json::json;
 use idevice::utils::installation::upgrade_bytes_rsd;
 use std::{
     ffi::{CStr, CString, c_char},
+    io::ErrorKind,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     panic::{AssertUnwindSafe, catch_unwind},
     ptr,
     slice,
     time::{Duration, Instant},
 };
-use tokio::{net::TcpStream, time::timeout};
+use tokio::{
+    net::{TcpSocket, TcpStream},
+    time::timeout,
+};
 use uuid::Uuid;
 
-const REMOTE_PAIRING_CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
-const PAIR_VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_REMOTE_PAIRING_PORT: u16 = 49_152;
+const REMOTE_PAIRING_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const PAIR_VERIFY_TIMEOUT: Duration = Duration::from_secs(15);
+const PAIR_VALIDATE_TIMEOUT: Duration = Duration::from_secs(20);
+const SCAN_CONNECT_TIMEOUT: Duration = Duration::from_millis(350);
+const SCAN_BUDGET: Duration = Duration::from_secs(5);
+const SCAN_RADIUS: i32 = 16;
+const SCAN_MAX_OPEN: usize = 4;
 const DIAL_BUDGET: Duration = Duration::from_secs(18);
 const DIAL_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(800);
 const DIAL_ROUND_DELAY: Duration = Duration::from_millis(700);
 const DIAL_MAX_ROUNDS: u32 = 6;
 const DIAL_MAX_HANDSHAKES: u32 = 3;
+
+/// Device endpoint plus the tunnel interface address to bind as the
+/// source address. Binding the source selects the WireGuard
+/// (10.7.0.x) versus LocalDevVPN (10.7.1.x) route when both tunnels
+/// are up; the destination stays the reflection address 10.7.0.1.
+#[derive(Clone, Copy)]
+struct EndpointSpec {
+    address: IpAddr,
+    bind: Option<IpAddr>,
+}
 
 struct TunnelSummary {
     client_address: String,
@@ -40,12 +60,156 @@ struct RsdSession {
     adapter: AdapterHandle,
     handshake: RsdHandshake,
     tunnel: TunnelSummary,
+    remote_pairing_port: u16,
+    bind_address: Option<String>,
+}
+
+/// Why one RemotePairing attempt did not produce an authenticated
+/// session. The classification is load-bearing in Swift:
+/// `Unavailable` (nothing authenticated was ever reached: refused /
+/// timeout / unbindable source) is the only outcome that may fall
+/// through to Bonjour ports, the other tunnel, or a classic Lockdown
+/// record. `Auth` means a real RemotePairing service rejected the
+/// saved identity and must stop the search. `Handshake` means a
+/// service answered but the protocol/tunnel did not complete.
+/// Success is only ever reported after pair-verify, identity
+/// validation, the TLS-PSK CDTunnel and the RSD handshake.
+#[derive(Clone)]
+enum AttemptFailure {
+    Unavailable { kind: &'static str, message: String },
+    Auth(String),
+    Handshake(String),
+}
+
+impl AttemptFailure {
+    fn message(&self) -> String {
+        match self {
+            AttemptFailure::Unavailable { kind, message } => {
+                format!("luna-unavailable-{kind}: {message}")
+            }
+            AttemptFailure::Auth(message) => format!("luna-auth: {message}"),
+            AttemptFailure::Handshake(message) => format!("luna-handshake: {message}"),
+        }
+    }
+
+    fn raw(&self) -> &str {
+        match self {
+            AttemptFailure::Unavailable { message, .. } => message,
+            AttemptFailure::Auth(message) => message,
+            AttemptFailure::Handshake(message) => message,
+        }
+    }
+
+    fn is_bind_failure(&self) -> bool {
+        matches!(self, AttemptFailure::Unavailable { kind: "bind", .. })
+    }
 }
 
 fn error(message: impl ToString) -> *mut c_char {
     CString::new(message.to_string())
         .unwrap_or_else(|_| CString::new("Native RSD operation failed.").unwrap())
         .into_raw()
+}
+
+/// TCP connect with an explicit source bind and a bounded wait.
+async fn connect_bound(
+    address: IpAddr,
+    port: u16,
+    bind: Option<IpAddr>,
+    wait: Duration,
+    what: &str,
+) -> Result<TcpStream, AttemptFailure> {
+    let target = SocketAddr::new(address, port);
+    let socket = match address {
+        IpAddr::V4(_) => TcpSocket::new_v4(),
+        IpAddr::V6(_) => TcpSocket::new_v6(),
+    }
+    .map_err(|problem| AttemptFailure::Unavailable {
+        kind: "other",
+        message: format!("Could not create a socket for {target}: {problem}"),
+    })?;
+    if let Some(source) = bind {
+        socket
+            .bind(SocketAddr::new(source, 0))
+            .map_err(|problem| AttemptFailure::Unavailable {
+                kind: "bind",
+                message: format!(
+                    "Could not bind the tunnel source address {source} to reach {target} \
+                     (that tunnel may have dropped): {problem}"
+                ),
+            })?;
+    }
+    match timeout(wait, socket.connect(target)).await {
+        Ok(Ok(stream)) => Ok(stream),
+        Ok(Err(problem)) => {
+            let kind = match problem.kind() {
+                ErrorKind::ConnectionRefused => "refused",
+                ErrorKind::TimedOut => "timeout",
+                ErrorKind::AddrNotAvailable => "bind",
+                _ => "other",
+            };
+            Err(AttemptFailure::Unavailable {
+                kind,
+                message: format!("Could not connect to {what} at {target}: {problem}"),
+            })
+        }
+        Err(_) => Err(AttemptFailure::Unavailable {
+            kind: "timeout",
+            message: format!("Timed out connecting to {what} at {target}."),
+        }),
+    }
+}
+
+/// Neighbouring ports around the preferred port and around the
+/// default 49152, nearest first. RemotePairing normally listens on
+/// 49152 but the advertised port can drift (which is why Swift also
+/// Bonjour-discovers `_remotepairing._tcp`); a bounded sweep covers
+/// drift when Bonjour is unavailable or stale. Every open candidate
+/// still has to pass full pair-verify + identity validation.
+fn candidate_ports(preferred: u16) -> Vec<u16> {
+    let mut ports: Vec<u16> = Vec::new();
+    for base in [preferred, DEFAULT_REMOTE_PAIRING_PORT] {
+        for offset in 1..=SCAN_RADIUS {
+            for candidate in [i32::from(base) + offset, i32::from(base) - offset] {
+                if (1..=i32::from(u16::MAX)).contains(&candidate) {
+                    let port = candidate as u16;
+                    if port != preferred && !ports.contains(&port) {
+                        ports.push(port);
+                    }
+                }
+            }
+        }
+    }
+    ports
+}
+
+/// TCP-connect-only pre-scan so neighbour ports that refuse (the
+/// common case through the reflection route) cost milliseconds and
+/// only ports that actually answer are asked to authenticate.
+async fn prescan_open_ports(
+    spec: &EndpointSpec,
+    preferred: u16,
+) -> Result<Vec<u16>, AttemptFailure> {
+    let deadline = Instant::now() + SCAN_BUDGET;
+    let mut open: Vec<u16> = Vec::new();
+    for port in candidate_ports(preferred) {
+        if open.len() >= SCAN_MAX_OPEN {
+            break;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match connect_bound(spec.address, port, spec.bind, SCAN_CONNECT_TIMEOUT.min(left), "RemotePairing").await {
+            Ok(stream) => {
+                drop(stream);
+                open.push(port);
+            }
+            Err(failure) if failure.is_bind_failure() => return Err(failure),
+            Err(_) => {}
+        }
+    }
+    Ok(open)
 }
 
 async fn adapter_over_tunnel_async<S: ReadWrite + 'static>(
@@ -86,95 +250,318 @@ async fn adapter_over_tunnel_async<S: ReadWrite + 'static>(
 
 async fn connect_authenticated_rsd(
     pairing_data: &[u8],
-    address: IpAddr,
-    remote_pairing_port: u16,
+    spec: &EndpointSpec,
+    preferred_port: u16,
 ) -> Result<RsdSession, String> {
-    let mut pairing_file = RpPairingFile::from_bytes(pairing_data)
-        .map_err(|problem| format!("The saved RemotePairing file is invalid: {problem}"))?;
+    let base_pairing_file = RpPairingFile::from_bytes(pairing_data).map_err(|problem| {
+        AttemptFailure::Auth(format!("The saved RemotePairing file is invalid: {problem}"))
+            .message()
+    })?;
     // iOS 27.2+ requires every RSD handshake sharing this tunnel to use
     // the same host UUID. The RemotePairing identifier is persistent across
     // launches and is therefore safer than the process/hostname default.
-    let handshake_uuid = Uuid::parse_str(&pairing_file.identifier)
-        .map_err(|problem| format!("The saved RemotePairing host identifier is not a UUID: {problem}"))?;
-    let pairing_address = SocketAddr::new(address, remote_pairing_port);
-    let stream = timeout(
-        REMOTE_PAIRING_CONNECT_TIMEOUT,
-        TcpStream::connect(pairing_address),
-    )
-    .await
-    .map_err(|_| format!("Timed out connecting to RemotePairing at {pairing_address}."))?
-    .map_err(|problem| format!("Could not connect to RemotePairing at {pairing_address}: {problem}"))?;
+    let handshake_uuid = Uuid::parse_str(&base_pairing_file.identifier).map_err(|problem| {
+        AttemptFailure::Auth(format!(
+            "The saved RemotePairing host identifier is not a UUID: {problem}"
+        ))
+        .message()
+    })?;
 
-    let mut client = RemotePairingClient::new(RpPairingSocket::new(stream), "Luna");
-    timeout(PAIR_VERIFY_TIMEOUT, client.attempt_pair_verify())
-        .await
-        .map_err(|_| "RemotePairing handshake timed out.".to_string())?
-        .map_err(|problem| format!("RemotePairing handshake failed: {problem}"))?;
-    timeout(PAIR_VERIFY_TIMEOUT, client.validate_pairing(&mut pairing_file))
-        .await
-        .map_err(|_| "RemotePairing authentication timed out.".to_string())?
-        .map_err(|problem| format!("The saved pairing identity was rejected: {problem}"))?;
+    let mut ports_to_try: Vec<u16> = vec![preferred_port];
+    let mut scanned = false;
+    let mut preferred_failure: Option<AttemptFailure> = None;
+    let mut answered_but_not_remote_pairing: Vec<u16> = Vec::new();
+    let mut index = 0usize;
 
-    let encryption_key = client.encryption_key().to_vec();
-    let candidates = [address, IpAddr::V4(Ipv4Addr::LOCALHOST)];
-    let deadline = Instant::now() + DIAL_BUDGET;
-    let mut listener_port = timeout(Duration::from_secs(15), client.create_tcp_listener())
-        .await
-        .map_err(|_| "The device did not create its authenticated tunnel listener.".to_string())?
-        .map_err(|problem| format!("Could not create the authenticated tunnel listener: {problem}"))?;
-    let mut handshakes = 0u32;
-    let mut last_error = "No Loopback address accepted the authenticated tunnel connection.".to_string();
+    while index < ports_to_try.len() {
+        let port = ports_to_try[index];
+        index += 1;
+        let is_preferred = index == 1;
 
-    'dial: for round in 0..DIAL_MAX_ROUNDS {
-        for host in candidates {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() { break 'dial; }
-            let candidate = SocketAddr::new(host, listener_port);
-            let stream = match timeout(DIAL_ATTEMPT_TIMEOUT.min(left), TcpStream::connect(candidate)).await {
-                Ok(Ok(stream)) => stream,
-                Ok(Err(problem)) => {
-                    last_error = format!("Tunnel listener {candidate} refused the connection: {problem}");
+        // Connect, with one readiness retry on the preferred port: a
+        // refusal immediately after a tunnel toggle can mean
+        // remotepairingd is still (re)starting, not that the port is
+        // permanently wrong. A stale preferred port then falls into
+        // the neighbour scan instead of failing the whole operation.
+        let stream = match connect_bound(
+            spec.address,
+            port,
+            spec.bind,
+            REMOTE_PAIRING_CONNECT_TIMEOUT,
+            "RemotePairing",
+        )
+        .await
+        {
+            Ok(stream) => stream,
+            Err(failure) => {
+                let retry = is_preferred
+                    && matches!(
+                        failure,
+                        AttemptFailure::Unavailable { kind: "refused", .. }
+                    );
+                if failure.is_bind_failure() {
+                    return Err(failure.message());
+                }
+                if retry {
+                    tokio::time::sleep(Duration::from_millis(900)).await;
+                    match connect_bound(
+                        spec.address,
+                        port,
+                        spec.bind,
+                        REMOTE_PAIRING_CONNECT_TIMEOUT,
+                        "RemotePairing",
+                    )
+                    .await
+                    {
+                        Ok(stream) => stream,
+                        Err(second) => {
+                            if second.is_bind_failure() {
+                                return Err(second.message());
+                            }
+                            if is_preferred {
+                                preferred_failure = Some(second);
+                            }
+                            if !scanned {
+                                scanned = true;
+                                match prescan_open_ports(spec, preferred_port).await {
+                                    Ok(open) => {
+                                        for candidate in open {
+                                            if !ports_to_try.contains(&candidate) {
+                                                ports_to_try.push(candidate);
+                                            }
+                                        }
+                                    }
+                                    Err(bind_failure) => {
+                                        return Err(bind_failure.message());
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                } else {
+                    if is_preferred {
+                        preferred_failure = Some(failure);
+                    }
+                    if !scanned {
+                        scanned = true;
+                        match prescan_open_ports(spec, preferred_port).await {
+                            Ok(open) => {
+                                for candidate in open {
+                                    if !ports_to_try.contains(&candidate) {
+                                        ports_to_try.push(candidate);
+                                    }
+                                }
+                            }
+                            Err(bind_failure) => return Err(bind_failure.message()),
+                        }
+                    }
                     continue;
                 }
-                Err(_) => {
-                    last_error = format!("Tunnel listener {candidate} did not answer.");
-                    continue;
-                }
-            };
-
-            handshakes += 1;
-            match timeout(
-                Duration::from_secs(20),
-                connect_tls_psk_tunnel_native(stream, &encryption_key),
-            ).await {
-                Ok(Ok(tunnel)) => {
-                    let (adapter, handshake, summary) = adapter_over_tunnel_async(tunnel, handshake_uuid).await?;
-                    return Ok(RsdSession { adapter, handshake, tunnel: summary });
-                }
-                Ok(Err(problem)) => last_error = format!("TLS-PSK/CDTunnel handshake failed: {problem}"),
-                Err(_) => last_error = "TLS-PSK/CDTunnel handshake timed out.".into(),
             }
+        };
 
-            if handshakes >= DIAL_MAX_HANDSHAKES {
-                break 'dial;
+        let mut client = RemotePairingClient::new(RpPairingSocket::new(stream), "Luna");
+        let verify_wait = if is_preferred {
+            PAIR_VERIFY_TIMEOUT
+        } else {
+            Duration::from_secs(7)
+        };
+        if let Err(failure) = timeout(verify_wait, client.attempt_pair_verify())
+            .await
+            .map_err(|_| {
+                AttemptFailure::Handshake(format!(
+                    "RemotePairing handshake timed out on port {port}."
+                ))
+            })
+            .and_then(|result| {
+                result.map_err(|problem| {
+                    AttemptFailure::Handshake(format!(
+                        "RemotePairing handshake failed on port {port}: {problem}"
+                    ))
+                })
+            })
+        {
+            // Something answered but did not speak RemotePairing (or
+            // the preferred port is stale and another service owns
+            // it). Keep looking at open neighbours; never treat this
+            // as success and never fall back on identity grounds.
+            if is_preferred {
+                preferred_failure = Some(failure);
+            } else {
+                answered_but_not_remote_pairing.push(port);
             }
-            listener_port = timeout(Duration::from_secs(15), client.create_tcp_listener())
-                .await
-                .map_err(|_| "The device did not create a replacement tunnel listener.".to_string())?
-                .map_err(|problem| format!("Could not create a replacement tunnel listener: {problem}"))?;
-            // A listener is consumed by a connection attempt that reaches it.
-            // Restart the candidate sweep immediately on the replacement port.
-            continue 'dial;
+            if !scanned {
+                scanned = true;
+                match prescan_open_ports(spec, preferred_port).await {
+                    Ok(open) => {
+                        for candidate in open {
+                            if !ports_to_try.contains(&candidate) {
+                                ports_to_try.push(candidate);
+                            }
+                        }
+                    }
+                    Err(bind_failure) => return Err(bind_failure.message()),
+                }
+            }
+            continue;
         }
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() || round + 1 == DIAL_MAX_ROUNDS { break; }
-        tokio::time::sleep(DIAL_ROUND_DELAY.min(left)).await;
+
+        // A service that completed the RemotePairing handshake and
+        // then rejects the saved identity is the real service saying
+        // no: stop, do not scan further and do not downgrade.
+        let mut pairing_file = base_pairing_file.clone();
+        let validate_wait = if is_preferred {
+            PAIR_VALIDATE_TIMEOUT
+        } else {
+            Duration::from_secs(10)
+        };
+        timeout(validate_wait, client.validate_pairing(&mut pairing_file))
+            .await
+            .map_err(|_| {
+                AttemptFailure::Auth(
+                    "RemotePairing authentication timed out; the saved identity was not confirmed."
+                        .to_string(),
+                )
+                .message()
+            })?
+            .map_err(|problem| {
+                AttemptFailure::Auth(format!(
+                    "The saved pairing identity was rejected on port {port}: {problem}"
+                ))
+                .message()
+            })?;
+
+        let encryption_key = client.encryption_key().to_vec();
+        let mut candidates: Vec<(IpAddr, Option<IpAddr>)> = vec![(spec.address, spec.bind)];
+        let localhost = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        if spec.address != localhost {
+            candidates.push((localhost, None));
+        }
+        let deadline = Instant::now() + DIAL_BUDGET;
+        let mut listener_port = timeout(Duration::from_secs(15), client.create_tcp_listener())
+            .await
+            .map_err(|_| {
+                AttemptFailure::Handshake(
+                    "The device did not create its authenticated tunnel listener.".to_string(),
+                )
+                .message()
+            })?
+            .map_err(|problem| {
+                AttemptFailure::Handshake(format!(
+                    "Could not create the authenticated tunnel listener: {problem}"
+                ))
+                .message()
+            })?;
+        let mut handshakes = 0u32;
+        let mut last_error =
+            "No Loopback address accepted the authenticated tunnel connection.".to_string();
+
+        'dial: for round in 0..DIAL_MAX_ROUNDS {
+            for (host, bind) in &candidates {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() { break 'dial; }
+                let candidate = SocketAddr::new(*host, listener_port);
+                let stream = match connect_bound(
+                    *host,
+                    listener_port,
+                    *bind,
+                    DIAL_ATTEMPT_TIMEOUT.min(left),
+                    "the authenticated tunnel listener",
+                )
+                .await
+                {
+                    Ok(stream) => stream,
+                    Err(failure) => {
+                        last_error = format!(
+                            "Tunnel listener {candidate} did not accept: {}",
+                            failure.raw()
+                        );
+                        continue;
+                    }
+                };
+
+                handshakes += 1;
+                match timeout(
+                    Duration::from_secs(20),
+                    connect_tls_psk_tunnel_native(stream, &encryption_key),
+                ).await {
+                    Ok(Ok(tunnel)) => {
+                        let (adapter, handshake, summary) =
+                            adapter_over_tunnel_async(tunnel, handshake_uuid)
+                                .await
+                                .map_err(|problem| {
+                                    AttemptFailure::Handshake(problem).message()
+                                })?;
+                        return Ok(RsdSession {
+                            adapter,
+                            handshake,
+                            tunnel: summary,
+                            remote_pairing_port: port,
+                            bind_address: spec.bind.map(|value| value.to_string()),
+                        });
+                    }
+                    Ok(Err(problem)) => {
+                        last_error = format!("TLS-PSK/CDTunnel handshake failed: {problem}")
+                    }
+                    Err(_) => last_error = "TLS-PSK/CDTunnel handshake timed out.".into(),
+                }
+
+                if handshakes >= DIAL_MAX_HANDSHAKES {
+                    break 'dial;
+                }
+                listener_port = timeout(Duration::from_secs(15), client.create_tcp_listener())
+                    .await
+                    .map_err(|_| {
+                        AttemptFailure::Handshake(
+                            "The device did not create a replacement tunnel listener."
+                                .to_string(),
+                        )
+                        .message()
+                    })?
+                    .map_err(|problem| {
+                        AttemptFailure::Handshake(format!(
+                            "Could not create a replacement tunnel listener: {problem}"
+                        ))
+                        .message()
+                    })?;
+                // A listener is consumed by a connection attempt that reaches it.
+                // Restart the candidate sweep immediately on the replacement port.
+                continue 'dial;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || round + 1 == DIAL_MAX_ROUNDS { break; }
+            tokio::time::sleep(DIAL_ROUND_DELAY.min(left)).await;
+        }
+
+        return Err(AttemptFailure::Handshake(format!(
+            "Could not establish the authenticated CDTunnel/RSD connection after {} handshake attempt(s): {}",
+            handshakes, last_error
+        ))
+        .message());
     }
 
-    Err(format!(
-        "Could not establish the authenticated CDTunnel/RSD connection after {} handshake attempt(s): {}",
-        handshakes, last_error
-    ))
+    let failure = preferred_failure.unwrap_or_else(|| AttemptFailure::Unavailable {
+        kind: "other",
+        message: format!(
+            "Could not connect to RemotePairing at {}:{preferred_port}.",
+            spec.address
+        ),
+    });
+    let mut note = format!(
+        " Neighbouring ports around {preferred_port} and {DEFAULT_REMOTE_PAIRING_PORT} were also checked."
+    );
+    if !answered_but_not_remote_pairing.is_empty() {
+        let ports = answered_but_not_remote_pairing
+            .iter()
+            .map(u16::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        note.push_str(&format!(
+            " Port(s) {ports} answered but did not complete RemotePairing authentication."
+        ));
+    }
+    Err(format!("{}{note}", failure.message()))
 }
 
 fn decode_inputs(
@@ -182,7 +569,7 @@ fn decode_inputs(
     pairing_file_len: usize,
     device_ip: *const c_char,
     out_json: *mut *mut c_char,
-) -> Result<(Vec<u8>, IpAddr), String> {
+) -> Result<(Vec<u8>, EndpointSpec), String> {
     // Bound the pairing file exactly like the classic Lockdown path
     // (lockdown.rs): without this, a bogus length would be copied into a
     // Vec before any validation runs.
@@ -196,9 +583,24 @@ fn decode_inputs(
     let ip_text = unsafe { CStr::from_ptr(device_ip) }
         .to_str()
         .map_err(|_| "The Loopback device address is not valid UTF-8.")?;
-    let address = ip_text.parse::<IpAddr>()
+    // "10.7.0.1" or "10.7.0.1@10.7.0.10" / "10.7.0.1@10.7.1.1" to
+    // bind the source to a specific tunnel interface. The exported
+    // symbol and signature are unchanged.
+    let (address_text, bind) = match ip_text.trim().split_once('@') {
+        Some((address, source)) => {
+            let bind = source
+                .trim()
+                .parse::<IpAddr>()
+                .map_err(|problem| format!("Invalid Loopback source address: {problem}"))?;
+            (address, Some(bind))
+        }
+        None => (ip_text.trim(), None),
+    };
+    let address = address_text
+        .trim()
+        .parse::<IpAddr>()
         .map_err(|problem| format!("Invalid Loopback device address: {problem}"))?;
-    Ok((bytes, address))
+    Ok((bytes, EndpointSpec { address, bind }))
 }
 
 #[unsafe(no_mangle)]
@@ -209,7 +611,7 @@ pub unsafe extern "C" fn luna_rsd_probe(
     remote_pairing_port: u16,
     out_json: *mut *mut c_char,
 ) -> *mut c_char {
-    let (bytes, address) = match decode_inputs(pairing_file_data, pairing_file_len, device_ip, out_json) {
+    let (bytes, endpoint) = match decode_inputs(pairing_file_data, pairing_file_len, device_ip, out_json) {
         Ok(values) => values,
         Err(problem) => return error(problem),
     };
@@ -218,7 +620,7 @@ pub unsafe extern "C" fn luna_rsd_probe(
         Err(problem) => return error(format!("Could not start the RSD runtime: {problem}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| runtime.block_on(async move {
-        let session = connect_authenticated_rsd(&bytes, address, remote_pairing_port).await?;
+        let session = connect_authenticated_rsd(&bytes, &endpoint, remote_pairing_port).await?;
         let services = session.handshake.services.iter().map(|(name, service)| {
             json!({
                 "name": name,
@@ -228,6 +630,8 @@ pub unsafe extern "C" fn luna_rsd_probe(
             })
         }).collect::<Vec<_>>();
         Ok::<_, String>(json!({
+            "remote_pairing_port": session.remote_pairing_port,
+            "bind_address": session.bind_address,
             "tunnel": {
                 "client_address": session.tunnel.client_address,
                 "server_address": session.tunnel.server_address,
@@ -264,7 +668,7 @@ pub unsafe extern "C" fn luna_rsd_install_ipa(
     ipa_len: usize,
     out_json: *mut *mut c_char,
 ) -> *mut c_char {
-    let (pairing, address) = match decode_inputs(pairing_file_data, pairing_file_len, device_ip, out_json) {
+    let (pairing, endpoint) = match decode_inputs(pairing_file_data, pairing_file_len, device_ip, out_json) {
         Ok(values) => values,
         Err(problem) => return error(problem),
     };
@@ -277,7 +681,7 @@ pub unsafe extern "C" fn luna_rsd_install_ipa(
         Err(problem) => return error(format!("Could not start the app-install runtime: {problem}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| runtime.block_on(async move {
-        let mut session = connect_authenticated_rsd(&pairing, address, remote_pairing_port).await?;
+        let mut session = connect_authenticated_rsd(&pairing, &endpoint, remote_pairing_port).await?;
         timeout(
             Duration::from_secs(300),
             upgrade_bytes_rsd(&mut session.adapter, &mut session.handshake, &ipa, None)
@@ -286,8 +690,10 @@ pub unsafe extern "C" fn luna_rsd_install_ipa(
         .map_err(|_| "The device did not finish installing the IPA within five minutes.".to_string())?
         .map_err(|problem| format!("The device rejected the IPA installation: {problem}"))?;
         Ok::<_, String>(json!({
-            "device_ip": address.to_string(),
+            "device_ip": endpoint.address.to_string(),
             "result": "installed",
+            "remote_pairing_port": session.remote_pairing_port,
+            "bind_address": session.bind_address,
             "transport": "authenticated RemotePairing / CDTunnel / RSD installation_proxy"
         }))
     })));
@@ -312,7 +718,7 @@ pub unsafe extern "C" fn luna_rsd_list_apps(
     remote_pairing_port: u16,
     out_json: *mut *mut c_char,
 ) -> *mut c_char {
-    let (bytes, address) = match decode_inputs(pairing_file_data, pairing_file_len, device_ip, out_json) {
+    let (bytes, endpoint) = match decode_inputs(pairing_file_data, pairing_file_len, device_ip, out_json) {
         Ok(values) => values,
         Err(problem) => return error(problem),
     };
@@ -321,7 +727,7 @@ pub unsafe extern "C" fn luna_rsd_list_apps(
         Err(problem) => return error(format!("Could not start the app-inventory runtime: {problem}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| runtime.block_on(async move {
-        let mut session = connect_authenticated_rsd(&bytes, address, remote_pairing_port).await?;
+        let mut session = connect_authenticated_rsd(&bytes, &endpoint, remote_pairing_port).await?;
         // installation_proxy is exposed as a RemoteXPC RSD service on modern iOS.
         // Use the idevice RsdService connector so it performs the proper RemoteXPC handshake.
         let mut installation = timeout(
@@ -358,7 +764,9 @@ pub unsafe extern "C" fn luna_rsd_list_apps(
             left["bundle_id"].as_str().unwrap_or("").cmp(right["bundle_id"].as_str().unwrap_or(""))
         });
         Ok::<_, String>(json!({
-            "device_ip": address.to_string(),
+            "device_ip": endpoint.address.to_string(),
+            "remote_pairing_port": session.remote_pairing_port,
+            "bind_address": session.bind_address,
             "inventory_source": "com.apple.mobile.installation_proxy",
             "apps": inventory
         }))
@@ -373,5 +781,46 @@ pub unsafe extern "C" fn luna_rsd_list_apps(
         },
         Ok(Err(problem)) => error(problem),
         Err(_) => error("Installed-app inventory stopped on an internal protocol error."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidate_ports_are_nearest_first_and_exclude_the_preferred_port() {
+        let ports = candidate_ports(DEFAULT_REMOTE_PAIRING_PORT);
+        assert_eq!(&ports[..4], &[49_153, 49_151, 49_154, 49_150]);
+        assert!(!ports.contains(&DEFAULT_REMOTE_PAIRING_PORT));
+        assert_eq!(ports.len(), (SCAN_RADIUS as usize) * 2);
+    }
+
+    #[test]
+    fn candidate_ports_cover_both_a_drifted_and_the_default_port() {
+        let ports = candidate_ports(49_200);
+        assert_eq!(&ports[..2], &[49_201, 49_199]);
+        assert!(ports.contains(&49_153));
+        assert!(!ports.contains(&49_200));
+        let mut unique = ports.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), ports.len());
+    }
+
+    #[test]
+    fn failure_classification_prefixes_are_stable_for_swift() {
+        assert!(AttemptFailure::Unavailable {
+            kind: "refused",
+            message: "x".into(),
+        }
+        .message()
+        .starts_with("luna-unavailable-refused:"));
+        assert!(AttemptFailure::Auth("x".into())
+            .message()
+            .starts_with("luna-auth:"));
+        assert!(AttemptFailure::Handshake("x".into())
+            .message()
+            .starts_with("luna-handshake:"));
     }
 }
