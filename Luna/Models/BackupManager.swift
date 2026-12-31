@@ -3710,7 +3710,7 @@ class BackupManager {
 
 
             Task { @MainActor in
-                LunaTheme.shared.reloadMediaAppearanceFromDefaults()
+                LunaTheme.shared.reloadForActiveProfile()
             }
         }
     }
