@@ -4525,9 +4525,10 @@ private final class IOSAVPlayerMediaControlsController {
     /// hevc fourCC and carry Dolby Vision only in the config).
     /// Never from stream labels.
     private static func formatDescriptionsIndicateDolbyVision(
-        _ descriptions: [CMFormatDescription]
+        _ descriptions: [Any]
     ) -> Bool {
         for description in descriptions {
+            let description = description as CMFormatDescription
             let subtype = CMFormatDescriptionGetMediaSubType(description)
             let fourCC = String(bytes: [
                 UInt8((subtype >> 24) & 0xff), UInt8((subtype >> 16) & 0xff),
