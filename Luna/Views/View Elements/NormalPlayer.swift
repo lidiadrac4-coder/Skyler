@@ -4528,7 +4528,7 @@ private final class IOSAVPlayerMediaControlsController {
         _ descriptions: [Any]
     ) -> Bool {
         for description in descriptions {
-            let description = description as CMFormatDescription
+            guard let description = description as? CMFormatDescription else { continue }
             let subtype = CMFormatDescriptionGetMediaSubType(description)
             let fourCC = String(bytes: [
                 UInt8((subtype >> 24) & 0xff), UInt8((subtype >> 16) & 0xff),
