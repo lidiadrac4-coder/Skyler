@@ -4180,7 +4180,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             }
             defaults.removeObject(forKey: key)
         }
-        LunaTheme.shared.reloadMediaAppearanceFromDefaults()
+        LunaTheme.shared.reloadForActiveProfile()
 #if (!os(iOS) && !os(macOS) && !os(tvOS)) || targetEnvironment(macCatalyst)
 
         SkyStreamPluginManager.shared.clearOpaqueMediaStateSnapshotData()
