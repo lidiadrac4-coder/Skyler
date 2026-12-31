@@ -1035,22 +1035,11 @@ struct ProfileEditorView: View {
                             if let profile = existingProfile {
                                 pinRow(for: profile)
                             } else {
-                                Text("A PIN can be set once the profile exists.")
-                                    .font(.caption)
-                                    .foregroundColor(.white.opacity(0.5))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 12)
                             }
                         }
                     }
 
                     if isKidsProfile {
-                        Text("Kids profiles hide adult, horror, and other mature titles across search and catalogues.")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.55))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 20)
                 }
             }
             .padding(.bottom, 32)

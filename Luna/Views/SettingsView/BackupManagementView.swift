@@ -85,9 +85,9 @@ struct BackupManagementView: View {
                     .disabled(isProcessing || !isAdministrable)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                GlassSectionFooter(isAdministrable
-                    ? "Create a backup file containing all your collections, settings, watch progress, and service configurations."
-                    : "This is a kids profile, so it cannot create or export a backup containing other profiles. Switch to a grown-up profile to export one.")
+                if !isAdministrable {
+                    GlassSectionFooter("This is a kids profile, so it cannot create or export a backup containing other profiles. Switch to a grown-up profile to export one.")
+                }
 
                 if isAdministrable {
                 GlassSection(header: "Import") {
@@ -133,7 +133,6 @@ struct BackupManagementView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                GlassSectionFooter("Restore all data from a previously saved backup file. This will overwrite your current settings and progress.")
                 } else {
                     GlassSectionFooter("This is a kids profile, so it cannot restore a backup — a backup replaces every profile on this device. Switch to a grown-up profile to import one.")
                 }

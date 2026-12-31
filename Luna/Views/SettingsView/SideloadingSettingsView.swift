@@ -623,7 +623,19 @@ final class SideloadingAppleAccountService: ObservableObject {
         if let connectionUDID, !connectionUDID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return connectionUDID.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return Self.normalizedDeviceUDID(manualDeviceUDID) ?? ""
+        if let manual = Self.normalizedDeviceUDID(manualDeviceUDID) {
+            return manual
+        }
+        // The embedded provisioning profile names this device.
+        // Without this, Refresh App fell back to a stored identity
+        // that may not exist (install signed externally) and
+        // stopped with a generic identity error even though
+        // signing was valid and the connection worked.
+        if let embedded = LunaExpiryShared.embeddedProvisioningProfileInfo()?.provisionedDevices.first,
+           let normalized = Self.normalizedDeviceUDID(embedded) {
+            return normalized
+        }
+        return ""
     }
 
     func saveManualDeviceUDID() {
@@ -648,20 +660,21 @@ final class SideloadingAppleAccountService: ObservableObject {
     ///   same profile does not move its expiry, so Refresh App (and an
     ///   update meant to extend signing) must force new profiles; the
     ///   certificate and App IDs are still reused.
+    @discardableResult
     func createOrRenewSigningIdentity(
         deviceUDID: String,
         forceNewProvisioningProfiles: Bool = false
-    ) async {
+    ) async -> Bool {
         guard self.authenticatedSession != nil, self.selectedTeam != nil else {
             signingStatus = "Sign in and select a developer team first."
-            return
+            return false
         }
         // Fall back to the manually pasted UDID so signing/device
         // registration works even when pairing has not succeeded.
         let udid = effectiveDeviceUDID(connectionUDID: deviceUDID)
         guard !udid.isEmpty else {
             signingStatus = "No device UDID yet. Paste your iPhone UDID in Pairing and connection below, or pair/connect the device so Luna can read it, then create the provisioning profile."
-            return
+            return false
         }
         signingStatus = "Preparing this iPhone for Apple Developer signing…"
         do {
@@ -796,26 +809,38 @@ final class SideloadingAppleAccountService: ObservableObject {
             await refreshAccountQuotas()
             signingStatus = "Signing identity ready for \(profiles.count) app bundle(s). Certificate expires \(keyStore.certificate.expiryDate.formatted(date: .abbreviated, time: .omitted))."
             refreshSigningExpiryStatus()
+            return true
         } catch {
             signingStatus = Self.userFacingAppleMessage(for: error)
+            return false
         }
     }
 
 
-    func signedIPAIfConfigured(data: Data) async throws -> Data? {
-        guard let authenticatedSession,
-              let selectedTeam,
-              let p12Data = Self.keychainData(account: "apple-signing-identity"),
-              let profilesData = Self.keychainData(account: "apple-luna-provisioning-profiles"),
+    /// Signs with the stored identity, or throws naming the exact
+    /// missing piece. Returning nil here used to surface as the
+    /// generic "A valid Apple signing identity is required" even
+    /// when signing was valid and only one piece was absent.
+    func signedIPAIfConfigured(data: Data) async throws -> Data {
+        guard authenticatedSession != nil, let selectedTeam else {
+            throw NSError(domain: "LunaAppleSigning", code: 30,
+                          userInfo: [NSLocalizedDescriptionKey: "Sign in to your Apple Account and select your team above, then try again."])
+        }
+        guard let p12Data = Self.keychainData(account: "apple-signing-identity") else {
+            throw NSError(domain: "LunaAppleSigning", code: 31,
+                          userInfo: [NSLocalizedDescriptionKey: "Luna has no stored signing certificate yet. Tap \"Create / renew signing certificate and profile\" above, then try again."])
+        }
+        guard let profilesData = Self.keychainData(account: "apple-luna-provisioning-profiles"),
               let profiles = try? JSONDecoder().decode([ProvisioningProfile].self, from: profilesData),
               !profiles.isEmpty else {
-            return nil
+            throw NSError(domain: "LunaAppleSigning", code: 32,
+                          userInfo: [NSLocalizedDescriptionKey: "Luna has no stored provisioning profiles yet. Tap \"Create / renew signing certificate and profile\" above, then try again."])
         }
         let keyStore = try KeyStore(p12Data: p12Data)
         guard keyStore.certificate.expiryDate > Date(),
               profiles.allSatisfy({ $0.expirationDate > Date() }) else {
-            signingStatus = "The signing certificate or a provisioning profile has expired. Create or renew the signing identity first."
-            return nil
+            throw NSError(domain: "LunaAppleSigning", code: 33,
+                          userInfo: [NSLocalizedDescriptionKey: "The signing certificate or a provisioning profile has expired. Tap \"Create / renew signing certificate and profile\" above, then try again."])
         }
 
         let workspace = FileManager.default.temporaryDirectory
@@ -1057,10 +1082,16 @@ final class SideloadingAppleAccountService: ObservableObject {
                 // Fresh profiles on every in-place install: reinstalling
                 // under the existing profile keeps its old expiry, so a
                 // "refresh" that reused it would not extend anything.
-                await createOrRenewSigningIdentity(
+                let renewed = await createOrRenewSigningIdentity(
                     deviceUDID: signingUDID,
                     forceNewProvisioningProfiles: true
                 )
+                if !renewed {
+                    // Surface the exact renewal failure instead of
+                    // falling through to a generic identity error.
+                    throw NSError(domain: "LunaSelfUpdate", code: 27,
+                                  userInfo: [NSLocalizedDescriptionKey: signingStatus])
+                }
             } else {
                 reusedStoredProfiles = true
                 // RemotePairing inventory does not expose the device UDID
@@ -1069,10 +1100,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 // signedIPAIfConfigured performs the expiry checks.
                 signingStatus = "Device UDID is unavailable through RemotePairing and no manual UDID is saved. Reusing the saved signing identity if it is still valid…"
             }
-            guard let signedData = try await signedIPAIfConfigured(data: ipaData) else {
-                throw NSError(domain: "LunaSelfUpdate", code: 24,
-                              userInfo: [NSLocalizedDescriptionKey: "A valid Apple signing identity is required to \(mode == .refresh ? "refresh" : "update") Luna."])
-            }
+            let signedData = try await signedIPAIfConfigured(data: ipaData)
             signingStatus = mode == .refresh
                 ? "Reinstalling Luna with the fresh signing profiles. iOS will validate the signature before replacing Luna…"
                 : "Installing the verified update. iOS will validate the signature before replacing Luna…"
@@ -1490,9 +1518,6 @@ struct SideloadingSettingsView: View {
                 LunaScrollingPageHeading("Sideloading")
                 GlassSection(header: "Apple Account and signing") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Credentials go directly to Apple; anisette providers see device data only.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                         TextField("Apple Account email", text: $appleAccount.appleID)
                             .textContentType(.username)
                             .textInputAutocapitalization(.never)
@@ -1649,9 +1674,6 @@ struct SideloadingSettingsView: View {
                                 .disabled(appleAccount.isRefreshingQuotas)
                                 .accessibilityLabel("Refresh App ID allowance")
                             }
-                            Text("Accounts on the same team share its 10 App IDs. Free teams expire after 7 days.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
                             Text(appleAccount.quotaStatus)
                                 .font(.footnote.monospaced())
                                 .textSelection(.enabled)
@@ -1719,9 +1741,6 @@ struct SideloadingSettingsView: View {
                 GlassSection(header: "Pairing and connection") {
                     VStack(alignment: .leading, spacing: 10) {
                         if #available(iOS 27.0, *) {
-                            Text("Settings → Privacy & Security → Developer Mode → Pair with Luna; enter the code.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
 
                             Button {
                                 Task {
@@ -1800,9 +1819,6 @@ struct SideloadingSettingsView: View {
                         Divider()
                         Text("Paste UDID manually (skip pairing for signing)")
                             .font(.subheadline.weight(.semibold))
-                        Text("If pairing fails, paste this iPhone's UDID (Finder/Xcode on a computer, or a UDID profile site). Luna uses it to register the device with Apple and create signing profiles without pairing. Installing or updating on-device still needs pairing over the Loopback tunnel — a UDID alone cannot install.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                         TextField("iPhone UDID", text: $appleAccount.manualDeviceUDID)
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
@@ -1863,9 +1879,6 @@ struct SideloadingSettingsView: View {
 
                 GlassSection(header: "Loopback VPN") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Export the profile to WireGuard and enable it, then return to Luna.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
 
                         Text(loopback.statusText)
                             .font(.footnote)
@@ -1939,9 +1952,6 @@ struct SideloadingSettingsView: View {
 
                 GlassSection(header: "Native device connection") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Enable Loopback, then Update Luna or Refresh App signs and installs locally.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
 
                         Text(connection.statusText)
                             .font(.footnote)
@@ -2070,9 +2080,7 @@ struct SideloadingSettingsView: View {
                             )
                         }
                         if appleAccount.authenticatedSession != nil, appleAccount.selectedTeam != nil {
-                            guard let signedData = try await appleAccount.signedIPAIfConfigured(data: data) else {
-                                return
-                            }
+                            let signedData = try await appleAccount.signedIPAIfConfigured(data: data)
                             await connection.installIPA(data: signedData)
                         } else {
                             await connection.installIPA(data: data)
@@ -2165,9 +2173,6 @@ struct SideloadingSettingsView: View {
             }
             .buttonStyle(.lunaLiquidGlass)
             .disabled(appleAccount.isResendingCode)
-            Text("Sends a new code for this sign-in — no need to sign in again. Use only the newest code.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 

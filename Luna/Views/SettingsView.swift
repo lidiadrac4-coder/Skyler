@@ -156,7 +156,6 @@ struct SettingsView: View {
             .init(id: "comfort-audio", title: "Comfort Audio", location: "Media Player > MPV Rendering", icon: "ear", color: .cyan, keywords: ["dynamic range", "night mode", "audio comfort", "volume"], action: .destination(.playerTarget(.comfortAudio))),
             .init(id: "comfort-audio-all", title: "Apply Comfort Audio to All Categories", location: "Media Player > MPV Rendering", icon: "ear.badge.checkmark", color: .cyan, keywords: ["anime", "western animation", "live action", "all media", "audio scope"], action: .destination(.playerTarget(.comfortAudioApplyToAll))),
             .init(id: "inline-frame-rate", title: "Inline Frame Rate", location: "Media Player > MPV Rendering", icon: "film", color: .cyan, keywords: ["60 fps", "30 fps", "frame rate", "fps"], action: .destination(.playerTarget(.inlineFrameRate))),
-            .init(id: "player-skin", title: "Player Skin", location: "Media Player > MPV Player", icon: "paintpalette.fill", color: .pink, keywords: ["MPV UI", "theme", "Black and Gold", "Prismatic", "Cyberpunk", "Custom"], action: .destination(.playerTarget(.playerSkin))),
             .init(id: "open-subtitles", title: "OpenSubtitles", location: "Media Player > OpenSubtitles", icon: "globe", color: .indigo, keywords: ["subtitle search", "Stremio addon", "subtitle provider"], action: .destination(.playerTarget(.openSubtitles))),
             .init(id: "open-subtitles-fallback", title: "Use OpenSubtitles as Auto Fallback", location: "Media Player > OpenSubtitles", icon: "arrow.triangle.branch", color: .indigo, keywords: ["automatic subtitle fallback", "missing subtitles"], action: .destination(.playerTarget(.openSubtitlesAutoFallback))),
             .init(id: "skip-segments", title: "Skip Segments", location: "Media Player > Skip Segments", icon: "forward.fill", color: .pink, keywords: ["intro", "outro", "recap", "AniSkip", "IntroDB"], action: .destination(.playerTarget(.skipSegments))),
@@ -1019,6 +1018,7 @@ struct SettingsView: View {
                     Text("Productions")
                 }
             }
+            .lunaSettingsCardRow()
 
             Section("Basic") {
                 NavigationLink(destination: ServicesView()
@@ -1037,6 +1037,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("tv.settings.player")
             }
+            .lunaSettingsCardRow()
 
             Section("Personalize") {
                 NavigationLink(destination: RatingsSettingsView().lunaHideTabBar()) {
@@ -1051,6 +1052,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("tv.settings.appearance")
             }
+            .lunaSettingsCardRow()
 
             Section("Data") {
                 NavigationLink(destination: TVDataSettingsView().lunaHideTabBar()) {
@@ -1058,6 +1060,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("tv.settings.data")
             }
+            .lunaSettingsCardRow()
 
 
             Section {
@@ -1098,9 +1101,8 @@ struct SettingsView: View {
                 .accessibilityIdentifier("tv.settings.legal")
             } header: {
                 Text("About")
-            } footer: {
-                Text("Updates are delivered by the App Store.")
             }
+            .lunaSettingsCardRow()
         }
     }
 #endif
@@ -1362,9 +1364,6 @@ private struct RatingsSettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle("Lock Ratings & Notes to Season", isOn: $followSeasonSelection)
                             .accessibilityIdentifier("settings.ratings.follow-season")
-                        Text("Each selected season has its own rating and note. Turn this off to rate and review the whole show. Existing reviews keep their original scope.")
-                            .font(.caption)
-                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.85))
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 14)
@@ -2390,7 +2389,6 @@ private struct NotificationHistorySettingsView: View {
                     }
                 }
 
-                GlassSectionFooter("Luna keeps the latest 1,000 observed alerts on this device. This is not a guaranteed complete log: an alert cleared from iOS Notification Center before Luna next opens can be missing.")
             }
             .padding(.top, 16)
             .padding(.bottom, 32)
@@ -2595,7 +2593,6 @@ private struct NotificationFollowingSettingsView: View {
                     }
                 }
 
-                GlassSectionFooter("Each followed title can alert for upcoming episodes, future seasons, or both. Turning both options off removes the title from Following.")
             }
             .padding(.top, 16)
             .padding(.bottom, 32)
@@ -2932,6 +2929,7 @@ private struct TVDiagnosticsView: View {
                 LabeledContent("App", value: "Luna")
                     .focusable()
             }
+            .lunaSettingsCardRow()
 
             Section("Playback") {
                 LabeledContent("Selected Engine", value: PlaybackEngine.selected.displayName)
@@ -2941,6 +2939,7 @@ private struct TVDiagnosticsView: View {
                 LabeledContent("Fallback", value: "AVPlayer")
                     .focusable()
             }
+            .lunaSettingsCardRow()
 
             Section("Status") {
                 LabeledContent("Network", value: network.summary)
@@ -2952,15 +2951,13 @@ private struct TVDiagnosticsView: View {
                         .focusable()
                 }
             }
+            .lunaSettingsCardRow()
 
             Section {
-                Text("Provider URLs, authorization tokens, cookies, and request headers are intentionally omitted.")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                    .focusable()
             } header: {
                 Text("Privacy")
             }
+            .lunaSettingsCardRow()
         }
         .lunaExperimentalSettingsRows()
         .lunaHideScrollIndicators()
@@ -3050,9 +3047,8 @@ struct TVDataSettingsView: View {
                     .focusable()
             } header: {
                 Text("Cloud Sync")
-            } footer: {
-                Text("OneDrive sync is set up on iPhone, iPad, or Mac. Media state stays on this Apple TV. Cloud-provider login tokens, ephemeral playback URLs, and session cookies stay local.")
             }
+            .lunaSettingsCardRow()
 
             Section {
                 Toggle("Sync Settings Across Devices", isOn: settingsSyncBinding)
@@ -3060,9 +3056,8 @@ struct TVDataSettingsView: View {
                     .accessibilityIdentifier("tv.data.settingsSync")
             } header: {
                 Text("Preferences")
-            } footer: {
-                Text("Keep supported preferences such as subtitle appearance, audio language, and player behavior in sync. Turn this off to give this Apple TV its own settings while your library and progress continue syncing. Installed sources sync separately.")
             }
+            .lunaSettingsCardRow()
 
             if let detail = syncManager.canonicalArchiveUnavailabilityDetail {
                 Section {
@@ -3082,9 +3077,8 @@ struct TVDataSettingsView: View {
                     }
                 } header: {
                     Text("Sync Health")
-                } footer: {
-                    Text("This device's media state needs recovery. Cloud uploads are paused and incoming sync is held to protect your other devices.")
                 }
+                .lunaSettingsCardRow()
             } else if syncManager.isRetainingAccountBoundaryRecovery {
                 Section("Sync Health") {
                     Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Luna completes it, usually at the next app activation.")
@@ -3092,6 +3086,7 @@ struct TVDataSettingsView: View {
                         .foregroundColor(.secondary)
                         .focusable()
                 }
+                .lunaSettingsCardRow()
             }
 
             Section {
@@ -3107,9 +3102,8 @@ struct TVDataSettingsView: View {
                 }
             } header: {
                 Text("Storage")
-            } footer: {
-                Text("This removes temporary artwork, metadata, and player files. Your local library is not changed.")
             }
+            .lunaSettingsCardRow()
         }
         .lunaExperimentalSettingsRows()
         .lunaHideScrollIndicators()
@@ -4136,10 +4130,6 @@ struct ExperimentalCloudSyncView: View {
                             Text("Cloud Sync")
                                 .font(.headline)
                                 .foregroundColor(.white)
-                            Text("Automatically keep selected Luna data in sync through OneDrive.")
-                                .font(.caption)
-                                .foregroundColor(.white.opacity(0.55))
-                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Spacer(minLength: 0)
@@ -4204,8 +4194,6 @@ struct ExperimentalCloudSyncView: View {
                             }
                         }
                     }
-                    GlassSectionFooter("Keep preferences such as subtitle appearance, audio language, and player behaviour the same on every device signed in to your account. Turn this off to give this device its own settings. Your library, watch progress, and ratings keep syncing either way.")
-                    GlassSectionFooter("Cloud Storage Budget is the most space Luna will take up in your OneDrive account. Luna keeps a few recent copies so it can recover from a bad sync; when the total approaches the budget, the oldest copies are removed first. Your newest backup is always kept, even if it is larger than the budget, so backing up never silently stops. Each device applies its own budget, and this figure covers Luna's own files only — not any version history your cloud provider keeps on its side.")
 
                     providerSection(.oneDrive)
 
@@ -4213,7 +4201,6 @@ struct ExperimentalCloudSyncView: View {
                         CloudSyncHealthSection()
                     }
 
-                    GlassSectionFooter("Luna checks OneDrive at launch, when the app becomes active, and after local changes. Provider rate limits may delay a retry.")
                 } else {
                     GlassSectionFooter("This is a kids profile, so it cannot connect OneDrive, sync, or restore cloud data. Switch to a grown-up profile to make those changes.")
                 }
@@ -4234,7 +4221,6 @@ struct ExperimentalCloudSyncView: View {
                     .padding(.vertical, 14)
                 }
 
-                GlassSectionFooter("Installed-source settings are included so another device can reproduce your setup. Downloaded media, preload caches, images, logs, temporary files, cloud-provider login tokens, ephemeral playback URLs, and session cookies are excluded.")
 
                 GlassSection(header: "Included Data") {
                     VStack(spacing: 0) {
@@ -4758,8 +4744,6 @@ private struct SearchPrivacySettingsView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                GlassSectionFooter("When disabled, Luna does not save new searches and clears the search history stored on this device.")
-                    .padding(.horizontal, 14)
                 GlassSection(header: "Browsing Sections") {
                     VStack(spacing: 0) {
                         Toggle("Hide Movies Browsing Section", isOn: $hideMoviesBrowsingSection)
@@ -4768,8 +4752,6 @@ private struct SearchPrivacySettingsView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                GlassSectionFooter("Hide the Movies section from the Browse navigation without affecting movie search results or your other browsing sections.")
-                    .padding(.horizontal, 14)
             }
             .padding(.vertical, 16)
         }
@@ -4849,8 +4831,6 @@ private struct AgeFiltersSettingsView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                GlassSectionFooter("Movies use the selected movie certification. TV shows use European national content ratings only (for example 12+, 13+, 14+ and 16+); US and other non-European TV rating providers are ignored. Unknown ratings remain visible rather than being assigned an age without evidence.")
-                    .padding(.horizontal, 14)
             }
             .padding(.vertical, 16)
         }
@@ -4882,8 +4862,6 @@ private struct ProductionsSettingsView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                GlassSectionFooter("Checks titles, descriptions and TMDB production-company names for fan-made, YouTuber, YouTube-original and unofficial-production indicators. Catalogue entries remain hidden while production metadata is being checked.")
-                    .padding(.horizontal, 14)
             }
             .padding(.vertical, 16)
         }
@@ -4935,8 +4913,6 @@ private struct AnimeFiltersSettingsView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                GlassSectionFooter("Excludes titles whose available metadata identifies them as Hentai, Yuri or Yaoi. Hides anime catalog entries identified as SPECIAL or OVA by AniList, and removes the separate Specials & OVAs section from anime detail pages. Regular TV episodes remain available.")
-                    .padding(.horizontal, 14)
             }
             .padding(.vertical, 16)
         }
@@ -4972,8 +4948,6 @@ private struct RuntimeFiltersSettingsView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                GlassSectionFooter("Movie runtime and TV episode runtimes are read from TMDB. A series is excluded if any reported episode runtime is under 20 minutes. Episode visibility is controlled once in Appearance > Detail Pages.")
-                    .padding(.horizontal, 14)
             }
             .padding(.vertical, 16)
         }

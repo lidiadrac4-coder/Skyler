@@ -322,7 +322,7 @@ private final class NextEpisodePreviewButton: UIButton {
 #endif
 
 final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate {
-    private struct PlayerSkinAppearance {
+    private struct PandoraPlayerAppearance {
         let primary: UIColor
         let secondary: UIColor
         let overlayBackground: UIColor
@@ -330,9 +330,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let menuBackground: UIColor
         let inactive: UIColor
 
-        /// Kitsune theme controls: gold icons/scrubber, cream text,
+        /// Fixed Pandora controls (Player Skin setting removed 2026-12-31): gold icons/scrubber, cream text,
         /// deep-indigo glass surfaces (no plain black/silver).
-        static let kitsuneAppearance = PlayerSkinAppearance(
+        static let pandora = PandoraPlayerAppearance(
             primary: UIColor(red: 0.91, green: 0.75, blue: 0.48, alpha: 1.0),
             secondary: UIColor(red: 0.98, green: 0.94, blue: 0.86, alpha: 1.0),
             overlayBackground: UIColor(red: 0.025, green: 0.035, blue: 0.095, alpha: 0.32),
@@ -341,14 +341,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             inactive: UIColor(red: 0.72, green: 0.72, blue: 0.82, alpha: 0.35)
         )
 
-        static let defaultAppearance = PlayerSkinAppearance(
-            primary: .white,
-            secondary: .white,
-            overlayBackground: UIColor(white: 0.0, alpha: 0.4),
-            centerButtonBackground: UIColor(white: 0.2, alpha: 0.5),
-            menuBackground: UIColor.black.withAlphaComponent(0.88),
-            inactive: UIColor.white.withAlphaComponent(0.3)
-        )
     }
 
     private struct PlayerOverlayMenuAction {
@@ -440,19 +432,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private var loadingIndicatorHostingController: UIHostingController<AnyView>?
     private var loadingIndicatorShouldBeVisible = false
 
-    private let playerSkinDecorationLayer: CAGradientLayer = {
-        let layer = CAGradientLayer()
-        layer.name = "playerSkinDecorationLayer"
-        layer.opacity = 0
-        return layer
-    }()
-    private var activePlayerSkin: MPVPlayerSkin = .defaultSkin
-    private var activePlayerSkinAppearance = PlayerSkinAppearance.defaultAppearance
-    private var activePlayerSkinSignature = ""
-    private var activePlayerSkinTintControlsOnly = false
-    private var activePlayerSkinAnimationsEnabled = MPVPlayerSkinSettings.defaultAnimationsEnabled
-    private var activePlayerSkinAnimationStyle: MPVPlayerSkinAnimationStyle = .glow
+    private let activePandoraAppearance = PandoraPlayerAppearance.pandora
     private var activePlayerLiquidGlassEnabled = false
+    private var hasAppliedFixedPandoraDesign = false
 
     private let controlsOverlayView: UIView = {
         let v = UIView()
@@ -4087,9 +4069,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #endif
         setupLayout()
         Logger.shared.breadcrumb("PlayerVC viewDidLoad setupLayout done")
-        Logger.shared.breadcrumb("PlayerVC viewDidLoad applyPlayerSkinIfNeeded begin")
-        applyPlayerSkinIfNeeded(force: true)
-        Logger.shared.breadcrumb("PlayerVC viewDidLoad applyPlayerSkinIfNeeded done")
+        Logger.shared.breadcrumb("PlayerVC viewDidLoad applyFixedPandoraPlayerDesign begin")
+        applyFixedPandoraPlayerDesign(force: true)
+        Logger.shared.breadcrumb("PlayerVC viewDidLoad applyFixedPandoraPlayerDesign done")
         updatePlayerTitle()
 
         castButton.addTarget(self, action: #selector(castCurrentStreamAutomatically), for: .touchUpInside)
@@ -4264,7 +4246,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         postPlayerInterfaceCoverage(covered: true)
         view.bringSubviewToFront(errorBanner)
         view.bringSubviewToFront(playerNoticeBanner)
-        refreshPlayerSkinDecorationAnimations()
         logVLCUIViewSnapshot("viewDidAppear")
         if let pendingPlaybackFailureAlert {
             self.pendingPlaybackFailureAlert = nil
@@ -4290,9 +4271,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 || isMovingFromParent))
         guard isExplicitlyClosing else {
             let restoreCoverage = { [weak self] in
-                guard let self, !self.isClosing, !self.isBeingDismissed,
-                      self.viewIfLoaded?.window != nil else { return }
-                self.postPlayerInterfaceCoverage(covered: true)
+                guard let self else { return }
+                if !self.isClosing, !self.isBeingDismissed,
+                   self.viewIfLoaded?.window != nil {
+                    self.postPlayerInterfaceCoverage(covered: true)
+                } else if self.viewIfLoaded?.window == nil {
+                    // The player really is gone (e.g. SwiftUI removed
+                    // the cover during rotation): release coverage or
+                    // the settings gear stays hidden for good
+                    // (user, 2026-12-31). A re-appear re-posts true.
+                    self.postPlayerInterfaceCoverage(covered: false)
+                }
             }
             if let transition = transitionCoordinator, transition.isAnimated {
                 transition.animate(alongsideTransition: nil) { _ in
@@ -4397,7 +4386,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             guard let self else { return }
             self.view.layoutIfNeeded()
             self.rendererRenderingLayoutDidChange()
-            self.refreshPlayerSkinDecorationAnimations()
             self.raisePlayerControlIconsAboveGlass()
             // Grace period: layout/PiP callbacks for the new size
             // can land just after the animation completes.
@@ -4450,7 +4438,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             rendererRenderingLayoutDidChange()
         }
 
-        playerSkinDecorationLayer.frame = controlsOverlayView.bounds
 
         CATransaction.commit()
 
@@ -5553,102 +5540,23 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
     }
 
-    private func archivedSkinColor(forKey key: String, fallback: UIColor) -> UIColor {
-        guard let data = ProfileSettingsStore.active.data(forKey: key),
-              let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: UIColor.self, from: data) else {
-            return fallback
-        }
-        return color
-    }
-
-    private func resolvedPlayerSkinAppearance(for skin: MPVPlayerSkin) -> PlayerSkinAppearance {
-        switch skin {
-        case .defaultSkin:
-            return .kitsuneAppearance
-        case .blackAndGold:
-            let gold = UIColor(red: 0.92, green: 0.73, blue: 0.27, alpha: 1.0)
-            return PlayerSkinAppearance(
-                primary: gold,
-                secondary: UIColor(red: 1.0, green: 0.91, blue: 0.61, alpha: 1.0),
-                overlayBackground: UIColor(red: 0.025, green: 0.018, blue: 0.006, alpha: 0.58),
-                centerButtonBackground: gold.withAlphaComponent(0.20),
-                menuBackground: UIColor(red: 0.035, green: 0.025, blue: 0.008, alpha: 0.94),
-                inactive: gold.withAlphaComponent(0.27)
-            )
-        case .prismatic:
-            let cyan = UIColor(red: 0.48, green: 0.94, blue: 1.0, alpha: 1.0)
-            return PlayerSkinAppearance(
-                primary: cyan,
-                secondary: UIColor(red: 0.98, green: 0.39, blue: 0.84, alpha: 1.0),
-                overlayBackground: UIColor(red: 0.045, green: 0.02, blue: 0.11, alpha: 0.55),
-                centerButtonBackground: UIColor(red: 0.38, green: 0.18, blue: 0.58, alpha: 0.48),
-                menuBackground: UIColor(red: 0.055, green: 0.025, blue: 0.12, alpha: 0.94),
-                inactive: UIColor.white.withAlphaComponent(0.26)
-            )
-        case .cyberpunk:
-            let cyan = UIColor(red: 0.10, green: 0.95, blue: 1.0, alpha: 1.0)
-            return PlayerSkinAppearance(
-                primary: cyan,
-                secondary: UIColor(red: 1.0, green: 0.18, blue: 0.72, alpha: 1.0),
-                overlayBackground: UIColor(red: 0.005, green: 0.018, blue: 0.07, alpha: 0.58),
-                centerButtonBackground: UIColor(red: 0.05, green: 0.42, blue: 0.52, alpha: 0.42),
-                menuBackground: UIColor(red: 0.01, green: 0.025, blue: 0.09, alpha: 0.95),
-                inactive: cyan.withAlphaComponent(0.25)
-            )
-        case .custom:
-            let primary = archivedSkinColor(
-                forKey: MPVPlayerSkinSettings.customPrimaryColorKey,
-                fallback: UIColor(red: 0.20, green: 0.86, blue: 1.0, alpha: 1.0)
-            )
-            let secondary = archivedSkinColor(
-                forKey: MPVPlayerSkinSettings.customSecondaryColorKey,
-                fallback: UIColor(red: 0.72, green: 0.31, blue: 1.0, alpha: 1.0)
-            )
-            return PlayerSkinAppearance(
-                primary: primary,
-                secondary: secondary,
-                overlayBackground: secondary.withAlphaComponent(0.20),
-                centerButtonBackground: primary.withAlphaComponent(0.30),
-                menuBackground: UIColor.black.withAlphaComponent(0.90),
-                inactive: primary.withAlphaComponent(0.25)
-            )
-        }
-    }
-
-    private func applyPlayerSkinIfNeeded(force: Bool = false) {
-        let defaults = ProfileSettingsStore.active
-        let selectedSkin = isMPVRenderer ? MPVPlayerSkinSettings.selected(defaults: defaults) : .defaultSkin
-        let primaryDataHash = defaults.data(forKey: MPVPlayerSkinSettings.customPrimaryColorKey)?.hashValue ?? 0
-        let secondaryDataHash = defaults.data(forKey: MPVPlayerSkinSettings.customSecondaryColorKey)?.hashValue ?? 0
-        let animationsEnabled = MPVPlayerSkinSettings.animationsEnabled(defaults: defaults)
-        let tintControlsOnly = false
-        // Pandora liquid-glass player controls (gold-lined glass
-        // top/bottom/centre/progress surfaces).
+    /// Fixed approved Pandora design. There is no Player Skin
+    /// setting any more (removed 2026-12-31): every playback uses
+    /// these colours/surfaces regardless of stale stored values.
+    private func applyFixedPandoraPlayerDesign(force: Bool = false) {
+        guard force || !hasAppliedFixedPandoraDesign else { return }
+        hasAppliedFixedPandoraDesign = true
         let liquidGlassEnabled = true
-        let animationStyle = MPVPlayerSkinSettings.animationStyle(for: selectedSkin, defaults: defaults)
-        let signature = "pandora|\(selectedSkin.rawValue)|\(primaryDataHash)|\(secondaryDataHash)|\(animationsEnabled)|\(tintControlsOnly)|\(animationStyle.rawValue)"
-        guard force || signature != activePlayerSkinSignature else { return }
-
-        activePlayerSkinSignature = signature
-        activePlayerSkin = selectedSkin
-        activePlayerSkinTintControlsOnly = tintControlsOnly
-        activePlayerSkinAnimationsEnabled = animationsEnabled
         activePlayerLiquidGlassEnabled = liquidGlassEnabled
-        activePlayerSkinAnimationStyle = animationStyle
-        activePlayerSkinAppearance = .kitsuneAppearance
-        let appearance = activePlayerSkinAppearance
+        let appearance = activePandoraAppearance
 
-        controlsOverlayView.backgroundColor = liquidGlassEnabled
-            ? .clear
-            : (tintControlsOnly
-                ? PlayerSkinAppearance.defaultAppearance.overlayBackground
-                : appearance.overlayBackground)
+        controlsOverlayView.backgroundColor = .clear
         updatePlayerLiquidGlassEffects()
         centerPlayPauseButton.tintColor = appearance.primary
         centerPlayPauseButton.backgroundColor = liquidGlassEnabled ? .clear : appearance.centerButtonBackground
         centerPlayPauseButton.layer.shadowColor = appearance.primary.cgColor
-        centerPlayPauseButton.layer.shadowOpacity = selectedSkin == .defaultSkin ? 0 : 0.38
-        centerPlayPauseButton.layer.shadowRadius = selectedSkin == .defaultSkin ? 0 : 10
+        centerPlayPauseButton.layer.shadowOpacity = 0
+        centerPlayPauseButton.layer.shadowRadius = 0
         centerPlayPauseButton.layer.shadowOffset = .zero
 
         var themedButtons = [
@@ -5670,22 +5578,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             : appearance.primary.withAlphaComponent(0.35)
 #if !os(tvOS)
         if var configuration = skipButton.configuration {
-            configuration.baseBackgroundColor = selectedSkin == .defaultSkin ? appearance.primary : appearance.secondary
+            configuration.baseBackgroundColor = appearance.primary
             configuration.baseForegroundColor = .black
             skipButton.configuration = configuration
         }
         if var configuration = nextEpisodeButton.configuration {
-            configuration.baseBackgroundColor = selectedSkin == .defaultSkin
-                ? UIColor.white.withAlphaComponent(0.2)
-                : appearance.primary.withAlphaComponent(0.22)
-            configuration.baseForegroundColor = selectedSkin == .defaultSkin ? .white : appearance.primary
+            configuration.baseBackgroundColor = UIColor.white.withAlphaComponent(0.2)
+            configuration.baseForegroundColor = .white
             nextEpisodeButton.configuration = configuration
         }
         if var configuration = skip85sButton.configuration {
-            configuration.baseBackgroundColor = selectedSkin == .defaultSkin
-                ? UIColor.white.withAlphaComponent(0.2)
-                : appearance.secondary.withAlphaComponent(0.22)
-            configuration.baseForegroundColor = selectedSkin == .defaultSkin ? .white : appearance.primary
+            configuration.baseBackgroundColor = UIColor.white.withAlphaComponent(0.2)
+            configuration.baseForegroundColor = .white
             skip85sButton.configuration = configuration
         }
         brightnessSlider.minimumTrackTintColor = appearance.primary
@@ -5699,15 +5603,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #endif
         playerTitleLabel.textColor = appearance.primary
         speedIndicatorLabel.textColor = appearance.primary
-        speedIndicatorLabel.backgroundColor = selectedSkin == .defaultSkin
-            ? UIColor(white: 0.2, alpha: 0.8)
-            : appearance.secondary.withAlphaComponent(0.24)
+        speedIndicatorLabel.backgroundColor = UIColor(white: 0.2, alpha: 0.8)
         overlayMenuPanelView.backgroundColor = appearance.menuBackground
-        overlayMenuPanelView.layer.borderColor = appearance.primary.withAlphaComponent(selectedSkin == .defaultSkin ? 0.12 : 0.22).cgColor
+        overlayMenuPanelView.layer.borderColor = appearance.primary.withAlphaComponent(0.12).cgColor
         overlayMenuTitleLabel.textColor = appearance.primary
-        applyKitsunePlayerChrome(appearance: appearance, liquidGlassEnabled: liquidGlassEnabled)
+        applyPandoraPlayerChrome(appearance: appearance, liquidGlassEnabled: liquidGlassEnabled)
 
-        configurePlayerSkinDecoration(animationsEnabled: animationsEnabled)
         if progressHostingController != nil {
             progressHostingController?.willMove(toParent: nil)
             progressHostingController?.view.removeFromSuperview()
@@ -5786,7 +5687,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         raiseIconAboveGlass(in: button)
     }
 
-    private func applyKitsunePlayerChrome(appearance: PlayerSkinAppearance, liquidGlassEnabled: Bool) {
+    private func applyPandoraPlayerChrome(appearance: PandoraPlayerAppearance, liquidGlassEnabled: Bool) {
         let kitsune = liquidGlassEnabled
         let gold = kitsuneGold
         let cream = kitsuneCream
@@ -5889,7 +5790,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         speedIndicatorLabel.textColor = cream
         speedIndicatorLabel.backgroundColor = kitsune
             ? kitsuneIndigo.withAlphaComponent(0.18)
-            : (activePlayerSkin == .defaultSkin ? UIColor(white: 0.2, alpha: 0.8) : appearance.secondary.withAlphaComponent(0.24))
+            : UIColor(white: 0.2, alpha: 0.8)
         speedIndicatorLabel.layer.borderWidth = 1
         speedIndicatorLabel.layer.borderColor = lining.cgColor
         speedIndicatorLabel.layer.masksToBounds = true
@@ -6018,6 +5919,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         speedButton.setImage(nil, for: .normal)
         speedButton.setTitle(text, for: .normal)
         speedButton.accessibilityLabel = "Playback speed, \(text)"
+    } else {
+        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        speedButton.setImage(UIImage(systemName: "hare.fill", withConfiguration: cfg), for: .normal)
+        speedButton.setTitle(nil, for: .normal)
+        speedButton.accessibilityLabel = "Playback speed"
     }
 
     /// Performance gauge reflects the overlay on/off setting:
@@ -6029,6 +5935,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         performanceOverlayButton.tintColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.55)
         performanceOverlayButton.backgroundColor = .clear
         performanceCaptionLabel.textColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.9)
+    } else {
+        performanceOverlayButton.tintColor = enabled ? .systemGreen : .white
+        performanceOverlayButton.backgroundColor = .clear
         performanceOverlayButton.accessibilityValue = enabled ? "On" : "Off"
     }
 
@@ -6109,108 +6018,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 bottomControlsGlassView.isHidden = true
             }
         }
-    }
-
-    private func configurePlayerSkinDecoration(animationsEnabled: Bool) {
-        let layer = playerSkinDecorationLayer
-        layer.removeAllAnimations()
-        layer.frame = controlsOverlayView.bounds
-        layer.type = .axial
-        layer.startPoint = CGPoint(x: 0, y: 0)
-        layer.endPoint = CGPoint(x: 1, y: 1)
-        layer.locations = [0, 0.5, 1]
-        layer.isHidden = true
-
-        layer.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
-        layer.opacity = 0
-        return
-
-        let primary = activePlayerSkinAppearance.primary
-        let secondary = activePlayerSkinAppearance.secondary
-        let animate = animationsEnabled && !UIAccessibility.isReduceMotionEnabled
-        switch activePlayerSkinAnimationStyle {
-        case .glow:
-            layer.colors = [UIColor.clear.cgColor, primary.withAlphaComponent(0.10).cgColor, UIColor.clear.cgColor]
-            layer.opacity = 0.85
-            if animate {
-                let pulse = CABasicAnimation(keyPath: "opacity")
-                pulse.fromValue = 0.42
-                pulse.toValue = 0.9
-                pulse.duration = 2.8
-                pulse.autoreverses = true
-                pulse.repeatCount = .infinity
-                layer.add(pulse, forKey: "skin.glow")
-            }
-        case .spectrum:
-            let a = primary.withAlphaComponent(0.14).cgColor
-            let b = UIColor(red: 0.50, green: 0.22, blue: 1.0, alpha: 0.13).cgColor
-            let c = secondary.withAlphaComponent(0.15).cgColor
-            layer.colors = [a, b, c]
-            layer.opacity = 1
-            if animate {
-                let colors = CAKeyframeAnimation(keyPath: "colors")
-                colors.values = [[a, b, c], [c, a, b], [b, c, a], [a, b, c]]
-                colors.duration = 5.5
-                colors.repeatCount = .infinity
-                layer.add(colors, forKey: "skin.spectrum")
-            }
-        case .sweep:
-            layer.startPoint = CGPoint(x: 0.5, y: 0)
-            layer.endPoint = CGPoint(x: 0.5, y: 1)
-            layer.colors = [
-                UIColor.clear.cgColor,
-                primary.withAlphaComponent(0.05).cgColor,
-                primary.withAlphaComponent(0.22).cgColor,
-                secondary.withAlphaComponent(0.16).cgColor,
-                UIColor.clear.cgColor
-            ]
-            layer.locations = [-0.35, -0.18, 0, 0.18, 0.35]
-            layer.opacity = 1
-            if animate {
-                let sweep = CABasicAnimation(keyPath: "locations")
-                sweep.fromValue = [-0.35, -0.18, 0, 0.18, 0.35]
-                sweep.toValue = [0.65, 0.82, 1.0, 1.18, 1.35]
-                sweep.duration = 3.8
-                sweep.repeatCount = .infinity
-                sweep.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                layer.add(sweep, forKey: "skin.sweep")
-            }
-        case .aurora:
-            layer.colors = [primary.withAlphaComponent(0.16).cgColor, UIColor.clear.cgColor, secondary.withAlphaComponent(0.16).cgColor]
-            layer.opacity = 1
-            if animate {
-                let start = CAKeyframeAnimation(keyPath: "startPoint")
-                start.values = [
-                    NSValue(cgPoint: CGPoint(x: 0, y: 0)),
-                    NSValue(cgPoint: CGPoint(x: 0.35, y: 0.2)),
-                    NSValue(cgPoint: CGPoint(x: 0.1, y: 0.45)),
-                    NSValue(cgPoint: CGPoint(x: 0, y: 0))
-                ]
-                start.duration = 7
-                start.repeatCount = .infinity
-                start.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                layer.add(start, forKey: "skin.auroraStart")
-
-                let end = CAKeyframeAnimation(keyPath: "endPoint")
-                end.values = [
-                    NSValue(cgPoint: CGPoint(x: 1, y: 1)),
-                    NSValue(cgPoint: CGPoint(x: 0.65, y: 0.8)),
-                    NSValue(cgPoint: CGPoint(x: 0.9, y: 0.55)),
-                    NSValue(cgPoint: CGPoint(x: 1, y: 1))
-                ]
-                end.duration = 7
-                end.repeatCount = .infinity
-                end.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                layer.add(end, forKey: "skin.auroraEnd")
-            }
-        }
-    }
-
-    private func refreshPlayerSkinDecorationAnimations() {
-        guard isMPVRenderer,
-              activePlayerSkin != .defaultSkin,
-              !activePlayerSkinTintControlsOnly else { return }
-        configurePlayerSkinDecoration(animationsEnabled: activePlayerSkinAnimationsEnabled)
     }
 
     private func setupLayout() {
@@ -6294,7 +6101,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
         videoContainer.addSubview(dimmingView)
         videoContainer.addSubview(controlsOverlayView)
-        controlsOverlayView.layer.insertSublayer(playerSkinDecorationLayer, at: 0)
         videoContainer.addSubview(loadingIndicator)
         view.addSubview(errorBanner)
         view.addSubview(playerNoticeBanner)
@@ -6685,8 +6491,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private func configureSeekButtons() {
         let seconds = Int(playerSeekSeconds.rounded())
+        let cfg = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+        let backwardImage = UIImage(systemName: "gobackward.\(seconds)", withConfiguration: cfg)
+            ?? UIImage(systemName: "gobackward", withConfiguration: cfg)
+            ?? UIImage(systemName: "backward.fill", withConfiguration: cfg)
+        let forwardImage = UIImage(systemName: "goforward.\(seconds)", withConfiguration: cfg)
+            ?? UIImage(systemName: "goforward", withConfiguration: cfg)
+            ?? UIImage(systemName: "forward.fill", withConfiguration: cfg)
         skipBackwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: false), for: .normal)
         skipForwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: true), for: .normal)
+    } else {
+        skipBackwardButton.setImage(backwardImage, for: .normal)
+        skipForwardButton.setImage(forwardImage, for: .normal)
         skipBackwardButton.accessibilityLabel = "Seek Back \(seconds) Seconds"
         skipForwardButton.accessibilityLabel = "Seek Forward \(seconds) Seconds"
     }
@@ -8593,7 +8409,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
         let kitsuneMenu = true
         overlayMenuGlassView.isHidden = !kitsuneMenu
-        overlayMenuPanelView.backgroundColor = kitsuneMenu ? .clear : activePlayerSkinAppearance.menuBackground
+        overlayMenuPanelView.backgroundColor = kitsuneMenu ? .clear : activePandoraAppearance.menuBackground
         for section in sections {
             if let title = section.title, !title.isEmpty {
                 let label = UILabel()
@@ -14016,7 +13832,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             return
         }
         Logger.shared.log("[PlayerVC.Settings] UserDefaults changed; evaluating in-app player subtitle mode", type: "Player")
-        applyPlayerSkinIfNeeded()
+        applyFixedPandoraPlayerDesign()
         configureSeekButtons()
         subtitleModel.reloadStyleSettingsFromDefaults(preservingVisibility: true)
         if isVLCPlayer {
@@ -14062,7 +13878,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             : (CastMediaPolicy.usesCustomReceiver
                 ? "Cast to Google Cast devices, including streams requiring provider authentication."
                 : "Use LG webOS for authenticated streams, MKV and local files; Chromecast supports directly accessible HLS, DASH, MP4 and WebM streams.")
-        let castTint = activePlayerSkinAppearance.primary
+        let castTint = activePandoraAppearance.primary
         castButton.tintColor = castButton.isEnabled ? castTint : castTint.withAlphaComponent(0.35)
     }
 
@@ -14704,7 +14520,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             let primaryColor: Color
             let secondaryColor: Color
             let inactiveColor: Color
-            let defaultSkin: Bool
             let kitsuneStyle: Bool
             var onEditingChanged: (Bool) -> Void
             var body: some View {
@@ -14715,7 +14530,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                     // Other themes/skins keep their appearance colours.
                     activeFillColor: primaryColor,
                     fillColor: kitsuneStyle ? primaryColor : secondaryColor,
-                    textColor: kitsuneStyle ? secondaryColor : primaryColor.opacity(defaultSkin ? 0.7 : 0.78),
+                    textColor: kitsuneStyle ? secondaryColor : primaryColor.opacity(0.7),
                     emptyColor: kitsuneStyle ? Color(red: 0.10, green: 0.11, blue: 0.24).opacity(0.55) : inactiveColor,
                     height: 33,
                     durationKnown: model.durationIsKnown,
@@ -14743,10 +14558,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             model: progressModel,
             showRemainingTime: showRemainingTime,
             preciseAdjustment: preciseAdjustment,
-            primaryColor: Color(activePlayerSkinAppearance.primary),
-            secondaryColor: Color(activePlayerSkinAppearance.secondary),
-            inactiveColor: Color(activePlayerSkinAppearance.inactive),
-            defaultSkin: activePlayerSkin == .defaultSkin,
+            primaryColor: Color(activePandoraAppearance.primary),
+            secondaryColor: Color(activePandoraAppearance.secondary),
+            inactiveColor: Color(activePandoraAppearance.inactive),
             kitsuneStyle: true,
             onEditingChanged: { [weak self] editing in
                 guard let self = self else { return }
@@ -16257,9 +16071,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 extension PlayerViewController: UIAdaptivePresentationControllerDelegate {
     func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
         guard isPlayerPresentation(presentationController) else { return true }
-        // Adaptive dismissal must never win against a rotation.
-        if isInSizeTransition, !isClosing { return false }
-        return !PlayerPlaybackLockSettings.isLocked()
+        // Adaptive dismissal must never close the player: not on
+        // rotation, not on a size-class change, not ever. The
+        // close button (and lock rules) are the only way out.
+        return isClosing
     }
 
     func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
@@ -17707,7 +17522,6 @@ extension PlayerViewController: PiPControllerDelegate {
         logVLCForegroundSnapshot("will-enter-foreground notification")
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.refreshPlayerSkinDecorationAnimations()
             self.logVLCForegroundSnapshot("will-enter-foreground async start")
 #if !os(tvOS)
             if self.supportsSharedPlayerControls {
@@ -17751,7 +17565,6 @@ extension PlayerViewController: PiPControllerDelegate {
             self.markBackgroundRecoveryForegrounded(source: "did-become-active")
             self.cancelPendingMPVAppExitPictureInPictureStart(reason: "did-become-active")
             self.clearMPVAppExitPictureInPictureSuppression(reason: "did-become-active")
-            self.refreshPlayerSkinDecorationAnimations()
             if self.isVLCPlayer {
                 self.logVLCForegroundSnapshot("did-become-active")
                 self.scheduleVLCForegroundSnapshots("did-become-active followup", delays: [0.10, 0.75, 2.00])

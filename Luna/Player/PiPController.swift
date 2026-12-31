@@ -190,6 +190,8 @@ final class PiPController: NSObject {
         let wasActive = pipController?.isPictureInPictureActive ?? false
         let wasPossible = pipController?.isPictureInPicturePossible ?? false
         isStartRequestPending = false
+        // No session, no stop call, no log (see above).
+        guard wasActive || wasPending else { return }
         Logger.shared.log("[PiPController] stop requested source=\(source) active=\(wasActive) possible=\(wasPossible) pending=\(wasPending) layer={\(layerSnapshot())}", type: "MPV")
         pipController?.stopPictureInPicture()
     }
@@ -207,10 +209,15 @@ final class PiPController: NSObject {
         // layer hidden behind the GPU surface) is retired silently:
         // it is not a PiP lifecycle event and must not spam the
         // trace or, worse, drive AVKit stop/restore callbacks.
-        Logger.shared.log(
-            "[PiPController] invalidating replacement reason=\(reason) loadGeneration=\(playbackLoadGeneration) attemptID=\(transitionAttemptID) active=\(wasActive) possible=\(pipController?.isPictureInPicturePossible ?? false) pending=\(wasPending) layer={\(layerSnapshot())}",
-            type: (wasActive || wasPending) ? "PiPTrace" : "MPV"
-        )
+        // Only a real PiP session is a lifecycle event. Logging the
+        // never-started case spammed every playback (user,
+        // 2026-12-31: active=false pending=false).
+        if wasActive || wasPending {
+            Logger.shared.log(
+                "[PiPController] invalidating replacement reason=\(reason) loadGeneration=\(playbackLoadGeneration) attemptID=\(transitionAttemptID) active=\(wasActive) possible=\(pipController?.isPictureInPicturePossible ?? false) pending=\(wasPending) layer={\(layerSnapshot())}",
+                type: "PiPTrace"
+            )
+        }
         isStartRequestPending = false
         pictureInPictureWillStartSequence &+= 1
         callbackTransitionAttemptID = nil

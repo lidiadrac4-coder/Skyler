@@ -197,10 +197,6 @@ final class PlayerSettingsStore: ObservableObject {
     }
 
 
-    @Published var mpvPlayerSkin: MPVPlayerSkin {
-        didSet { profileStore.set(mpvPlayerSkin.rawValue, forKey: MPVPlayerSkinSettings.skinKey) }
-    }
-
     @Published var mpvPerformanceOverlayEnabled: Bool {
         didSet { profileStore.set(mpvPerformanceOverlayEnabled, forKey: "mpvPerformanceOverlayEnabled") }
     }
@@ -455,7 +451,6 @@ final class PlayerSettingsStore: ObservableObject {
         let neuralUpscalerTVRaw = store.string(forKey: "mpvNeuralUpscalerTV") ?? MPVNeuralUpscaler.defaultUpscaler.rawValue
         self.mpvNeuralUpscalerTV = MPVNeuralUpscaler(rawValue: neuralUpscalerTVRaw) ?? .defaultUpscaler
         self.mpvUpscalingTargetTV = MPVTVUpscalingTarget.selected(defaults: store)
-        self.mpvPlayerSkin = MPVPlayerSkinSettings.selected(defaults: store)
         self.mpvPerformanceOverlayEnabled = store.bool(forKey: "mpvPerformanceOverlayEnabled")
         self.mpvAppExitPictureInPictureEnabled = store.bool(forKey: "mpvAppExitPictureInPictureEnabled")
         self.mpvPictureInPictureEnabled = store.object(forKey: "mpvPictureInPictureEnabled") as? Bool ?? false
@@ -566,7 +561,6 @@ enum PlayerSettingsSearchTarget: String, Hashable {
     case comfortAudio
     case comfortAudioApplyToAll
     case inlineFrameRate
-    case playerSkin
 
     var anchorID: String {
         "player-settings-search-\(rawValue)"
@@ -747,318 +741,9 @@ enum PlayerSettingsSearchTarget: String, Hashable {
              .externalPlayer,
              .inAppPlayer,
              .preferDownloadedEpisodes,
-             .mpvSettings,
-             .playerSkin:
+             .mpvSettings:
             return nil
         }
-    }
-}
-
-private struct MPVPlayerSkinSettingsView: View {
-    @Binding var selection: MPVPlayerSkin
-    @AppStorage(MPVPlayerSkinSettings.customPrimaryColorKey) private var customPrimaryColorData = Data()
-    @AppStorage(MPVPlayerSkinSettings.customSecondaryColorKey) private var customSecondaryColorData = Data()
-    @AppStorage(MPVPlayerSkinSettings.animationsEnabledKey) private var animationsEnabled = MPVPlayerSkinSettings.defaultAnimationsEnabled
-    @AppStorage(MPVPlayerSkinSettings.tintControlsOnlyKey) private var tintControlsOnly = MPVPlayerSkinSettings.defaultTintControlsOnly
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var animationPhase = false
-    @State private var animationStyle: MPVPlayerSkinAnimationStyle = .glow
-
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: isTvOS ? 280 : 150, maximum: isTvOS ? 340 : 240), spacing: isTvOS ? 24 : 12)]
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 22) {
-                LunaScrollingPageHeading("Player Skin")
-                playerPreview(for: selection, style: animationStyle, large: true, animated: true)
-                    .frame(maxWidth: isTvOS ? 640 : 440)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-
-                GlassSection(header: "Presets") {
-                    LazyVGrid(columns: columns, spacing: isTvOS ? 24 : 12) {
-                        ForEach(MPVPlayerSkin.allCases) { skin in
-                            skinButton(skin)
-                        }
-                    }
-                    .padding(12)
-                }
-
-                if selection == .custom {
-                    GlassSection(header: "Custom Colors") {
-                        VStack(spacing: 0) {
-#if !os(tvOS)
-                            GlassDetailRow(title: "Primary Color", subtitle: "Icons, progress, and the main control glow.") {
-                                ColorPicker("", selection: customColorBinding(
-                                    data: $customPrimaryColorData,
-                                    fallback: UIColor(red: 0.20, green: 0.86, blue: 1.00, alpha: 1.00)
-                                ))
-                                .labelsHidden()
-                            }
-                            GlassDivider(leadingInset: 16)
-                            GlassDetailRow(title: "Secondary Color", subtitle: "Overlay accents and supporting controls.") {
-                                ColorPicker("", selection: customColorBinding(
-                                    data: $customSecondaryColorData,
-                                    fallback: UIColor(red: 0.72, green: 0.31, blue: 1.00, alpha: 1.00)
-                                ))
-                                .labelsHidden()
-                            }
-#else
-                            GlassDetailRow(title: "Custom Colors", subtitle: "Custom color editing is available in Luna on iPhone and iPad.") {
-                                EmptyView()
-                            }
-#endif
-                        }
-                    }
-                }
-
-                if selection != .defaultSkin {
-                    GlassSection(header: "Coloring") {
-                        GlassDetailRow(title: "Tint Controls Only", subtitle: "Color the buttons and menus but keep the standard dark player background.") {
-                            Toggle("", isOn: $tintControlsOnly)
-                                .labelsHidden()
-                                .tint(KitsuneVisualTheme.kitsune.accent)
-                        }
-                    }
-                }
-
-                GlassSection(header: "Motion") {
-                    VStack(spacing: 0) {
-                        GlassDetailRow(title: "Skin Animations", subtitle: "Use subtle glows and color movement in animated skins.") {
-                            Toggle("", isOn: $animationsEnabled)
-                                .labelsHidden()
-                                .tint(KitsuneVisualTheme.kitsune.accent)
-                        }
-                        if animationsEnabled && selection != .defaultSkin {
-                            GlassDivider(leadingInset: 16)
-                            GlassDetailRow(title: "Animation Style", subtitle: animationStyle.settingsDescription) {
-                                Picker("", selection: $animationStyle) {
-                                    ForEach(MPVPlayerSkinAnimationStyle.allCases) { style in
-                                        Text(style.displayName).tag(style)
-                                    }
-                                }
-                                .playerSettingsMenuStyle()
-                            }
-                        }
-                    }
-                }
-                GlassSectionFooter("Reduce Motion always disables skin animation.")
-            }
-            .padding(.top, 16)
-            .padding(.bottom, 32)
-            .frame(maxWidth: isTvOS ? 1080 : 640)
-            .frame(maxWidth: .infinity)
-        }
-        .lunaPageTitle("Player Skin")
-        .lunaHideScrollIndicators()
-        .background(SettingsGradientBackground().ignoresSafeArea())
-        .lunaDarkToolbar()
-        .onAppear {
-            animationStyle = MPVPlayerSkinSettings.animationStyle(for: selection)
-            startPreviewAnimationIfNeeded()
-        }
-        .onChangeComp(of: animationsEnabled) { _, enabled in
-            if enabled {
-                startPreviewAnimationIfNeeded()
-            } else {
-                stopPreviewAnimation()
-            }
-        }
-        .onChangeComp(of: reduceMotion) { _, reduced in
-            if reduced { stopPreviewAnimation() } else { startPreviewAnimationIfNeeded() }
-        }
-        .onChangeComp(of: selection) { _, newSkin in
-            animationStyle = MPVPlayerSkinSettings.animationStyle(for: newSkin)
-        }
-        .onChangeComp(of: animationStyle) { _, newStyle in
-            MPVPlayerSkinSettings.setAnimationStyle(newStyle, for: selection)
-            startPreviewAnimationIfNeeded()
-        }
-        .onDisappear {
-            stopPreviewAnimation()
-        }
-    }
-
-    private func startPreviewAnimationIfNeeded() {
-        guard animationsEnabled, !reduceMotion, !animationPhase else { return }
-        withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-            animationPhase = true
-        }
-    }
-
-    private func stopPreviewAnimation() {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            animationPhase = false
-        }
-    }
-
-    private func skinButton(_ skin: MPVPlayerSkin) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selection = skin
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                playerPreview(for: skin, style: MPVPlayerSkinSettings.animationStyle(for: skin), large: false, animated: false)
-                HStack(spacing: 6) {
-                    Text(skin.displayName)
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if selection == skin {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(primaryColor(for: skin))
-                    }
-                }
-                Text(skin.settingsDescription)
-                    .font(.caption2)
-                    .foregroundColor(.white.opacity(0.58))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(10)
-#if !os(tvOS)
-            .background(
-                // Real liquid glass; single gold lining inside the
-                // glass. Selection reads from the stronger tint +
-                // checkmark (no second stroke overlay).
-                LunaLiquidGlassSurface(
-                    shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
-                    tint: Color(red: 0.07, green: 0.08, blue: 0.20)
-                        .opacity(selection == skin ? 0.52 : 0.30),
-                    interactive: true
-                )
-            )
-#endif
-        }
-#if os(tvOS)
-        .buttonStyle(TVGlassRowButtonStyle())
-#else
-        .buttonStyle(.plain)
-#endif
-    }
-
-    private func playerPreview(for skin: MPVPlayerSkin, style: MPVPlayerSkinAnimationStyle, large: Bool, animated: Bool) -> some View {
-        let primary = primaryColor(for: skin)
-        let secondary = secondaryColor(for: skin)
-        let shouldAnimate = animated && animationsEnabled && !reduceMotion && skin != .defaultSkin
-        let drifting = shouldAnimate && animationPhase && style == .aurora
-        return ZStack {
-            LinearGradient(
-                colors: previewBackgroundColors(for: skin),
-                startPoint: drifting ? .topTrailing : .topLeading,
-                endPoint: drifting ? .bottomLeading : .bottomTrailing
-            )
-
-            if style == .spectrum {
-                AngularGradient(colors: [primary, .purple, secondary, .cyan, primary], center: .center)
-                    .opacity(shouldAnimate && animationPhase ? 0.22 : 0.12)
-                    .hueRotation(.degrees(shouldAnimate && animationPhase ? 55 : 0))
-            } else if style == .sweep {
-                LinearGradient(colors: [.clear, primary.opacity(0.24), .clear, secondary.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
-                    .offset(y: shouldAnimate && animationPhase ? (large ? 44 : 18) : (large ? -44 : -18))
-            } else if style == .aurora {
-                LinearGradient(colors: [primary.opacity(0.22), .clear, secondary.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(shouldAnimate && animationPhase ? 0.9 : 0.5)
-            }
-
-            VStack(spacing: large ? 16 : 8) {
-                HStack {
-                    Image(systemName: "xmark")
-                    Spacer()
-                    Text("Luna Player")
-                        .font(large ? .caption.weight(.semibold) : .system(size: 7, weight: .semibold))
-                    Spacer()
-                    Image(systemName: "captions.bubble")
-                }
-                .foregroundColor(primary)
-
-                HStack(spacing: large ? 28 : 12) {
-                    Image(systemName: "gobackward.10")
-                    Image(systemName: "play.fill")
-                        .font(large ? .title2 : .caption)
-                        .padding(large ? 14 : 7)
-                        .background(LunaLiquidGlassSurface(shape: Circle(), tint: secondary.opacity(0.28), realGlass: true))
-                        .shadow(color: primary.opacity(shouldAnimate && animationPhase ? 0.75 : 0.30), radius: shouldAnimate && animationPhase ? 12 : 4)
-                    Image(systemName: "goforward.10")
-                }
-                .foregroundColor(primary)
-
-                Capsule()
-                    .fill(Color.white.opacity(0.18))
-                    .frame(height: large ? 4 : 2)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(LinearGradient(colors: [primary, secondary], startPoint: .leading, endPoint: .trailing))
-                            .frame(maxWidth: .infinity)
-                            .scaleEffect(x: 0.58, anchor: .leading)
-                    }
-            }
-            .padding(large ? 18 : 9)
-        }
-        .frame(height: large ? 178 : 84)
-        .clipShape(RoundedRectangle(cornerRadius: large ? 20 : 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: large ? 20 : 10, style: .continuous)
-                .stroke(primary.opacity(0.28), lineWidth: 1)
-        )
-    }
-
-    private func primaryColor(for skin: MPVPlayerSkin) -> Color {
-        switch skin {
-        case .defaultSkin: return .white
-        case .blackAndGold: return Color(red: 0.92, green: 0.73, blue: 0.27)
-        case .prismatic: return Color(red: 0.48, green: 0.94, blue: 1.00)
-        case .cyberpunk: return Color(red: 0.10, green: 0.95, blue: 1.00)
-        case .custom:
-            return storedColor(customPrimaryColorData, fallback: UIColor(red: 0.20, green: 0.86, blue: 1.00, alpha: 1.00))
-        }
-    }
-
-    private func secondaryColor(for skin: MPVPlayerSkin) -> Color {
-        switch skin {
-        case .defaultSkin: return .white
-        case .blackAndGold: return Color(red: 1.00, green: 0.91, blue: 0.61)
-        case .prismatic: return Color(red: 0.98, green: 0.39, blue: 0.84)
-        case .cyberpunk: return Color(red: 1.00, green: 0.18, blue: 0.72)
-        case .custom:
-            return storedColor(customSecondaryColorData, fallback: UIColor(red: 0.72, green: 0.31, blue: 1.00, alpha: 1.00))
-        }
-    }
-
-    private func previewBackgroundColors(for skin: MPVPlayerSkin) -> [Color] {
-        switch skin {
-        case .defaultSkin: return [.black.opacity(0.96), Color(white: 0.12)]
-        case .blackAndGold: return [.black, Color(red: 0.16, green: 0.11, blue: 0.02)]
-        case .prismatic: return [Color(red: 0.05, green: 0.03, blue: 0.13), Color(red: 0.17, green: 0.04, blue: 0.20), Color(red: 0.02, green: 0.13, blue: 0.18)]
-        case .cyberpunk: return [Color(red: 0.01, green: 0.03, blue: 0.10), Color(red: 0.10, green: 0.01, blue: 0.14)]
-        case .custom: return [.black, secondaryColor(for: skin).opacity(0.24)]
-        }
-    }
-
-    private func storedColor(_ data: Data, fallback: UIColor) -> Color {
-        guard !data.isEmpty,
-              let color = try? PortableColorArchive.color(from: data) else {
-            return Color(fallback)
-        }
-        return Color(color)
-    }
-
-    private func customColorBinding(data: Binding<Data>, fallback: UIColor) -> Binding<Color> {
-        Binding(
-            get: { storedColor(data.wrappedValue, fallback: fallback) },
-            set: { color in
-                let uiColor = UIColor(color)
-                if let archived = try? PortableColorArchive.data(for: uiColor, requiringSecureCoding: false) {
-                    data.wrappedValue = archived
-                }
-            }
-        )
     }
 }
 
@@ -1192,7 +877,7 @@ struct PlayerSettingsView: View {
                 VStack(spacing: 8) {
                     GlassSection(header: isTvOS ? "Playback Defaults" : "Default Player") {
                         VStack(spacing: 0) {
-                            GlassDetailRow(title: "Default Playback Speed", subtitle: "Speed used when a video starts.") {
+                            GlassDetailRow(title: "Default Playback Speed") {
                                 Picker("", selection: $store.defaultPlaybackSpeed) {
                                     ForEach(playbackSpeedOptions, id: \.self) { speed in
                                         Text(formatSpeed(speed)).tag(speed)
@@ -1204,7 +889,7 @@ struct PlayerSettingsView: View {
 
 #if os(iOS)
                             GlassDivider(leadingInset: 16)
-                            GlassDetailRow(title: String(format: "Hold Speed: %.1fx", store.holdSpeed), subtitle: "Value of long-press speed playback in the player.") {
+                            GlassDetailRow(title: String(format: "Hold Speed: %.1fx", store.holdSpeed)) {
                                 Stepper("", value: $store.holdSpeed, in: 0.1...3, step: 0.1)
                                     .labelsHidden()
                             }
@@ -1213,7 +898,7 @@ struct PlayerSettingsView: View {
 
                             #if os(iOS)
                             GlassDivider(leadingInset: 16)
-                            GlassDetailRow(title: "Force Landscape", subtitle: "Force landscape orientation in the video player.") {
+                            GlassDetailRow(title: "Force Landscape") {
                                 Toggle("", isOn: $store.landscapeOnly)
                                     .labelsHidden()
                                     .tint(accent)
@@ -1224,16 +909,13 @@ struct PlayerSettingsView: View {
                     }
                     .disabled(defaultPlayerSettingsDisabled)
 
-                    GlassSectionFooter(isTvOS
-                        ? "Starts each video at this speed in MPV and AVPlayer."
-                        : "This setting works exclusively with the Default media player.")
                 }
 
                 VStack(spacing: 8) {
                     GlassSection {
                         VStack(spacing: 0) {
 #if os(macOS)
-                        GlassDetailRow(title: "Media Player", subtitle: "Use an installed Mac player for compatible streams. Requests that need Luna remain in the app.") {
+                        GlassDetailRow(title: "Media Player") {
                             Picker("", selection: $macExternalPlayer) {
                                 Text("Luna").tag("")
                                 ForEach(MacExternalPlayerRegistry.shared.installedApplications) { application in
@@ -1245,7 +927,7 @@ struct PlayerSettingsView: View {
                         .id(PlayerSettingsSearchTarget.externalPlayer.anchorID)
                         GlassDivider(leadingInset: 16)
 #elseif !os(tvOS)
-                        GlassDetailRow(title: "Media Player", subtitle: "The app must be installed and accept the provided scheme.") {
+                        GlassDetailRow(title: "Media Player") {
                             Picker("", selection: $store.externalPlayer) {
                                 ForEach(ExternalPlayer.allCases) { player in
                                     Text(player.rawValue).tag(player)
@@ -1258,7 +940,7 @@ struct PlayerSettingsView: View {
                         GlassDivider(leadingInset: 16)
 #endif
 
-                        GlassDetailRow(title: "Playback Engine", subtitle: store.playbackEngine.settingsDescription) {
+                        GlassDetailRow(title: "Playback Engine") {
                             Picker("", selection: $store.playbackEngine) {
                                 ForEach(PlaybackEngine.availableSelections(deviceFamily: .current)) { engine in
                                     Text(engine.displayName).tag(engine)
@@ -1273,8 +955,7 @@ struct PlayerSettingsView: View {
 
                         GlassDetailRow(
                             title: "Playback Lock Button",
-                            subtitle: "Show a lock on both in-app player overlays. It holds orientation and blocks closing until unlocked; Next Episode remains available."
-                        ) {
+) {
                             Toggle("", isOn: $store.playerPlaybackLockEnabled)
                                 .labelsHidden()
                                 .tint(accent)
@@ -1286,8 +967,7 @@ struct PlayerSettingsView: View {
 
                         GlassDetailRow(
                             title: "Services Button",
-                            subtitle: "Show a button in both in-app players that opens manual source selection for the current movie or episode. Auto-Select Episodes still applies."
-                        ) {
+) {
                             Toggle("", isOn: $store.showPlayerServicesButton)
                                 .labelsHidden()
                                 .tint(accent)
@@ -1296,7 +976,7 @@ struct PlayerSettingsView: View {
 
                         GlassDivider(leadingInset: 16)
 
-                        GlassDetailRow(title: "Prefer Downloaded Episodes", subtitle: "When a matching download exists, play it from detail pages instead of streaming.") {
+                        GlassDetailRow(title: "Prefer Downloaded Episodes") {
                             Toggle("", isOn: $store.preferDownloadedMedia)
                                 .labelsHidden()
                                 .tint(accent)
@@ -1307,7 +987,6 @@ struct PlayerSettingsView: View {
                     }
 #if !os(tvOS)
                     if isIPad {
-                        GlassSectionFooter("MPV is the default on iPad. If it has repeated playback or rendering problems, try AVPlayer or Automatic. Some instability comes from iPadOS, hardware decoding, or device-specific renderer behavior and is not necessarily an Luna bug.")
                     }
 #endif
                 }
@@ -1322,15 +1001,13 @@ struct PlayerSettingsView: View {
                                     icon: "play.rectangle.fill",
                                     iconColor: .indigo,
                                     title: "MPV Player Settings",
-                                    subtitle: mpvPlayerSettingsSummary
-                                ) {
+) {
                                     valueChevron("Open")
                                 }
                             }
                             .playerSettingsRowButtonStyle()
                             .id(PlayerSettingsSearchTarget.mpvSettings.anchorID)
                         }
-                        GlassSectionFooter("MPV controls load only when you open this page.")
                     }
                 } else {
                     #if os(tvOS)
@@ -1350,13 +1027,11 @@ struct PlayerSettingsView: View {
                                     GlassDivider()
                                     settingsToggleRow(
                                         title: "Picture in Picture",
-                                        detail: "Show Apple's manual Picture in Picture control when the selected stream supports it.",
                                         binding: $store.mpvPictureInPictureEnabled
                                     )
                                 }
                             }
                         }
-                        GlassSectionFooter("These settings apply to Apple's system player. MPV-only rendering controls remain unavailable while AVPlayer is selected.")
                     }
                     #endif
 #if !os(tvOS)
@@ -1374,7 +1049,6 @@ struct PlayerSettingsView: View {
                                     GlassDivider()
                                     settingsToggleRow(
                                         title: "Picture in Picture",
-                                        detail: pictureInPictureSettingsDescription,
                                         binding: $store.mpvPictureInPictureEnabled
                                     )
                                     .id(PlayerSettingsSearchTarget.pictureInPicture.anchorID)
@@ -1383,7 +1057,6 @@ struct PlayerSettingsView: View {
                                         GlassDivider(leadingInset: 16)
                                         settingsToggleRow(
                                             title: "PiP When Leaving App",
-                                            detail: "Start Picture in Picture automatically when you leave Luna.",
                                             binding: $store.mpvAppExitPictureInPictureEnabled
                                         )
                                         .id(PlayerSettingsSearchTarget.pipWhenLeavingApp.anchorID)
@@ -1392,7 +1065,6 @@ struct PlayerSettingsView: View {
                                 }
                             }
                         }
-                        GlassSectionFooter("These settings apply to Apple's system player. External subtitle overlays stay in the full player; embedded captions can continue in PiP.")
                     }
 #endif
                     VStack(spacing: 8) {
@@ -1447,12 +1119,10 @@ struct PlayerSettingsView: View {
             .id(PlayerSettingsSearchTarget.playbackGestures.anchorID)
         if isExpanded("gestures") {
 #if os(macOS)
-            GlassSectionFooter("Space plays or pauses. Left and right arrows seek while the player has focus. Double-click the video to toggle fullscreen.")
 #else
             GlassDivider(leadingInset: 16)
             settingsToggleRow(
                 title: "Double-Tap Seek",
-                detail: "Double-tap the left or right side of the video to seek without replacing Apple's controls.",
                 binding: $store.playerDoubleTapSeekEnabled
             )
             .id(PlayerSettingsSearchTarget.doubleTapSeek.anchorID)
@@ -1460,8 +1130,7 @@ struct PlayerSettingsView: View {
             GlassDivider(leadingInset: 16)
             GlassDetailRow(
                 title: "Seek Amount",
-                subtitle: PlayerInputSettingsDescription.seekAmount(seconds: store.playerDoubleTapSeekSeconds)
-            ) {
+) {
 #if os(tvOS)
                 Picker("", selection: $store.playerDoubleTapSeekSeconds) {
                     ForEach(TVPlayerSettingsOptions.preservingSelection(doubleTapSeekOptions, selected: store.playerDoubleTapSeekSeconds), id: \.self) { seconds in
@@ -1486,13 +1155,11 @@ struct PlayerSettingsView: View {
             GlassDivider(leadingInset: 16)
             settingsToggleRow(
                 title: "Autoplay Next Episode",
-                detail: "Open the next verified episode when playback ends. Auto Mode or a remembered choice selects the stream; otherwise the source picker opens.",
                 binding: $store.autoplayNextEpisodeEnabled
             )
             GlassDivider(leadingInset: 16)
             settingsToggleRow(
                 title: "Show Next Episode Button",
-                detail: "Show a verified next-episode button near the end.",
                 binding: $store.showNextEpisodeButton
             )
             .id(PlayerSettingsSearchTarget.showNextEpisodeButton.anchorID)
@@ -1500,8 +1167,7 @@ struct PlayerSettingsView: View {
                 GlassDivider(leadingInset: 16)
                 GlassDetailRow(
                     title: "Appearance Threshold",
-                    subtitle: "How far into the episode before the button appears."
-                ) {
+) {
                     HStack(spacing: 8) {
 #if !os(tvOS)
                         Text("\(Int(store.nextEpisodeThreshold * 100))%")
@@ -1568,8 +1234,8 @@ struct PlayerSettingsView: View {
         }
     }
 
-    private func settingsToggleRow(title: String, detail: String, binding: Binding<Bool>) -> some View {
-        GlassDetailRow(title: title, subtitle: detail) {
+    private func settingsToggleRow(title: String, detail: String = "", binding: Binding<Bool>) -> some View {
+        GlassDetailRow(title: title) {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
@@ -1647,7 +1313,7 @@ private struct PlayerAutoAudioGroup: View {
                 allowedLanguageIDs: ["en", "es", "es-419"],
                 displayNameOverrides: ["es-419": "Latino"]
             )) {
-                GlassDetailRow(title: "Auto Audio Language", subtitle: "Preferred audio language for movies and non-anime shows.") {
+                GlassDetailRow(title: "Auto Audio Language") {
                     valueChevron(preferredAutoAudioLanguage == "es-419" ? "Latino" : MediaLanguageCatalog.displayName(for: preferredAutoAudioLanguage))
                 }
             }
@@ -1660,7 +1326,7 @@ private struct PlayerAutoAudioGroup: View {
                 allowedLanguageIDs: ["en", "es", "es-419"],
                 displayNameOverrides: ["es-419": "Latino"]
             )) {
-                GlassDetailRow(title: "Preferred Anime Audio", subtitle: "Preferred audio language for anime.") {
+                GlassDetailRow(title: "Preferred Anime Audio") {
                     valueChevron(preferredAnimeAudioLanguage == "es-419" ? "Latino" : MediaLanguageCatalog.displayName(for: preferredAnimeAudioLanguage))
                 }
             }
@@ -1713,7 +1379,6 @@ private struct PlayerSubtitleDefaultsGroup: View {
             GlassDivider(leadingInset: 16)
             settingsToggleRow(
                 title: "Enable Subtitles by Default",
-                detail: "Automatically load and display subtitles when available.",
                 binding: $enableSubtitlesByDefault
             )
             .id(PlayerSettingsSearchTarget.enableSubtitlesByDefault.anchorID)
@@ -1725,7 +1390,7 @@ private struct PlayerSubtitleDefaultsGroup: View {
                 selectedLanguage: $defaultSubtitleLanguage,
                 allowedLanguageIDs: ["en", "es"]
             )) {
-                GlassDetailRow(title: "Default Subtitle Language", subtitle: "Language preference for subtitles.") {
+                GlassDetailRow(title: "Default Subtitle Language") {
                     valueChevron(getLanguageName(defaultSubtitleLanguage))
                 }
             }
@@ -1735,7 +1400,7 @@ private struct PlayerSubtitleDefaultsGroup: View {
             if usesMPVSettings {
                 GlassDivider(leadingInset: 16)
 
-                GlassDetailRow(title: "Subtitle Delay", subtitle: "Adjust MPV subtitle timing. Positive values show subtitles later; negative values show them earlier.") {
+                GlassDetailRow(title: "Subtitle Delay") {
                     VStack(spacing: 10) {
                         Text(PlayerSubtitleTiming.label(subtitleDelaySeconds))
                             .monospacedDigit()
@@ -1786,8 +1451,8 @@ private struct PlayerSubtitleDefaultsGroup: View {
         PlayerSettingsValueChevron(text: text)
     }
 
-    private func settingsToggleRow(title: String, detail: String, binding: Binding<Bool>) -> some View {
-        GlassDetailRow(title: title, subtitle: detail) {
+    private func settingsToggleRow(title: String, detail: String = "", binding: Binding<Bool>) -> some View {
+        GlassDetailRow(title: title) {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
@@ -1825,7 +1490,6 @@ private struct PlayerSubtitleAppearanceGroup: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "Subtitle Edit Menu",
-                    detail: "Show subtitle style controls in the player.",
                     binding: $store.playerSubtitleAppearanceEnabled
                 )
                 .id(PlayerSettingsSearchTarget.subtitleEditMenu.anchorID)
@@ -1833,7 +1497,7 @@ private struct PlayerSubtitleAppearanceGroup: View {
 #endif
 
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Subtitle Text Color", subtitle: "Default color for in-app subtitle rendering.") {
+            GlassDetailRow(title: "Subtitle Text Color") {
                 Picker("", selection: subtitleTextColorBinding) {
                     ForEach(subtitleTextColorOptions.map(\.name), id: \.self) { name in
                         Text(name).tag(name)
@@ -1844,7 +1508,7 @@ private struct PlayerSubtitleAppearanceGroup: View {
             .id(PlayerSettingsSearchTarget.subtitleTextColor.anchorID)
 
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Subtitle Stroke Color", subtitle: "Outline color for text subtitles. AVPlayer embedded captions use a system outline.") {
+            GlassDetailRow(title: "Subtitle Stroke Color") {
                 Picker("", selection: subtitleStrokeColorBinding) {
                     ForEach(subtitleStrokeColorOptions.map(\.name), id: \.self) { name in
                         Text(name).tag(name)
@@ -1855,7 +1519,7 @@ private struct PlayerSubtitleAppearanceGroup: View {
             .id(PlayerSettingsSearchTarget.subtitleStrokeColor.anchorID)
 
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Subtitle Stroke Width", subtitle: "Outline thickness for text subtitles. AVPlayer embedded captions support outline on or off.") {
+            GlassDetailRow(title: "Subtitle Stroke Width") {
                 Picker("", selection: subtitleStrokeWidthBinding) {
                     Text("None").tag(0.0)
                     Text("Thin").tag(0.5)
@@ -1868,7 +1532,7 @@ private struct PlayerSubtitleAppearanceGroup: View {
             .id(PlayerSettingsSearchTarget.subtitleStrokeWidth.anchorID)
 
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Subtitle Font Size", subtitle: "Named size presets for in-app subtitle rendering.") {
+            GlassDetailRow(title: "Subtitle Font Size") {
                 Picker("", selection: subtitleFontSizePresetBinding) {
                     ForEach(subtitleFontSizeOptions.map(\.name), id: \.self) { name in
                         Text(name).tag(name)
@@ -1879,7 +1543,7 @@ private struct PlayerSubtitleAppearanceGroup: View {
             .id(PlayerSettingsSearchTarget.subtitleFontSize.anchorID)
 
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Subtitle Vertical Position", subtitle: "Where subtitles sit on screen. Matches the in-player menu.") {
+            GlassDetailRow(title: "Subtitle Vertical Position") {
                 Picker("", selection: subtitleVerticalOffsetBinding) {
                     Text("Highest").tag(-24.0)
                     Text("Higher").tag(-16.0)
@@ -1894,14 +1558,13 @@ private struct PlayerSubtitleAppearanceGroup: View {
             GlassDivider(leadingInset: 16)
             settingsToggleRow(
                 title: "Caption Background",
-                detail: "Show a translucent box behind subtitles for better visibility, like YouTube captions.",
                 binding: subtitleClosedCaptionBackgroundBinding
             )
             .id(PlayerSettingsSearchTarget.captionBackground.anchorID)
 
             GlassDivider(leadingInset: 16)
             Button(action: resetPlayerSubtitleStyleDefaults) {
-                GlassDetailRow(icon: "arrow.counterclockwise", iconColor: .orange, title: "Reset Subtitle Style", subtitle: "Restore default text color, outline, font size, position, and caption background.") {
+                GlassDetailRow(icon: "arrow.counterclockwise", iconColor: .orange, title: "Reset Subtitle Style") {
                     EmptyView()
                 }
             }
@@ -2087,8 +1750,8 @@ private struct PlayerSubtitleAppearanceGroup: View {
         PlayerSettingsValueChevron(text: text)
     }
 
-    private func settingsToggleRow(title: String, detail: String, binding: Binding<Bool>) -> some View {
-        GlassDetailRow(title: title, subtitle: detail) {
+    private func settingsToggleRow(title: String, detail: String = "", binding: Binding<Bool>) -> some View {
+        GlassDetailRow(title: title) {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
@@ -2113,7 +1776,7 @@ private struct PlayerRemoteControlsGroup: View {
         disclosureHeader("Remote Controls", icon: "appletvremote.gen4.fill", iconColor: .green, key: "remote")
         if isExpanded("remote") {
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Seek Amount", subtitle: "Seconds moved by remote skip commands and Picture in Picture controls.") {
+            GlassDetailRow(title: "Seek Amount") {
                 Picker("", selection: $store.playerDoubleTapSeekSeconds) {
                     ForEach(TVPlayerSettingsOptions.preservingSelection(doubleTapSeekOptions, selected: store.playerDoubleTapSeekSeconds), id: \.self) { seconds in
                         Text("\(Int(seconds))s").tag(seconds)
@@ -2122,7 +1785,7 @@ private struct PlayerRemoteControlsGroup: View {
                 .playerSettingsMenuStyle()
             }
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Match Content", subtitle: "Luna automatically requests the video's native frame rate. Apple TV display settings decide whether a mode switch is allowed.") {
+            GlassDetailRow(title: "Match Content") {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
             }
@@ -2146,8 +1809,8 @@ private struct PlayerRemoteControlsGroup: View {
         PlayerSettingsValueChevron(text: text)
     }
 
-    private func settingsToggleRow(title: String, detail: String, binding: Binding<Bool>) -> some View {
-        GlassDetailRow(title: title, subtitle: detail) {
+    private func settingsToggleRow(title: String, detail: String = "", binding: Binding<Bool>) -> some View {
+        GlassDetailRow(title: title) {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
@@ -2172,23 +1835,23 @@ private struct PlayerSkipSegmentsGroup: View {
             .id(PlayerSettingsSearchTarget.skipSegments.anchorID)
         if isExpanded("skip") {
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "AniSkip", detail: "Fetch skip segments from AniSkip for anime content.", binding: $store.aniSkipEnabled)
+            settingsToggleRow(title: "AniSkip" binding: $store.aniSkipEnabled)
                 .id(PlayerSettingsSearchTarget.aniSkip.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "TheIntroDB", detail: "Fetch skip segments from TheIntroDB for all content.", binding: $store.introDBEnabled)
+            settingsToggleRow(title: "TheIntroDB" binding: $store.introDBEnabled)
                 .id(PlayerSettingsSearchTarget.theIntroDB.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "IntroDB", detail: "Fetch skip segments from introdb.app using IMDb IDs when other skip sources return nothing.", binding: $store.introDBAppEnabled)
+            settingsToggleRow(title: "IntroDB" binding: $store.introDBAppEnabled)
                 .id(PlayerSettingsSearchTarget.introDB.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Auto Skip", detail: "Automatically skip intros, outros, recaps, and previews when detected. A skip button is always shown regardless of this setting.", binding: $store.aniSkipAutoSkip)
+            settingsToggleRow(title: "Auto Skip" binding: $store.aniSkipAutoSkip)
                 .id(PlayerSettingsSearchTarget.autoSkip.anchorID)
 #if !os(tvOS)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Skip 85s Fallback", detail: "Show a skip 85 seconds button when no skip data is returned for the current episode.", binding: $store.skip85sEnabled)
+            settingsToggleRow(title: "Skip 85s Fallback" binding: $store.skip85sEnabled)
                 .id(PlayerSettingsSearchTarget.skip85sFallback.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Always Show Skip 85s", detail: "Keep the Skip 85s button visible even when skip segments are available.", binding: $store.skip85sAlwaysVisible)
+            settingsToggleRow(title: "Always Show Skip 85s" binding: $store.skip85sAlwaysVisible)
                 .id(PlayerSettingsSearchTarget.alwaysShowSkip85s.anchorID)
 #endif
         }
@@ -2211,8 +1874,8 @@ private struct PlayerSkipSegmentsGroup: View {
         PlayerSettingsValueChevron(text: text)
     }
 
-    private func settingsToggleRow(title: String, detail: String, binding: Binding<Bool>) -> some View {
-        GlassDetailRow(title: title, subtitle: detail) {
+    private func settingsToggleRow(title: String, detail: String = "", binding: Binding<Bool>) -> some View {
+        GlassDetailRow(title: title) {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
@@ -2238,29 +1901,27 @@ private struct PlayerNextEpisodeGroup: View {
             GlassDivider(leadingInset: 16)
             settingsToggleRow(
                 title: "Autoplay Next Episode",
-                detail: "Open the next verified episode when playback ends. Auto Mode or a remembered choice selects the stream; otherwise the source picker opens.",
                 binding: $store.autoplayNextEpisodeEnabled
             )
 #if !os(tvOS)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Episode Browser Button", detail: "Show the episode drawer button over the player.", binding: $store.showEpisodeBrowserButton)
+            settingsToggleRow(title: "Episode Browser Button" binding: $store.showEpisodeBrowserButton)
                 .id(PlayerSettingsSearchTarget.episodeBrowserButton.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Show Next Episode Button", detail: "Display a button near the end of an episode to quickly open stream search for the next episode.", binding: $store.showNextEpisodeButton)
+            settingsToggleRow(title: "Show Next Episode Button" binding: $store.showNextEpisodeButton)
                 .id(PlayerSettingsSearchTarget.showNextEpisodeButton.anchorID)
 
             if store.showNextEpisodeButton {
                 #if !os(tvOS)
                 GlassDivider(leadingInset: 16)
-                settingsToggleRow(title: "Use Episode Poster", detail: "Show the next episode image, number, and title when available.", binding: $store.showNextEpisodePosterButton)
+                settingsToggleRow(title: "Use Episode Poster" binding: $store.showNextEpisodePosterButton)
                     .id(PlayerSettingsSearchTarget.useEpisodePoster.anchorID)
 
                 #if os(iOS) || os(macOS)
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "Skip Filler Episodes",
-                    detail: "For anime, Next Episode and pre-staging jump to the next episode not marked as filler. If filler data is unavailable, Luna uses the normal next episode.",
                     binding: $store.nextEpisodeSkipFillerEnabled
                 )
                 .id(PlayerSettingsSearchTarget.skipFillerEpisodes.anchorID)
@@ -2268,7 +1929,7 @@ private struct PlayerNextEpisodeGroup: View {
                 #endif
 
                 GlassDivider(leadingInset: 16)
-                GlassDetailRow(title: "Appearance Threshold", subtitle: "How far into the episode (%) before the button appears. Default is 90%.") {
+                GlassDetailRow(title: "Appearance Threshold") {
                     HStack(spacing: 8) {
 #if !os(tvOS)
                         Text("\(Int(store.nextEpisodeThreshold * 100))%")
@@ -2311,8 +1972,8 @@ private struct PlayerNextEpisodeGroup: View {
         PlayerSettingsValueChevron(text: text)
     }
 
-    private func settingsToggleRow(title: String, detail: String, binding: Binding<Bool>) -> some View {
-        GlassDetailRow(title: title, subtitle: detail) {
+    private func settingsToggleRow(title: String, detail: String = "", binding: Binding<Bool>) -> some View {
+        GlassDetailRow(title: title) {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)
@@ -2350,21 +2011,6 @@ private struct MPVPlayerSettingsPage: View {
                     if usesMPVSettings {
                         GlassSection {
                             VStack(spacing: 0) {
-                                #if !os(tvOS)
-                                NavigationLink(destination: MPVPlayerSkinSettingsView(selection: $store.mpvPlayerSkin)) {
-                                    GlassDetailRow(
-                                        icon: "paintpalette.fill",
-                                        iconColor: .pink,
-                                        title: "Player Skin",
-                                        subtitle: "Customize the MPV control overlay."
-                                    ) {
-                                        valueChevron(store.mpvPlayerSkin.displayName)
-                                    }
-                                }
-                                .playerSettingsRowButtonStyle()
-                                .id(PlayerSettingsSearchTarget.playerSkin.anchorID)
-                                GlassDivider()
-                                #endif
                                 PlayerSubtitleDefaultsGroup(expandedGroups: $expandedGroups, usesMPVSettings: usesMPVSettings)
                                 GlassDivider()
                                 PlayerAutoAudioGroup(expandedGroups: $expandedGroups)
@@ -2408,9 +2054,7 @@ private struct MPVPlayerSettingsPage: View {
                             }
                         }
                         .id(PlayerSettingsSearchTarget.mpvSettings.anchorID)
-                        GlassSectionFooter(playerSettingsFooter)
                         if PlatformCapabilities.current.intelMacCompatibility.isEnabled {
-                            GlassSectionFooter("Intel Macs use SDR MPV playback with standard scaling and decoded audio. Enhanced rendering, MPV Picture in Picture, and Atmos passthrough are unavailable. Saved preferences remain available on supported devices.")
                         }
                     } else {
                         GlassSection {
@@ -2451,7 +2095,7 @@ private struct MPVPlayerSettingsPage: View {
             if metalRenderingSettingsAvailable {
                 if PlatformCapabilities.current.intelMacCompatibility.supportsEnhancedMPVRendering {
                     #if !os(tvOS)
-                    GlassDetailRow(title: "MoltenVK Quality", subtitle: mpvQualityDescription) {
+                    GlassDetailRow(title: "MoltenVK Quality") {
                         Picker("", selection: $store.mpvMetalQualityProfile) {
                             ForEach(MPVMetalQualityProfile.allCases) { profile in
                                 Text(profile.displayName).tag(profile)
@@ -2464,7 +2108,7 @@ private struct MPVPlayerSettingsPage: View {
                     GlassDivider(leadingInset: 16)
                     #endif
                     #if !os(tvOS)
-                    GlassDetailRow(title: "Upscaling", subtitle: mpvUpscalingDescription + " Applies on the next playback with MoltenVK only. If you experience issues, disable upscaling.") {
+                    GlassDetailRow(title: "Upscaling") {
                         Picker("", selection: $store.mpvUpscalingMode) {
                             ForEach(MPVUpscalingMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
@@ -2476,7 +2120,7 @@ private struct MPVPlayerSettingsPage: View {
 
                     if MPVUserShaderLibrary.isAvailable, store.mpvUpscalingMode != .off {
                         GlassDivider(leadingInset: 16)
-                        GlassDetailRow(title: "Enhanced Upscaling", subtitle: mpvNeuralUpscalerDescription + " Runs only when the video is enlarged past about 5 percent.") {
+                        GlassDetailRow(title: "Enhanced Upscaling") {
                             Picker("", selection: $store.mpvNeuralUpscaler) {
                                 ForEach(MPVUserShaderLibrary.pickerUpscalers(including: store.mpvNeuralUpscaler)) { upscaler in
                                     Text(upscaler.displayName).tag(upscaler)
@@ -2490,7 +2134,7 @@ private struct MPVPlayerSettingsPage: View {
                 }
 
                 #if os(tvOS)
-                GlassDetailRow(title: "Upscaling Target", subtitle: "Limit MPV's render resolution to save processing power. The picture still fills the display. Applies on the next playback, up to the display resolution and a maximum of 4K; it also limits rendering when enhanced upscaling is off.") {
+                GlassDetailRow(title: "Upscaling Target") {
                     Picker("Upscaling Target", selection: $store.mpvUpscalingTargetTV) {
                         ForEach(MPVTVUpscalingTarget.allCases) { target in
                             Text(target.displayName).tag(target)
@@ -2504,7 +2148,7 @@ private struct MPVPlayerSettingsPage: View {
 
                 if MPVUserShaderLibrary.isAvailable {
                     GlassDivider(leadingInset: 16)
-                    GlassDetailRow(title: "Enhanced Upscaling", subtitle: mpvNeuralUpscalerTVDescription + " Applies on the next playback to video up to 1440p when enlarged by more than 5%. Enhanced shaders are skipped for 4K video. Separate from the iPhone and iPad setting.") {
+                    GlassDetailRow(title: "Enhanced Upscaling") {
                         Picker("Enhanced Upscaling", selection: $store.mpvNeuralUpscalerTV) {
                             ForEach(MPVUserShaderLibrary.pickerUpscalers(including: store.mpvNeuralUpscalerTV)) { upscaler in
                                 Text(upscaler.displayName).tag(upscaler)
@@ -2523,14 +2167,13 @@ private struct MPVPlayerSettingsPage: View {
                 }
                 settingsToggleRow(
                     title: "Performance Overlay",
-                    detail: "Show live CPU, memory, thermal, rendering, stream, and Dolby Vision metadata. Can also be toggled from the player controls.",
                     binding: $store.mpvPerformanceOverlayEnabled
                 )
                 .id(PlayerSettingsSearchTarget.performanceOverlay.anchorID)
 
                 if PlatformCapabilities.current.intelMacCompatibility.supportsEnhancedMPVRendering {
                     GlassDivider(leadingInset: 16)
-                    GlassDetailRow(title: "HDR Output", subtitle: mpvHDRDescription) {
+                    GlassDetailRow(title: "HDR Output") {
                         Picker("", selection: $store.mpvHDRMode) {
                             ForEach(MPVHDRMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
@@ -2544,9 +2187,6 @@ private struct MPVPlayerSettingsPage: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "Dolby Vision",
-                    detail: PlatformCapabilities.current.intelMacCompatibility.isEnabled
-                        ? "Use Dolby Vision metadata when converting video to SDR. Off may produce incorrect colors in Dolby Vision-only videos. Applies on next playback."
-                        : "Use Dolby Vision metadata for MPV color processing. Off may produce incorrect colors in Dolby Vision-only videos. Output follows HDR Output; this does not force Dolby Vision TV output. Applies on next playback.",
                     binding: $store.mpvDolbyVisionEnabled
                 )
                 .id(PlayerSettingsSearchTarget.dolbyVision.anchorID)
@@ -2556,7 +2196,6 @@ private struct MPVPlayerSettingsPage: View {
 
             settingsToggleRow(
                 title: "Surround Sound",
-                detail: surroundSoundSettingsDescription,
                 binding: $store.mpvSurroundSoundEnabled
             )
             .id(PlayerSettingsSearchTarget.surroundSound.anchorID)
@@ -2565,7 +2204,6 @@ private struct MPVPlayerSettingsPage: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "Dolby Atmos",
-                    detail: "Preserve Dolby Digital Plus Atmos on compatible audio routes. Requires Surround Sound, normal speed, and no audio processing. Off keeps ordinary surround sound. Enable the separate TrueHD Dolby Atmos option below to request TrueHD passthrough.",
                     binding: $store.mpvDolbyAtmosEnabled
                 )
                 .id(PlayerSettingsSearchTarget.dolbyAtmos.anchorID)
@@ -2573,14 +2211,13 @@ private struct MPVPlayerSettingsPage: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "TrueHD Dolby Atmos",
-                    detail: "Experimental TrueHD bitstream passthrough. Requires Dolby Atmos and Surround Sound to be enabled, plus an HDMI audio route and receiver that explicitly support Dolby TrueHD. Unsupported routes may fall back to decoded audio or reject passthrough. Applies on next MPV playback.",
                     binding: $store.mpvTrueHDAtmosEnabled
                 )
                 .id(PlayerSettingsSearchTarget.trueHDAtmos.anchorID)
             }
 
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Comfort Audio", subtitle: comfortAudioDescription + " Applies on the next playback.") {
+            GlassDetailRow(title: "Comfort Audio") {
                 Picker("Comfort Audio", selection: $store.audioComfortMode) {
                     ForEach(AudioComfortMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
@@ -2595,7 +2232,6 @@ private struct MPVPlayerSettingsPage: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "Apply to All",
-                    detail: "Apply the audio mode to every kind of content. Turn off to choose specific types below.",
                     binding: Binding(
                         get: { store.audioComfortScopeCategories == Set(AudioComfortContentCategory.allCases) },
                         set: { isOn in store.audioComfortScopeCategories = isOn ? Set(AudioComfortContentCategory.allCases) : [] }
@@ -2613,7 +2249,6 @@ private struct MPVPlayerSettingsPage: View {
                     GlassDivider(leadingInset: 16)
                     settingsToggleRow(
                         title: category.displayName,
-                        detail: detail,
                         binding: Binding(
                             get: { store.audioComfortScopeCategories.contains(category) },
                             set: { isOn in
@@ -2628,7 +2263,7 @@ private struct MPVPlayerSettingsPage: View {
 
             #if os(iOS)
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Inline Frame Rate", subtitle: "Use 60 fps only for 60 fps video.") {
+            GlassDetailRow(title: "Inline Frame Rate") {
                 Picker("", selection: $store.mpvForegroundFPS) {
                     ForEach(mpvForegroundFPSOptions, id: \.self) { fps in
                         Text("\(fps) fps").tag(fps)
@@ -2644,7 +2279,6 @@ private struct MPVPlayerSettingsPage: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "Picture in Picture",
-                    detail: pictureInPictureSettingsDescription,
                     binding: $store.mpvPictureInPictureEnabled
                 )
                 .id(PlayerSettingsSearchTarget.pictureInPicture.anchorID)
@@ -2654,7 +2288,6 @@ private struct MPVPlayerSettingsPage: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "PiP When Leaving App",
-                    detail: "Start Picture in Picture automatically when you leave Luna.",
                     binding: $store.mpvAppExitPictureInPictureEnabled
                 )
                 .id(PlayerSettingsSearchTarget.pipWhenLeavingApp.anchorID)
@@ -2669,26 +2302,25 @@ private struct MPVPlayerSettingsPage: View {
             .id(PlayerSettingsSearchTarget.playbackGestures.anchorID)
         if isExpanded("gestures") {
 #if os(macOS)
-            GlassSectionFooter("Space plays or pauses. Left and right arrows seek while the player has focus. Double-click the video to toggle fullscreen.")
 #else
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Brightness Gesture", detail: "Use a left-side vertical drag for screen brightness.", binding: $store.playerBrightnessGestureEnabled)
+            settingsToggleRow(title: "Brightness Gesture" binding: $store.playerBrightnessGestureEnabled)
                 .id(PlayerSettingsSearchTarget.brightnessGesture.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Volume Gesture", detail: "Use a right-side vertical drag for system volume.", binding: $store.playerVolumeGestureEnabled)
+            settingsToggleRow(title: "Volume Gesture" binding: $store.playerVolumeGestureEnabled)
                 .id(PlayerSettingsSearchTarget.volumeGesture.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Two-Finger Play/Pause", detail: "Toggle play and pause with a two-finger tap.", binding: $store.playerTwoFingerTapPlayPauseEnabled)
+            settingsToggleRow(title: "Two-Finger Play/Pause" binding: $store.playerTwoFingerTapPlayPauseEnabled)
                 .id(PlayerSettingsSearchTarget.twoFingerPlayPause.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Center-Tap Play/Pause", detail: "Tap the center of the video to play or pause without opening controls.", binding: $store.playerCenterTapPlayPauseEnabled)
+            settingsToggleRow(title: "Center-Tap Play/Pause" binding: $store.playerCenterTapPlayPauseEnabled)
                 .id(PlayerSettingsSearchTarget.centerTapPlayPause.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Double-Tap Seek", detail: "Double-tap the left or right side of the video to seek.", binding: $store.playerDoubleTapSeekEnabled)
+            settingsToggleRow(title: "Double-Tap Seek" binding: $store.playerDoubleTapSeekEnabled)
                 .id(PlayerSettingsSearchTarget.doubleTapSeek.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Seek Amount", subtitle: PlayerInputSettingsDescription.seekAmount(seconds: store.playerDoubleTapSeekSeconds)) {
+            GlassDetailRow(title: "Seek Amount") {
 #if os(tvOS)
                 Picker("", selection: $store.playerDoubleTapSeekSeconds) {
                     ForEach(TVPlayerSettingsOptions.preservingSelection(doubleTapSeekOptions, selected: store.playerDoubleTapSeekSeconds), id: \.self) { seconds in
@@ -2710,12 +2342,12 @@ private struct MPVPlayerSettingsPage: View {
         disclosureHeader("OpenSubtitles", icon: "globe", iconColor: .indigo, key: "openSubs")
         if isExpanded("openSubs") {
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "OpenSubtitles", detail: "Enable subtitle search through the Stremio OpenSubtitles v3 add-on.", binding: $store.playerOpenSubtitlesEnabled)
+            settingsToggleRow(title: "OpenSubtitles" binding: $store.playerOpenSubtitlesEnabled)
                 .id(PlayerSettingsSearchTarget.openSubtitles.anchorID)
 
             if store.playerOpenSubtitlesEnabled {
                 GlassDivider(leadingInset: 16)
-                settingsToggleRow(title: "Use as Auto Fallback", detail: "When auto subtitles are on, search OpenSubtitles if the selected language is missing locally.", binding: $store.playerOpenSubtitlesAutoFallbackEnabled)
+                settingsToggleRow(title: "Use as Auto Fallback" binding: $store.playerOpenSubtitlesAutoFallbackEnabled)
                     .id(PlayerSettingsSearchTarget.openSubtitlesAutoFallback.anchorID)
             }
         }
@@ -2727,43 +2359,42 @@ private struct MPVPlayerSettingsPage: View {
         disclosureHeader("MPV Advanced", icon: "sparkles", iconColor: .purple, key: "experimental")
         if isExpanded("experimental") {
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Stream Warmup Cache", detail: "Keep a small amount of stream data for faster retries and reloads.", binding: $store.experimentalMPVPreloadEnabled)
+            settingsToggleRow(title: "Stream Warmup Cache" binding: $store.experimentalMPVPreloadEnabled)
                 .id(PlayerSettingsSearchTarget.streamWarmupCache.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Next Episode Staging", detail: "Warm the next episode near the end of playback. Requires Auto Mode.", binding: $store.experimentalMPVSmoothTransitionEnabled)
+            settingsToggleRow(title: "Next Episode Staging" binding: $store.experimentalMPVSmoothTransitionEnabled)
                 .id(PlayerSettingsSearchTarget.nextEpisodeStaging.anchorID)
 #if os(iOS)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Allow Cellular Warmup", detail: "Allow small stream warmups on cellular data.", binding: $store.experimentalMPVPreloadCellularEnabled)
+            settingsToggleRow(title: "Allow Cellular Warmup" binding: $store.experimentalMPVPreloadCellularEnabled)
                 .id(PlayerSettingsSearchTarget.allowCellularWarmup.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Auto-Clear Warmup Cache", detail: "Remove warmup data when Luna launches. Recommended.", binding: $store.experimentalMPVPreloadAutoClearEnabled)
+            settingsToggleRow(title: "Auto-Clear Warmup Cache" binding: $store.experimentalMPVPreloadAutoClearEnabled)
                 .id(PlayerSettingsSearchTarget.autoClearWarmupCache.anchorID)
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: PlayerInputSettingsDescription.warmupCacheTitle, subtitle: "\(store.experimentalMPVPreloadWifiLimitMB) MB for stream warmup.") {
+            GlassDetailRow(title: PlayerInputSettingsDescription.warmupCacheTitle) {
                 Stepper("", value: $store.experimentalMPVPreloadWifiLimitMB, in: ExperimentalFeatureState.mpvPreloadWifiLimitRange, step: 32)
                     .labelsHidden()
             }
             .id(PlayerSettingsSearchTarget.wifiCacheLimit.anchorID)
 #if os(iOS)
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Cellular Cache Limit", subtitle: "\(store.experimentalMPVPreloadCellularLimitMB) MB for stream warmup.") {
+            GlassDetailRow(title: "Cellular Cache Limit") {
                 Stepper("", value: $store.experimentalMPVPreloadCellularLimitMB, in: ExperimentalFeatureState.mpvPreloadCellularLimitRange, step: 8)
                     .labelsHidden()
             }
             .id(PlayerSettingsSearchTarget.cellularCacheLimit.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Show Remaining Time", detail: "Show time left in player controls.", binding: $store.experimentalMPVShowRemainingTime)
+            settingsToggleRow(title: "Show Remaining Time" binding: $store.experimentalMPVShowRemainingTime)
                 .id(PlayerSettingsSearchTarget.showRemainingTime.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Precise Progress Adjustment", detail: "Make progress slider adjustments finer.", binding: $store.experimentalMPVPreciseProgress)
+            settingsToggleRow(title: "Precise Progress Adjustment" binding: $store.experimentalMPVPreciseProgress)
                 .id(PlayerSettingsSearchTarget.preciseProgressAdjustment.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Ignore Special Subtitle Styles", detail: "Always use Luna's subtitle style instead of embedded effects. Custom appearance also overrides embedded styles. Applies on next playback.", binding: $store.experimentalMPVIgnoreSpecialSubtitleStyles)
+            settingsToggleRow(title: "Ignore Special Subtitle Styles" binding: $store.experimentalMPVIgnoreSpecialSubtitleStyles)
                 .id(PlayerSettingsSearchTarget.ignoreSpecialSubtitleStyles.anchorID)
-            GlassSectionFooter("Warmup and staging are optional speed-ups. They depend on the stream and never affect normal playback.")
         }
     }
     #endif
@@ -2967,8 +2598,8 @@ private struct MPVPlayerSettingsPage: View {
         PlayerSettingsValueChevron(text: text)
     }
 
-    private func settingsToggleRow(title: String, detail: String, binding: Binding<Bool>) -> some View {
-        GlassDetailRow(title: title, subtitle: detail) {
+    private func settingsToggleRow(title: String, detail: String = "", binding: Binding<Bool>) -> some View {
+        GlassDetailRow(title: title) {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .accessibilityLabel(title)

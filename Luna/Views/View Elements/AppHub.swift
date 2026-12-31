@@ -698,18 +698,20 @@ private struct AppHubHandleGlass: View, Equatable {
     let inwardSign: CGFloat
 
     var body: some View {
-        Color.clear
-            .frame(width: AppHubMetrics.handleWidth, height: AppHubMetrics.handleHeight)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(tint)
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.85), lineWidth: 1)
-                    }
-            }
-            // No shadow: its redraw trailed behind the capsule
-            // during vertical drags, reading as separated lines.
+        // Real liquid-glass texture with the single gold lining,
+        // like every other Pandora orb (user, 2026-12-31: the
+        // handle was a flat tint fill with no glass texture).
+        // Non-interactive glass: interactive glass morphs/stretches
+        // under the finger, which was the drag flicker. The surface
+        // carries its own lining; no second stroke on top.
+        LunaLiquidGlassSurface(
+            shape: Capsule(style: .continuous),
+            tint: tint,
+            realGlass: true
+        )
+        .frame(width: AppHubMetrics.handleWidth, height: AppHubMetrics.handleHeight)
+        // No shadow: its redraw trailed behind the capsule
+        // during vertical drags, reading as separated lines.
     }
 }
 

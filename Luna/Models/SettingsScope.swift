@@ -126,7 +126,6 @@ enum LunaSettingsRegistry {
         "mediaDetailSimilarTitlesEnabled",
         "mediaDetailTitleArtworkEnabled",
         "mediaDetailAlternatePosterEnabled",
-        "mpvPlayerSkinTintControlsOnly",
         "experimentalMediaDesignPreset",
         "experimentalHeroHeightScale",
         "experimentalSectionSpacingScale",
@@ -156,15 +155,6 @@ enum LunaSettingsRegistry {
         "selectedSimilarityAlgorithm",
         "highQualityThreshold",
 
-        "mpvPlayerSkin",
-        "mpvPlayerSkinCustomPrimaryColor",
-        "mpvPlayerSkinCustomSecondaryColor",
-        "mpvPlayerSkinAnimationsEnabled",
-        "mpvPlayerSkinAnimationStyle.default",
-        "mpvPlayerSkinAnimationStyle.blackAndGold",
-        "mpvPlayerSkinAnimationStyle.prismatic",
-        "mpvPlayerSkinAnimationStyle.cyberpunk",
-        "mpvPlayerSkinAnimationStyle.custom",
 
         "playerDoubleTapSeekEnabled",
         "playerBrightnessGestureEnabled",

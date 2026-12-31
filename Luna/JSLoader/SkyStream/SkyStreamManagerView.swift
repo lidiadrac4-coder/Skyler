@@ -424,6 +424,7 @@ struct SkyStreamManagerView: View {
                                 .font(.caption)
                         }
                     }
+                    .lunaSettingsCardRow()
                 }
 
                 if manager.stateLoadDidFail || !manager.unreadablePackageIDs.isEmpty {
@@ -451,10 +452,8 @@ struct SkyStreamManagerView: View {
                     Text("Add SkyStream Plugin")
                         .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                         .listRowBackground(Color.clear)
-                } footer: {
-                    GlassSectionFooter("Enter a user-supplied HTTPS repo.json, plugin-list JSON, or .sky package URL. Luna does not include or recommend a repository.")
-                        .listRowBackground(Color.clear)
                 }
+                .lunaSettingsCardRow()
 
                 if !manager.installedPlugins.isEmpty {
                     Section("Installed Plugins") {
@@ -466,6 +465,7 @@ struct SkyStreamManagerView: View {
                             }
                         }
                     }
+                    .lunaSettingsCardRow()
                 }
 
                 if !manager.repositories.isEmpty {
@@ -483,6 +483,7 @@ struct SkyStreamManagerView: View {
                             }
                         }
                     }
+                    .lunaSettingsCardRow()
                 }
 
 #if os(tvOS)
@@ -490,6 +491,7 @@ struct SkyStreamManagerView: View {
                     Button("Done") { dismiss() }
                         .accessibilityIdentifier("tv.skyStream.done")
                 }
+                .lunaSettingsCardRow()
 #endif
             }
             .lunaPageTitle("SkyStream Plugins")
@@ -506,6 +508,7 @@ struct SkyStreamManagerView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .buttonStyle(.lunaLiquidGlassProminent)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
             }
@@ -596,9 +599,8 @@ struct SkyStreamManagerView: View {
                 Label("Reset SkyStream Plugin Data", systemImage: "trash")
             }
             .disabled(isRetryingLoad)
-        } footer: {
-            Text("Resetting clears the saved repositories and installed packages on this device so SkyStream can start over.")
         }
+        .lunaSettingsCardRow()
     }
 
     private func retryLoad() {
@@ -814,6 +816,7 @@ private struct SkyStreamRepositoryDetailView: View {
                 } header: {
                     Text("Plugins")
                 }
+                .lunaSettingsCardRow()
 
                 Section {
                     Button {
@@ -835,14 +838,14 @@ private struct SkyStreamRepositoryDetailView: View {
                         showRemoveConfirmation = true
                     }
                     .disabled(!canAdminister)
-                } footer: {
-                    Text("Removing a repository keeps installed plugins and their settings, but freezes their update provenance.")
                 }
+                .lunaSettingsCardRow()
             } else {
                 Section {
                     Text("Repository unavailable")
                         .foregroundStyle(.secondary)
                 }
+                .lunaSettingsCardRow()
             }
         }
         .lunaPageTitle(repository?.name ?? "Repository")
@@ -1150,6 +1153,7 @@ struct SkyStreamPluginSettingsView: View {
                         valueRow("Authors", plugin.manifest.authors.joined(separator: ", "))
                     }
                 }
+                .lunaSettingsCardRow()
 
                 if let domains = plugin.manifest.domains, !domains.isEmpty {
                     Section("Mirror Domain") {
@@ -1168,6 +1172,7 @@ struct SkyStreamPluginSettingsView: View {
                             }
                         }
                     }
+                    .lunaSettingsCardRow()
                     .disabled(!canAdminister)
                 }
 
@@ -1194,20 +1199,21 @@ struct SkyStreamPluginSettingsView: View {
                             || plugin.provenance.frozenAt != nil
                     )
                 }
+                .lunaSettingsCardRow()
 
                 if canAdminister {
                     Section {
                         Button("Reset Plugin Preferences") { showResetConfirmation = true }
                         Button("Uninstall Plugin", role: .destructive) { showUninstallConfirmation = true }
-                    } footer: {
-                        Text("Uninstalling removes the whole package and all of its provider rows.")
                     }
+                    .lunaSettingsCardRow()
                 } else {
                     Section {
                         Text("This is a kids profile, so it can see this plugin but not change or remove it. Switch to a grown-up profile to make those changes.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    .lunaSettingsCardRow()
                 }
             }
         }
@@ -1324,6 +1330,7 @@ struct SkyStreamProviderRow: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showingSettings = false }
                                 .buttonStyle(.lunaLiquidGlassProminent)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .lunaHideSharedToolbarBackground()
                     }

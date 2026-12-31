@@ -135,6 +135,7 @@ struct ServiceSettingsView: View {
             Section {
                 serviceHeaderView
             }
+            .lunaSettingsCardRow()
             .listRowBackground(Color.clear)
 
             Section {
@@ -150,6 +151,7 @@ struct ServiceSettingsView: View {
             } header: {
                 Text("Configuration")
             }
+            .lunaSettingsCardRow()
 
 #if os(tvOS)
 
@@ -171,6 +173,7 @@ struct ServiceSettingsView: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("tv.serviceSettings.cancel")
             }
+            .lunaSettingsCardRow()
 #endif
         }
         .lunaExperimentalSettingsRows()

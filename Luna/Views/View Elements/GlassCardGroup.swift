@@ -72,6 +72,45 @@ struct KitsuneSettingsIcon: View {
     }
 }
 
+/// Pandora label style for bare Label rows/buttons in Settings:
+/// the SF symbol sits in the same gold-ring dark-glass disc as
+/// the first Settings page icons, instead of a plain coloured
+/// glyph (user, 2026-12-31). Applied by lunaSettingsStyle().
+struct LunaPandoraLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                LunaLiquidGlassSurface(
+                    shape: Circle(),
+                    tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
+                    realGlass: true
+                )
+                Circle()
+                    .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
+                    .padding(3)
+                configuration.icon
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                KitsuneVisualTheme.kitsune.primaryText,
+                                KitsuneVisualTheme.kitsune.accent
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            }
+            .frame(width: 42, height: 42)
+            configuration.title
+        }
+    }
+}
+
+extension LabelStyle where Self == LunaPandoraLabelStyle {
+    static var lunaPandora: LunaPandoraLabelStyle { LunaPandoraLabelStyle() }
+}
+
 struct GlassSettingsRow<Trailing: View>: View {
     let icon: String
     let iconColor: Color
@@ -201,18 +240,13 @@ struct GlassRowIcon: View {
     let icon: String
     var iconColor: Color = .white
 
+    // Every settings row icon is the Pandora icon from the first
+    // Settings page (gold glyph, dark glass disc, gold lining).
+    // The old grey rounded square with a coloured SF symbol read
+    // as a different theme on deeper pages (user, 2026-12-31).
+    // iconColor is kept for call-site compatibility and ignored.
     var body: some View {
-        Image(systemName: icon)
-            .font(.system(size: 15, weight: .medium))
-            .foregroundColor(iconColor)
-            .frame(width: 32, height: 32)
-            .background(
-                LunaLiquidGlassSurface(
-                    shape: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                    tint: Color.white.opacity(0.10),
-                    realGlass: true
-                )
-            )
+        KitsuneSettingsIcon(icon: icon)
     }
 }
 

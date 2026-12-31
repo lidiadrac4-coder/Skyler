@@ -170,9 +170,8 @@ struct MainTabCustomizationView: View {
                     .onChange(of: hideDownloadsTabWhenEmpty) { _ in
                         configuration.reload()
                     }
-            } footer: {
-                Text("Choose which main sections appear in the tab bar. Drag the handles to change their order. At least one section must remain visible. Automatically hide Downloads from the tab bar when there are no active or completed downloads.")
             }
+            .lunaSettingsCardRow()
         }
         .lunaExperimentalSettingsRows()
         .lunaHideScrollIndicators()
