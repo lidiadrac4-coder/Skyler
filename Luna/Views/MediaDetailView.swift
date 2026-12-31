@@ -1014,8 +1014,6 @@ struct MediaDetailContentView: View {
         return usesWideDetailLayout
             ? min(measuredHeight, 640)
             : max(measuredHeight, portraitPosterHeight + 80)
-        let measuredHeight = min(max(detailViewportHeight * 0.76, 620), 780)
-        return usesWideDetailLayout ? 640 : max(measuredHeight, portraitPosterHeight + 80)
 #endif
     }
 
