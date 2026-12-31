@@ -544,7 +544,6 @@ struct MediaDetailContentView: View {
 #endif
     @ObservedObject private var libraryManager = LibraryManager.shared
     @ObservedObject private var theme = LunaTheme.shared
-    @StateObject private var accentManager = AccentColorManager.shared
     private let progressManager = ProgressManager.shared
     private static let notificationEpisodesAnchor = "media-detail-notification-episodes"
 
@@ -620,34 +619,27 @@ struct MediaDetailContentView: View {
 #endif
     }
 
-    private var isKitsuneDetail: Bool { theme.usesKitsuneTheme }
     private var kitsuneGold: Color { KitsuneVisualTheme.kitsune.accent }
     private var kitsuneCream: Color { KitsuneVisualTheme.kitsune.primaryText }
 
     @ViewBuilder
     private var kitsuneOrnamentDivider: some View {
-        if isKitsuneDetail {
-            HStack(spacing: 10) {
-                LinearGradient(colors: [.clear, kitsuneGold.opacity(0.75)], startPoint: .leading, endPoint: .trailing)
-                    .frame(height: 1)
-                Image(systemName: "diamond.fill")
-                    .font(.system(size: 7))
-                    .foregroundColor(kitsuneGold)
-                LinearGradient(colors: [kitsuneGold.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(height: 1)
-            }
-            .frame(maxWidth: 280)
-            .shadow(color: .black.opacity(0.55), radius: 4, y: 2)
-            .accessibilityHidden(true)
+        HStack(spacing: 10) {
+            LinearGradient(colors: [.clear, kitsuneGold.opacity(0.75)], startPoint: .leading, endPoint: .trailing)
+                .frame(height: 1)
+            Image(systemName: "diamond.fill")
+                .font(.system(size: 7))
+                .foregroundColor(kitsuneGold)
+            LinearGradient(colors: [kitsuneGold.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(height: 1)
         }
-    }
-
-    private var atmosphereColor: Color {
-        theme.atmosphereColor(dominant: ambientColor)
+        .frame(maxWidth: 280)
+        .shadow(color: .black.opacity(0.55), radius: 4, y: 2)
+        .accessibilityHidden(true)
     }
 
     private var heroBlendColor: Color {
-        theme.heroBlendColor(dominant: ambientColor)
+        KitsuneVisualTheme.kitsune.background
     }
 
     private var heroBleedColor: Color? {
@@ -702,7 +694,7 @@ struct MediaDetailContentView: View {
     }
 
     private var scrollOffsetUpdateThreshold: CGFloat {
-        ExperimentalFeatureState.isEnabledAtLaunch ? designMetrics.scrollOffsetThreshold : 8
+        designMetrics.scrollOffsetThreshold
     }
 
     private var hasActiveSources: Bool {
@@ -949,12 +941,6 @@ struct MediaDetailContentView: View {
                 return false
             }
 #endif
-            guard ExperimentalFeatureState.isEnabledAtLaunch || (element != .stills && element != .trailers) else {
-                return false
-            }
-            guard element != .similarTitles || mediaDetailSimilarTitlesEnabled else {
-                return false
-            }
             guard MediaDetailElement.isVisible(
                 element,
                 hiddenRawValue: mediaDetailHiddenElements,
@@ -975,9 +961,6 @@ struct MediaDetailContentView: View {
     }
 
     private var visibleBodyMediaDetailElements: [MediaDetailElement] {
-        guard ExperimentalFeatureState.isEnabledAtLaunch else {
-            return visibleMediaDetailElements
-        }
         return visibleMediaDetailElements.filter { !experimentalHeroElements.contains($0) }
     }
 
@@ -1024,15 +1007,13 @@ struct MediaDetailContentView: View {
         if usesLandscapeDetailComposition {
             return min(max(detailViewportHeight * 0.88, 320), 520)
         }
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            let measuredHeight = designMetrics.detailHeroHeight(
-                screenHeight: detailViewportHeight,
-                isIPad: usesWideDetailLayout
-            )
-            return usesWideDetailLayout
-                ? min(measuredHeight, 640)
-                : max(measuredHeight, portraitPosterHeight + 80)
-        }
+        let measuredHeight = designMetrics.detailHeroHeight(
+            screenHeight: detailViewportHeight,
+            isIPad: usesWideDetailLayout
+        )
+        return usesWideDetailLayout
+            ? min(measuredHeight, 640)
+            : max(measuredHeight, portraitPosterHeight + 80)
         let measuredHeight = min(max(detailViewportHeight * 0.76, 620), 780)
         return usesWideDetailLayout ? 640 : max(measuredHeight, portraitPosterHeight + 80)
 #endif
@@ -1043,7 +1024,6 @@ struct MediaDetailContentView: View {
     /// header content made the hero section taller than the image and bleed
     /// frames, exposing a hard horizontal seam below the poster.
     private var heroArtworkReservationHeight: CGFloat {
-        guard ExperimentalFeatureState.isEnabledAtLaunch else { return headerHeight }
         if usesLandscapeDetailComposition {
             return min(max(headerHeight * 0.64, 210), 340)
         }
@@ -1053,7 +1033,6 @@ struct MediaDetailContentView: View {
     }
 
     private var heroHeaderContentHeight: CGFloat {
-        guard ExperimentalFeatureState.isEnabledAtLaunch else { return 0 }
         let fallback = usesLandscapeDetailComposition ? 250 : 260
         return measuredHeroHeaderContentHeight > 0
             ? measuredHeroHeaderContentHeight
@@ -1061,7 +1040,6 @@ struct MediaDetailContentView: View {
     }
 
     private var heroSectionHeight: CGFloat {
-        guard ExperimentalFeatureState.isEnabledAtLaunch else { return headerHeight }
         return heroArtworkReservationHeight + heroHeaderContentHeight
     }
 
@@ -1726,60 +1704,9 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var detailBackground: some View {
-        if theme.usesKitsuneTheme {
-            KitsuneAppBackdrop()
-        } else {
-#if os(macOS)
-        AtmosphereBackdrop(
-            input: theme.atmosphereInput(
-                dominant: nil,
-                hasHeroBleed: false,
-                heroHeight: 0,
-                fadeDistance: 0
-            )
-        )
-#else
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            ZStack {
-                AtmosphereBackdrop(
-                    input: theme.atmosphereInput(
-                        // Keep the page surface independent from artwork colour.
-                        // The landscape hero owns its own clipped gradient; allowing
-                        // AtmosphereBackdrop to consume the extracted colour here
-                        // tints the entire scrolling page, including episode rows.
-                        dominant: usesLandscapeDetailComposition ? nil : ambientColor,
-                        hasHeroBleed: false,
-                        heroHeight: usesLandscapeDetailComposition ? 0 : headerHeight,
-                        fadeDistance: usesLandscapeDetailComposition ? 0 : headerHeight * 0.62
-                    ),
-                    scrollOffset: backgroundScrollOffset
-                )
-                if ProfileSettingsStore.active.object(forKey: AmbientBackgroundSettings.detailBackgroundKey) == nil
-                    ? true : ProfileSettingsStore.active.bool(forKey: AmbientBackgroundSettings.detailBackgroundKey) {
-                    LunaIsolatedAmbientMotionBackground(
-                        topClearance: 0,
-                        ambientColor: nil,
-                        accentColor: AccentColorManager.shared.currentAccentColor,
-                        motionEnabled: true
-                    )
-                }
-            }
-        } else if theme.atmosphereStyle == .solid {
-            atmosphereColor
-        } else {
-            LinearGradient(
-                stops: [
-                    .init(color: LunaTheme.shared.backgroundBase, location: 0.0),
-                    .init(color: ambientColor.opacity(0.74), location: 0.12),
-                    .init(color: ambientColor.opacity(0.30), location: 0.34),
-                    .init(color: LunaTheme.shared.backgroundBase, location: 0.72)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-#endif
-        }
+        // Pandora is the only theme: native portrait/landscape artwork
+        // (or the user's custom background) with the hero bleed above it.
+        KitsuneAppBackdrop()
     }
 
     @ViewBuilder
@@ -1841,9 +1768,8 @@ struct MediaDetailContentView: View {
                 }) {
                     Image(systemName: "chevron.backward")
                         .font(.system(size: 17, weight: .semibold))
-                        // Kitsune gold, not the (white) classic accent.
-                        .foregroundColor(isKitsuneDetail ? kitsuneGold
-                                                         : accentManager.currentAccentColor)
+                        // Pandora gold.
+                        .foregroundColor(kitsuneGold)
                         .frame(width: 44, height: 44)
                         // Real interactive liquid glass (morphs under
                         // the finger); the surface carries the single
@@ -1852,7 +1778,7 @@ struct MediaDetailContentView: View {
                             LunaLiquidGlassSurface(
                                 shape: Circle(),
                                 tint: Color(red: 0.08, green: 0.09, blue: 0.20)
-                                    .opacity(isKitsuneDetail ? 0.35 : 0.10),
+                                    .opacity(0.35),
                                 interactive: true
                             )
                         }
@@ -1916,7 +1842,7 @@ struct MediaDetailContentView: View {
                         // the landscape transition look like a horizontal line.
                         color: usesLandscapeDetailComposition
                             ? nil
-                            : (ExperimentalFeatureState.isEnabledAtLaunch ? mediaDetailHeroBleedColor : nil),
+                            : mediaDetailHeroBleedColor,
                         heroHeight: heroSectionHeight,
                         tail: mediaDetailHeroBleedTail,
                         strength: mediaDetailHeroBleedStrength,
@@ -2211,7 +2137,7 @@ struct MediaDetailContentView: View {
             .foregroundStyle(.white)
             .lunaLiquidGlass(
                 in: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                tint: canUseMainPlayButton ? accentManager.currentAccentColor.opacity(0.55) : .white.opacity(0.1),
+                tint: canUseMainPlayButton ? KitsuneVisualTheme.kitsune.accent.opacity(0.55) : .white.opacity(0.1),
                 interactive: true
             )
         }
@@ -2229,7 +2155,7 @@ struct MediaDetailContentView: View {
             macDetailAction(
                 isBookmarked ? "Remove Bookmark" : "Bookmark",
                 systemName: isBookmarked ? "checkmark" : "plus",
-                tint: isBookmarked ? accentManager.currentAccentColor : .white,
+                tint: isBookmarked ? KitsuneVisualTheme.kitsune.accent : .white,
                 action: toggleBookmark
             )
             if visibleMediaDetailElements.contains(.ratingNotes) {
@@ -2242,7 +2168,7 @@ struct MediaDetailContentView: View {
                 macDetailAction(
                     "Notifications",
                     systemName: isFollowingLocalNotifications ? "bell.fill" : "bell",
-                    tint: isFollowingLocalNotifications ? accentManager.currentAccentColor : .white
+                    tint: isFollowingLocalNotifications ? KitsuneVisualTheme.kitsune.accent : .white
                 ) {
                     showingNotificationOptions = true
                 }
@@ -2510,7 +2436,7 @@ struct MediaDetailContentView: View {
             iPadImmersiveActionButton(
                 systemName: isBookmarked ? "checkmark" : "plus",
                 accessibilityTitle: "Bookmark",
-                tint: isBookmarked ? accentManager.currentAccentColor : .white,
+                tint: isBookmarked ? KitsuneVisualTheme.kitsune.accent : .white,
                 action: toggleBookmark
             )
 
@@ -2523,7 +2449,7 @@ struct MediaDetailContentView: View {
                 iPadImmersiveActionButton(
                     systemName: isFollowingLocalNotifications ? "bell.fill" : "bell",
                     accessibilityTitle: "Notifications",
-                    tint: isFollowingLocalNotifications ? accentManager.currentAccentColor : .white
+                    tint: isFollowingLocalNotifications ? KitsuneVisualTheme.kitsune.accent : .white
                 ) {
                     showingNotificationOptions = true
                 }
@@ -2551,11 +2477,11 @@ struct MediaDetailContentView: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundColor(accentManager.currentAccentColor)
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                 .frame(width: 48, height: 48)
         }
         .buttonStyle(.plain)
-        .tint(accentManager.currentAccentColor)
+        .tint(KitsuneVisualTheme.kitsune.accent)
         .applyLiquidGlassBackground(
             cornerRadius: 14,
             fallbackFill: Color.white.opacity(0.08),
@@ -2592,42 +2518,35 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var heroImageSection: some View {
-        if ExperimentalFeatureState.isEnabledAtLaunch {
 
-            ZStack(alignment: .top) {
-                heroBackdrop
-                    .frame(height: heroSectionHeight)
+        ZStack(alignment: .top) {
+            heroBackdrop
+                .frame(height: heroSectionHeight)
 
-                VStack(spacing: 0) {
-                    // Reserve the artwork area, then measure the real metadata
-                    // stack. The backdrop and colour bleed use their combined
-                    // height so neither ends while the controls are still visible.
-                    Spacer(minLength: 0)
-                        .frame(height: heroArtworkReservationHeight)
-                    headerSection
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.horizontal, usesLandscapeDetailComposition ? 0 : (usesWideDetailLayout ? 48 : 0))
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(
-                                    key: MediaDetailHeroContentHeightPreferenceKey.self,
-                                    value: geometry.size.height
-                                )
-                            }
-                        }
-                }
-                .frame(maxWidth: .infinity, alignment: .top)
-            }
-            .onPreferenceChange(MediaDetailHeroContentHeightPreferenceKey.self) { height in
-                guard height.isFinite, height > 0,
-                      abs(measuredHeroHeaderContentHeight - height) > 1 else { return }
-                measuredHeroHeaderContentHeight = height
-            }
-        } else {
-            ZStack(alignment: .bottom) {
-                heroBackdrop
+            VStack(spacing: 0) {
+                // Reserve the artwork area, then measure the real metadata
+                // stack. The backdrop and colour bleed use their combined
+                // height so neither ends while the controls are still visible.
+                Spacer(minLength: 0)
+                    .frame(height: heroArtworkReservationHeight)
                 headerSection
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.horizontal, usesLandscapeDetailComposition ? 0 : (usesWideDetailLayout ? 48 : 0))
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(
+                                key: MediaDetailHeroContentHeightPreferenceKey.self,
+                                value: geometry.size.height
+                            )
+                        }
+                    }
             }
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .onPreferenceChange(MediaDetailHeroContentHeightPreferenceKey.self) { height in
+            guard height.isFinite, height > 0,
+                  abs(measuredHeroHeaderContentHeight - height) > 1 else { return }
+            measuredHeroHeaderContentHeight = height
         }
     }
 
@@ -2637,9 +2556,7 @@ struct MediaDetailContentView: View {
                 backdropURL: detailHeroImageURL,
                 isMovie: searchResult.isMovie,
                 headerHeight: heroSectionHeight,
-                minHeaderHeight: ExperimentalFeatureState.isEnabledAtLaunch
-                    ? max(380, heroSectionHeight * 0.58)
-                    : 300,
+                minHeaderHeight: max(380, heroSectionHeight * 0.58),
                 onAmbientColorExtracted: { color in
                     ambientColor = color
                 },
@@ -2762,9 +2679,9 @@ struct MediaDetailContentView: View {
         VStack(spacing: 0) {
             VStack(
                 alignment: .leading,
-                spacing: ExperimentalFeatureState.isEnabledAtLaunch ? max(18, designMetrics.sectionSpacing * 0.62) : 16
+                spacing: max(18, designMetrics.sectionSpacing * 0.62)
             ) {
-                if ExperimentalFeatureState.isEnabledAtLaunch && visibleBodyMediaDetailElements.isEmpty {
+                if visibleBodyMediaDetailElements.isEmpty {
                     detailUtilityActionsSection
                 }
                 ForEach(Array(visibleBodyMediaDetailElements.enumerated()), id: \.element.id) { index, element in
@@ -2773,8 +2690,7 @@ struct MediaDetailContentView: View {
                     // element's ordered position; when that element is
                     // hidden the row (without the star) leads the body
                     // so no action is lost.
-                    if ExperimentalFeatureState.isEnabledAtLaunch
-                        && index == 0
+                    if index == 0
                         && !visibleBodyMediaDetailElements.contains(.ratingNotes) {
                         detailUtilityActionsSection
                     }
@@ -2787,30 +2703,17 @@ struct MediaDetailContentView: View {
             .background(
                 detailContentBackground
             )
-            .padding(.top, ExperimentalFeatureState.isEnabledAtLaunch ? max(18, designMetrics.sectionSpacing * 0.45) : 0)
-            .padding(.bottom, ExperimentalFeatureState.isEnabledAtLaunch ? 28 : 0)
+            .padding(.top, max(18, designMetrics.sectionSpacing * 0.45))
+            .padding(.bottom, 28)
         }
 
     }
 
     @ViewBuilder
     private var detailContentBackground: some View {
-        if theme.usesKitsuneTheme {
-            // Never paint the Classic atmosphere over the Kitsune backdrop.
-            Color.clear
-        } else if usesLandscapeDetailComposition || ExperimentalFeatureState.isEnabledAtLaunch {
-            // The landscape HeroBannerBleed behind the ScrollView owns the
-            // transition; an opaque local background here would create a seam.
-            Color.clear
-        } else if theme.atmosphereStyle == .solid {
-            atmosphereColor
-        } else {
-            LinearGradient(
-                colors: [ambientColor, Color.clear, LunaTheme.shared.backgroundBase],
-                startPoint: .top,
-                endPoint: UnitPoint(x: 0.5, y: 0.34)
-            )
-        }
+        // Never paint an atmosphere over the Pandora backdrop; the
+        // hero bleed owns the transition into the page.
+        Color.clear
     }
 
     // Colour bleed / readability gradient ONLY in the lower part of
@@ -3059,20 +2962,7 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var headerSection: some View {
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            experimentalHeaderSection
-        } else {
-            legacyHeaderSection
-        }
-    }
-
-    @ViewBuilder
-    private var legacyHeaderSection: some View {
-        // The hero backdrop owns the single centered title/logo overlay.
-        // Keep this spacer for the legacy layout's original vertical rhythm.
-        Color.clear
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
+        experimentalHeaderSection
     }
 
     @ViewBuilder
@@ -3085,13 +2975,8 @@ struct MediaDetailContentView: View {
                 kitsuneOrnamentDivider
                 if shouldShowHeroDetails, let metadata = detailMetadataLine {
                     Text(metadata)
-                        .font(isKitsuneDetail
-                            ? KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 27 : (usesWideDetailLayout ? 19 : 15))
-                            : .system(
-                                size: isTvOS ? 29 : (usesWideDetailLayout ? 20 : (showFullMetadata ? 17 * 0.72 : 17)),
-                                weight: .semibold
-                            ))
-                        .foregroundColor(isKitsuneDetail ? kitsuneCream : .white.opacity(0.92))
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 27 : (usesWideDetailLayout ? 19 : 15)))
+                        .foregroundColor(kitsuneCream)
                         .lineLimit(showFullMetadata ? nil : 1)
                         .minimumScaleFactor(showFullMetadata ? 1 : 0.72)
                         .fixedSize(horizontal: false, vertical: showFullMetadata)
@@ -3109,7 +2994,7 @@ struct MediaDetailContentView: View {
 #endif
                 }
 
-                if isKitsuneDetail && shouldShowHeroDetails && !detailGenres.isEmpty {
+                if shouldShowHeroDetails && !detailGenres.isEmpty {
                     HStack(spacing: 8) {
                         ForEach(Array(detailGenres.prefix(4)), id: \.id) { genre in
                             Text(genre.name)
@@ -3178,11 +3063,9 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private var titleText: some View {
         Text(searchResult.displayTitle)
-            .font(isKitsuneDetail
-                ? KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 72 : (usesWideDetailLayout ? 44 : 40))
-                : (ExperimentalFeatureState.isEnabledAtLaunch ? .system(size: isTvOS ? 76 : (usesWideDetailLayout ? 44 : 40), weight: .heavy) : .largeTitle))
+            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 72 : (usesWideDetailLayout ? 44 : 40)))
             .fontWeight(.bold)
-            .foregroundColor(isKitsuneDetail ? kitsuneCream : .white)
+            .foregroundColor(kitsuneCream)
             .lineLimit(3)
             .multilineTextAlignment(.center)
             .shadow(color: .black.opacity(0.5), radius: 4, x: 0, y: 2)
@@ -3258,7 +3141,7 @@ struct MediaDetailContentView: View {
     }
 
     private var detailGenres: [TMDBGenre] {
-        if isAnimeShow || animeMetadata != nil || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil {
+        if isAnimeShow || animeMetadata != nil || searchResult.isAnimeHint == true {
             return Self.mergedAnimeDetailGenres(
                 animeGenres: animeGenreLabels
             )
@@ -3495,8 +3378,8 @@ struct MediaDetailContentView: View {
                 .padding(.vertical, isTvOS ? 5 : 2)
                 .background(
                     Capsule()
-                        .fill(isKitsuneDetail ? KitsuneVisualTheme.kitsune.card.opacity(0.72) : (label == "TMDB" ? tint.opacity(0.42) : tint.opacity(0.22)))
-                        .overlay(Capsule().stroke(isKitsuneDetail ? kitsuneGold.opacity(0.6) : .clear, lineWidth: 0.8))
+                        .fill(KitsuneVisualTheme.kitsune.card.opacity(0.72))
+                        .overlay(Capsule().stroke(kitsuneGold.opacity(0.6), lineWidth: 0.8))
                 )
             Text(value)
                 .font(.system(size: isTvOS ? 30 : (usesWideDetailLayout ? 21 : 18), weight: .semibold))
@@ -3507,38 +3390,7 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var synopsisSection: some View {
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            experimentalSynopsisSection
-        } else {
-            legacySynopsisSection
-        }
-    }
-
-    @ViewBuilder
-    private var legacySynopsisSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let overviewText = currentOverviewText {
-                Text(showFullSynopsis ? overviewText : String(overviewText.prefix(200)) + (overviewText.count > 200 ? "..." : ""))
-                    .font(.body)
-                    .foregroundColor(.white)
-                    .lineLimit(showFullSynopsis ? nil : 3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal)
-#if !os(tvOS)
-                    .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            showFullSynopsis.toggle()
-                        }
-                    }
-#endif
-#if os(tvOS)
-                if overviewText.count > 200 {
-                    tvSynopsisToggleButton
-                        .padding(.top, 12)
-                }
-#endif
-            }
-        }
+        experimentalSynopsisSection
     }
 
     @ViewBuilder
@@ -3594,8 +3446,8 @@ struct MediaDetailContentView: View {
             }
 #else
             Text(overviewText)
-                .font(isKitsuneDetail ? KitsuneVisualTheme.kitsune.headingFont(size: 16) : .system(size: 18, weight: .regular))
-                .foregroundColor(isKitsuneDetail ? kitsuneCream.opacity(0.94) : .white.opacity(0.92))
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 16))
+                .foregroundColor(kitsuneCream.opacity(0.94))
                 .lineLimit(showFullSynopsis ? nil : 4)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -3643,118 +3495,7 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var playAndBookmarkSection: some View {
-        if ExperimentalFeatureState.isEnabledAtLaunch {
-            experimentalPlayAndBookmarkSection
-        } else {
-            legacyPlayAndBookmarkSection
-        }
-    }
-
-    @ViewBuilder
-    private var legacyPlayAndBookmarkSection: some View {
-        HStack(spacing: 8) {
-            Button(action: {
-                searchInServices()
-            }) {
-                HStack {
-                    Image(systemName: canUseMainPlayButton ? "play.fill" : "exclamationmark.triangle")
-
-                    Text(canUseMainPlayButton ? playButtonText : "No Sources")
-                        .fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .padding(.horizontal, 25)
-                .applyLiquidGlassBackground(
-                    cornerRadius: 12,
-                    fallbackFill: canUseMainPlayButton ? Color.black.opacity(0.2) : Color.gray.opacity(0.3),
-                    fallbackMaterial: canUseMainPlayButton ? .ultraThinMaterial : .thinMaterial,
-                    glassTint: canUseMainPlayButton ? nil : Color.gray.opacity(0.3),
-                    realGlass: true
-                )
-                .foregroundColor(canUseMainPlayButton ? .white : .secondary)
-                .cornerRadius(8)
-            }
-            .disabled(!canUseMainPlayButton)
-#if os(tvOS)
-            .focused($tvDetailFocus, equals: .play)
-            .accessibilityIdentifier("tv.detail.play")
-#endif
-
-            Button(action: {
-                showingAddToCollection = true
-            }) {
-                Image(systemName: "plus")
-                    .font(.title2)
-                    .frame(width: 42, height: 42)
-                    .applyLiquidGlassBackground(cornerRadius: 12, realGlass: true)
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-            }
-#if os(tvOS)
-            .focused($tvDetailFocus, equals: .collection)
-            .accessibilityIdentifier("tv.detail.collection")
-#else
-            .accessibilityLabel("Add to Collection")
-#endif
-
-            Button(action: {
-                toggleBookmark()
-            }) {
-                Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
-                    .font(.title2)
-                    .frame(width: 42, height: 42)
-                    .applyLiquidGlassBackground(cornerRadius: 12, realGlass: true)
-                    .foregroundColor(isBookmarked ? .yellow : .white)
-                    .cornerRadius(8)
-            }
-#if os(tvOS)
-            .focused($tvDetailFocus, equals: .bookmark)
-#endif
-
-            if visibleMediaDetailElements.contains(.ratingNotes) {
-                ratingNotesActionButton(diameter: 42, showsLabel: false, cornerRadius: 12)
-#if os(tvOS)
-                    .focused($tvDetailFocus, equals: .rating)
-#endif
-            }
-
-#if !os(tvOS)
-            if !searchResult.isMovie {
-                Button {
-                    showingNotificationOptions = true
-                } label: {
-                    Image(systemName: isFollowingLocalNotifications ? "bell.fill" : "bell")
-                        .font(.title2)
-                        .frame(width: 42, height: 42)
-                        .applyLiquidGlassBackground(cornerRadius: 12, realGlass: true)
-                        .foregroundColor(isFollowingLocalNotifications ? accentManager.currentAccentColor : .white)
-                        .cornerRadius(8)
-                }
-                .accessibilityLabel("Notifications")
-                .accessibilityValue(isFollowingLocalNotifications ? "Following" : "Not following")
-            }
-
-            if searchResult.isMovie {
-                Button(action: {
-                    downloadInServices()
-                }) {
-                    Image(systemName: downloadButtonIcon)
-                        .font(.title2)
-                        .frame(width: 42, height: 42)
-                        .applyLiquidGlassBackground(
-                            cornerRadius: 12,
-                            glassTint: downloadButtonTint,
-                            realGlass: true
-                        )
-                        .foregroundColor(downloadButtonColor)
-                        .cornerRadius(8)
-                }
-                .disabled(!hasActiveSources || isCurrentlyDownloading)
-            }
-#endif
-        }
-        .padding(.horizontal)
+        experimentalPlayAndBookmarkSection
     }
 
     private var playButtonCornerRadius: CGFloat {
@@ -3776,30 +3517,24 @@ struct MediaDetailContentView: View {
 #endif
             }) {
                 HStack(spacing: 14) {
-                    if isKitsuneDetail {
-                        Image(systemName: canUseMainPlayButton ? "play.fill" : "exclamationmark.triangle")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(kitsuneGold)
-                            .frame(width: 40, height: 40)
-                            .background(Circle().fill(Color.clear))
-                            .overlay(Circle().stroke(kitsuneGold.opacity(0.8), lineWidth: 1.2))
-                            .shadow(color: kitsuneGold.opacity(0.35), radius: 8)
-                    }
+                    Image(systemName: canUseMainPlayButton ? "play.fill" : "exclamationmark.triangle")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(kitsuneGold)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Color.clear))
+                        .overlay(Circle().stroke(kitsuneGold.opacity(0.8), lineWidth: 1.2))
+                        .shadow(color: kitsuneGold.opacity(0.35), radius: 8)
                     Text(canUseMainPlayButton ? playButtonText : "No Sources")
-                        .font(isKitsuneDetail
-                            ? KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 32 : (usesWideDetailLayout ? 25 : 23))
-                            : .system(size: isTvOS ? 34 : (usesWideDetailLayout ? 25 : 22), weight: .bold))
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 32 : (usesWideDetailLayout ? 25 : 23)))
                         .lineLimit(1)
                         .minimumScaleFactor(0.76)
-                    if isKitsuneDetail {
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(kitsuneGold)
-                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(kitsuneGold)
                 }
-                .foregroundColor(isKitsuneDetail ? kitsuneCream : (canUseMainPlayButton ? .black : .white.opacity(0.62)))
-                .padding(.horizontal, isKitsuneDetail ? 18 : 0)
+                .foregroundColor(kitsuneCream)
+                .padding(.horizontal, 18)
                 .frame(maxWidth: .infinity)
                 .frame(height: isTvOS ? 80 : (usesWideDetailLayout ? 58 : 56))
                 // Real interactive liquid glass instead of the flat
@@ -3809,19 +3544,15 @@ struct MediaDetailContentView: View {
                 // with it — no separate overlay stroke left behind.
                 .lunaLiquidGlass(
                     in: RoundedRectangle(
-                        cornerRadius: isKitsuneDetail
-                            ? (isTvOS ? 40 : (usesWideDetailLayout ? 29 : 28))
-                            : playButtonCornerRadius,
+                        cornerRadius: isTvOS ? 40 : (usesWideDetailLayout ? 29 : 28),
                         style: .continuous
                     ),
                     // Uncoloured clear glass under Pandora (user
                     // 2026-12-30): texture + gold lining only.
-                    tint: isKitsuneDetail
-                        ? Color.clear
-                        : Color.white.opacity(canUseMainPlayButton ? 0.35 : 0.12),
+                    tint: Color.clear,
                     interactive: true
                 )
-                .shadow(color: isKitsuneDetail ? kitsuneGold.opacity(0.22) : .clear, radius: 14, y: 4)
+                .shadow(color: kitsuneGold.opacity(0.22), radius: 14, y: 4)
             }
 #if os(tvOS)
             .buttonStyle(TVMediaCardButtonStyle())
@@ -3854,7 +3585,7 @@ struct MediaDetailContentView: View {
             mediaId: searchResult.id,
             isMovie: searchResult.isMovie,
             isAnime: isAnimeShow,
-            usesIPadAtmosphereStyle: ExperimentalFeatureState.isEnabledAtLaunch && usesWideDetailLayout,
+            usesIPadAtmosphereStyle: usesWideDetailLayout,
             seasonNumber: selectedSpecialEpisodeContext?.localSeasonNumber ?? selectedSeason?.seasonNumber,
             seasonTitle: selectedSpecialEpisodeContext?.title ?? selectedSeason?.name,
             knownAniListID: ratingAniListID,
@@ -3920,7 +3651,7 @@ struct MediaDetailContentView: View {
                 if !searchResult.isMovie {
                     experimentalActionButton(
                         systemName: isFollowingLocalNotifications ? "bell.fill" : "bell",
-                        foregroundColor: isFollowingLocalNotifications ? accentManager.currentAccentColor : .white,
+                        foregroundColor: isFollowingLocalNotifications ? KitsuneVisualTheme.kitsune.accent : .white,
                         title: "Notifications",
                         hint: "Choose episode and future-season alerts.",
                         selectionState: isFollowingLocalNotifications
@@ -3956,23 +3687,21 @@ struct MediaDetailContentView: View {
             VStack(spacing: 6) {
                 Image(systemName: systemName)
                     .font(.system(size: isTvOS ? 34 : (usesWideDetailLayout ? 27 : 23), weight: .semibold))
-                    .foregroundColor(isKitsuneDetail ? kitsuneCream : foregroundColor)
+                    .foregroundColor(kitsuneCream)
                     .frame(width: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56), height: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56))
                     .background {
                         LunaLiquidGlassSurface(
                             shape: Circle(),
-                            tint: isKitsuneDetail ? Color.clear : Color.white.opacity(0.08),
+                            tint: Color.clear,
                             interactive: true
                         )
                     }
                     // Gold lining is the glass surface's own.
-                    .shadow(color: isKitsuneDetail ? kitsuneGold.opacity(0.25) : .black.opacity(0.45), radius: 8, x: 0, y: 2)
-                if isKitsuneDetail {
-                    Text(title == "Bookmark" ? "My List" : (title == "Add to Collection" ? "Collection" : title))
-                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
-                        .foregroundColor(kitsuneCream)
-                        .lineLimit(1)
-                }
+                    .shadow(color: kitsuneGold.opacity(0.25), radius: 8, x: 0, y: 2)
+                Text(title == "Bookmark" ? "My List" : (title == "Add to Collection" ? "Collection" : title))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
+                    .foregroundColor(kitsuneCream)
+                    .lineLimit(1)
             }
             .contentShape(Rectangle())
         }
@@ -3992,9 +3721,7 @@ struct MediaDetailContentView: View {
         if isLoading { return .loading }
         if errorMessage != nil { return .error }
         guard shouldShowHeroActions else { return .content }
-        if ExperimentalFeatureState.isEnabledAtLaunch || canUseMainPlayButton {
-            return .play
-        }
+        return .play
         return .collection
     }
 
@@ -4147,7 +3874,7 @@ struct MediaDetailContentView: View {
             if searchResult.isMovie {
                 MovieDetailsSection(
                     movie: movieDetail,
-                    compactHeroMetadata: ExperimentalFeatureState.isEnabledAtLaunch
+                    compactHeroMetadata: true
                 )
             } else {
                 TVShowDetailsSection(
@@ -4155,7 +3882,7 @@ struct MediaDetailContentView: View {
                     ratingOverride: isAnimeShow && animeRating?.source != .tmdb ? animeRating?.displayText : nil,
                     fallbackGenres: searchResult.genreNames ?? [],
                     fallbackAgeRating: searchResult.ageRating,
-                    compactHeroMetadata: ExperimentalFeatureState.isEnabledAtLaunch
+                    compactHeroMetadata: true
                 )
             }
         case .cast:
@@ -4165,16 +3892,14 @@ struct MediaDetailContentView: View {
         case .similarTitles:
             similarTitlesSection
         case .ratingNotes:
-            if ExperimentalFeatureState.isEnabledAtLaunch {
-                detailUtilityActionsSection
-                    .offset(y: CGFloat(usesLandscapeDetailComposition ? landscapeRatingNotesOffset : portraitRatingNotesOffset))
-            } else if !visibleMediaDetailElements.contains(.actions) {
-                HStack {
-                    ratingNotesActionButton(diameter: 50, showsLabel: true, cornerRadius: nil)
-                    Spacer()
-                }
-                .padding(.horizontal)
+            detailUtilityActionsSection
+                .offset(y: CGFloat(usesLandscapeDetailComposition ? landscapeRatingNotesOffset : portraitRatingNotesOffset))
+        } else if !visibleMediaDetailElements.contains(.actions) {
+            HStack {
+                ratingNotesActionButton(diameter: 50, showsLabel: true, cornerRadius: nil)
+                Spacer()
             }
+            .padding(.horizontal)
         case .episodes:
             episodesSection
                 .id(Self.notificationEpisodesAnchor)
@@ -4323,7 +4048,7 @@ struct MediaDetailContentView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                            .stroke(isKitsuneDetail ? kitsuneGold.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
+                                            .stroke(kitsuneGold.opacity(0.55), lineWidth: 1)
                                     )
                                     .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
 
@@ -4513,11 +4238,11 @@ struct MediaDetailContentView: View {
                 Circle()
                     .fill(Color.black.opacity(0.48))
                     .frame(width: isTvOS ? 88 : 48, height: isTvOS ? 88 : 48)
-                    .overlay(Circle().stroke(isKitsuneDetail ? kitsuneGold.opacity(0.85) : .clear, lineWidth: 1.2))
+                    .overlay(Circle().stroke(kitsuneGold.opacity(0.85), lineWidth: 1.2))
                     .overlay(
                         Image(systemName: "play.fill")
                             .font(.headline)
-                            .foregroundColor(isKitsuneDetail ? kitsuneCream : .white)
+                            .foregroundColor(kitsuneCream)
                             .offset(x: 1)
                     )
             }
@@ -4525,14 +4250,14 @@ struct MediaDetailContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(isKitsuneDetail ? kitsuneGold.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
+                    .stroke(kitsuneGold.opacity(0.55), lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
 
             Text(trailer.name)
-                .font(isKitsuneDetail ? KitsuneVisualTheme.kitsune.headingFont(size: 15) : .subheadline)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
                 .fontWeight(.medium)
-                .foregroundColor(isKitsuneDetail ? kitsuneCream : .white)
+                .foregroundColor(kitsuneCream)
                 .lineLimit(1)
                 .frame(width: experimentalExtrasCardWidth, alignment: .leading)
         }
@@ -4545,9 +4270,9 @@ struct MediaDetailContentView: View {
     private func experimentalSectionTitle(_ title: String, isLoading: Bool) -> some View {
         HStack(spacing: 10) {
             Text(title)
-                .font(isKitsuneDetail ? KitsuneVisualTheme.kitsune.headingFont(size: 24) : .title2)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
                 .fontWeight(.bold)
-                .foregroundColor(isKitsuneDetail ? kitsuneCream : .white)
+                .foregroundColor(kitsuneCream)
                 .shadow(color: .black.opacity(0.5), radius: 5, y: 2)
 
             if isLoading {
@@ -4564,9 +4289,9 @@ struct MediaDetailContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
                 Text(title)
-                    .font(isKitsuneDetail ? KitsuneVisualTheme.kitsune.headingFont(size: 24) : .title2)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
                     .fontWeight(.bold)
-                    .foregroundColor(isKitsuneDetail ? kitsuneCream : .white)
+                    .foregroundColor(kitsuneCream)
             }
 
             HStack(spacing: 12) {
@@ -4582,17 +4307,15 @@ struct MediaDetailContentView: View {
             }
             .padding(16)
             .background {
-                if isKitsuneDetail {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
-                        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KitsuneVisualTheme.kitsune.card.opacity(0.55)))
-                } else {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08))
-                }
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KitsuneVisualTheme.kitsune.card.opacity(0.55)))
+            } else {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08))
             }
-            .clipShape(RoundedRectangle(cornerRadius: isKitsuneDetail ? 24 : 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: isKitsuneDetail ? 24 : 18, style: .continuous)
-                    .stroke(isKitsuneDetail ? kitsuneGold.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(kitsuneGold.opacity(0.5), lineWidth: 1)
             )
         }
         .padding(.horizontal)
@@ -4654,7 +4377,7 @@ struct MediaDetailContentView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(isKitsuneDetail ? kitsuneGold.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1)
+                        .stroke(kitsuneGold.opacity(0.5), lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.24), radius: 8, x: 0, y: 4)
 
@@ -4696,9 +4419,9 @@ struct MediaDetailContentView: View {
     private var castSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Cast")
-                .font(isKitsuneDetail ? KitsuneVisualTheme.kitsune.headingFont(size: 24) : .title2)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
                 .fontWeight(.bold)
-                .foregroundColor(isKitsuneDetail ? kitsuneCream : .white)
+                .foregroundColor(kitsuneCream)
                 .padding(.horizontal)
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -4846,7 +4569,7 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private func specialEntryButton(_ entry: AniListSpecialSearchEntry) -> some View {
         let isSelected = selectedSpecialEpisodeContext?.id == entry.id
-        let accent = accentManager.currentAccentColor
+        let accent = KitsuneVisualTheme.kitsune.accent
 
         let cardWidth: CGFloat = isTvOS ? 200 : 96
         let posterHeight: CGFloat = isTvOS ? 300 : 144
@@ -4953,7 +4676,7 @@ struct MediaDetailContentView: View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(
                 LinearGradient(
-                    colors: [accentManager.currentAccentColor.opacity(0.35), Color.black.opacity(0.35)],
+                    colors: [KitsuneVisualTheme.kitsune.accent.opacity(0.35), Color.black.opacity(0.35)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )

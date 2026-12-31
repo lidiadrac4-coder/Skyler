@@ -1060,21 +1060,54 @@ struct PlayerEpisodeBrowserDrawer: View {
         self.onEpisodeSelected = onEpisodeSelected
     }
 
+    // Pandora drawer palette: opaque midnight glass over the video,
+    // clear liquid-glass cards, single gold lining, Georgia serif.
+    private var pandoraGold: Color { Color(red: 0.91, green: 0.75, blue: 0.48) }
+    private var pandoraCream: Color { Color(red: 0.98, green: 0.94, blue: 0.86) }
+    private var pandoraMidnight: Color { Color(red: 0.03, green: 0.04, blue: 0.10) }
+
+    private func pandoraSerif(size: CGFloat, bold: Bool = false) -> Font {
+        .custom(bold ? "Georgia-Bold" : "Georgia", size: size)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .trailing) {
-                Color.black.opacity(0.35)
+                Color.black.opacity(0.45)
                     .ignoresSafeArea()
                     .onTapGesture(perform: onClose)
 
                 drawerContent
-                    .frame(width: drawerWidth(for: proxy.size.width), height: proxy.size.height)
-                    .background(Color.black.opacity(0.86))
+                    .padding(.trailing, proxy.safeAreaInsets.trailing)
+                    .padding(.top, max(0, proxy.safeAreaInsets.top - 18))
+                    .frame(width: drawerWidth(for: proxy.size), height: proxy.size.height)
+                    .background {
+                        ZStack {
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.05, green: 0.06, blue: 0.15),
+                                    pandoraMidnight,
+                                    Color(red: 0.01, green: 0.01, blue: 0.05)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            LunaLiquidGlassSurface(
+                                shape: RoundedRectangle(cornerRadius: 0, style: .continuous),
+                                tint: Color.clear,
+                                showsLining: false
+                            )
+                        }
+                        .opacity(0.98)
+                    }
                     .overlay(alignment: .leading) {
                         Rectangle()
-                            .fill(Color.white.opacity(0.12))
+                            .fill(LinearGradient(
+                                colors: [pandoraGold.opacity(0.85), pandoraGold.opacity(0.35), pandoraGold.opacity(0.65)],
+                                startPoint: .top, endPoint: .bottom))
                             .frame(width: 1)
                     }
+                    .shadow(color: .black.opacity(0.55), radius: 24, x: -8, y: 0)
             }
         }
         .task {
@@ -1087,12 +1120,11 @@ struct PlayerEpisodeBrowserDrawer: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Episodes")
-                        .font(.headline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
+                        .font(pandoraSerif(size: 21, bold: true))
+                        .foregroundColor(pandoraCream)
                     Text(viewModel.seed.showTitle)
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.68))
+                        .font(pandoraSerif(size: 13))
+                        .foregroundColor(pandoraGold.opacity(0.85))
                         .lineLimit(1)
                 }
 
@@ -1100,29 +1132,35 @@ struct PlayerEpisodeBrowserDrawer: View {
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 34, height: 34)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(pandoraCream)
+                        .frame(width: 36, height: 36)
+                        .background {
+                            LunaLiquidGlassSurface(shape: Circle(), tint: Color.clear, interactive: true)
+                        }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Close episodes")
             }
             .padding(.horizontal, 18)
             .padding(.top, 18)
             .padding(.bottom, 12)
 
-            Divider()
-                .background(Color.white.opacity(0.12))
+            Rectangle()
+                .fill(pandoraGold.opacity(0.28))
+                .frame(height: 1)
+                .padding(.horizontal, 18)
 
             if viewModel.isLoading && viewModel.seasons.isEmpty {
                 Spacer()
                 ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .progressViewStyle(CircularProgressViewStyle(tint: pandoraGold))
                 Spacer()
             } else if let error = viewModel.errorMessage, viewModel.seasons.isEmpty {
                 Spacer()
                 Text(error)
-                    .font(.caption)
-                    .foregroundColor(.white.opacity(0.7))
+                    .font(pandoraSerif(size: 13))
+                    .foregroundColor(pandoraCream.opacity(0.75))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
                 Spacer()
@@ -1162,14 +1200,13 @@ struct PlayerEpisodeBrowserDrawer: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(selectedSeason?.title ?? "Season")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
+                        .font(pandoraSerif(size: 16, bold: true))
+                        .foregroundColor(pandoraCream)
                         .lineLimit(1)
                     if let subtitle = selectedSeasonSubtitle {
                         Text(subtitle)
-                            .font(.caption2)
-                            .foregroundColor(.white.opacity(0.58))
+                            .font(pandoraSerif(size: 11))
+                            .foregroundColor(pandoraCream.opacity(0.6))
                             .lineLimit(1)
                     }
                 }
@@ -1196,11 +1233,12 @@ struct PlayerEpisodeBrowserDrawer: View {
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
                         }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 10)
+                        .foregroundColor(pandoraGold)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(Color.white.opacity(0.12))
-                        .clipShape(Capsule())
+                        .background {
+                            LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
+                        }
                     }
                 }
             }
@@ -1219,7 +1257,6 @@ struct PlayerEpisodeBrowserDrawer: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .background(Color.black.opacity(0.22))
     }
 
     private var selectedSeasonSubtitle: String? {
@@ -1233,7 +1270,7 @@ struct PlayerEpisodeBrowserDrawer: View {
 
     private var selectedSeasonEpisodes: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 10, pinnedViews: []) {
                     Color.clear
                         .frame(height: 0)
@@ -1246,13 +1283,13 @@ struct PlayerEpisodeBrowserDrawer: View {
                         }
                     } else if viewModel.isLoading {
                         ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            .progressViewStyle(CircularProgressViewStyle(tint: pandoraGold))
                             .frame(maxWidth: .infinity)
                             .padding(.top, 28)
                     } else {
                         Text("No episodes found.")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.68))
+                            .font(pandoraSerif(size: 13))
+                            .foregroundColor(pandoraCream.opacity(0.7))
                             .frame(maxWidth: .infinity)
                             .padding(.top, 28)
                     }
@@ -1282,22 +1319,25 @@ struct PlayerEpisodeBrowserDrawer: View {
             HStack(spacing: 6) {
                 if season.episodes.contains(where: { $0.isCurrent }) {
                     Circle()
-                        .fill(Color.accentColor)
+                        .fill(selected ? pandoraMidnight : pandoraGold)
                         .frame(width: 6, height: 6)
                 }
                 Text(seasonChipTitle(season))
-                    .font(.caption)
-                    .fontWeight(selected ? .semibold : .medium)
+                    .font(pandoraSerif(size: 12, bold: selected))
                     .lineLimit(1)
             }
-            .foregroundColor(.white.opacity(selected ? 1.0 : 0.72))
-            .padding(.horizontal, 10)
+            .foregroundColor(selected ? pandoraMidnight : pandoraCream.opacity(0.78))
+            .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(selected ? Color.white.opacity(0.18) : Color.white.opacity(0.08))
-            .clipShape(Capsule())
-            .overlay {
-                Capsule()
-                    .stroke(selected ? Color.accentColor.opacity(0.8) : Color.white.opacity(0.08), lineWidth: 1)
+            .background {
+                if selected {
+                    Capsule(style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [pandoraGold, pandoraGold.opacity(0.78)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                } else {
+                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
+                }
             }
         }
         .buttonStyle(.plain)
@@ -1372,19 +1412,16 @@ struct PlayerEpisodeBrowserDrawer: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text(item.displayCode)
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.white.opacity(0.72))
+                            .font(pandoraSerif(size: 12, bold: true))
+                            .foregroundColor(pandoraGold.opacity(0.9))
 
                         if item.isCurrent {
                             Text("Now Playing")
-                                .font(.caption2)
-                                .fontWeight(.semibold)
-                                .padding(.horizontal, 6)
+                                .font(pandoraSerif(size: 10, bold: true))
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(Color.accentColor.opacity(0.25))
-                                .foregroundColor(.white)
-                                .clipShape(Capsule())
+                                .background(pandoraGold, in: Capsule())
+                                .foregroundColor(pandoraMidnight)
                         } else if item.isDownloaded {
                             Image(systemName: "arrow.down.circle.fill")
                                 .font(.caption)
@@ -1395,16 +1432,15 @@ struct PlayerEpisodeBrowserDrawer: View {
                     }
 
                     Text(item.displayTitle)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
+                        .font(pandoraSerif(size: 15, bold: true))
+                        .foregroundColor(pandoraCream)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
 
                     if let overview = item.episode.overview, !overview.isEmpty {
                         Text(overview)
                             .font(.caption)
-                            .foregroundColor(.white.opacity(0.58))
+                            .foregroundColor(pandoraCream.opacity(0.62))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
@@ -1413,29 +1449,38 @@ struct PlayerEpisodeBrowserDrawer: View {
                         if let runtime = item.episode.runtime, runtime > 0 {
                             Text("\(runtime)m")
                                 .font(.caption2)
-                                .foregroundColor(.white.opacity(0.58))
+                                .foregroundColor(pandoraCream.opacity(0.6))
                         }
                         if item.episode.voteAverage > 0 {
                             Label(String(format: "%.1f", item.episode.voteAverage), systemImage: "star.fill")
                                 .font(.caption2)
-                                .foregroundColor(.yellow.opacity(0.9))
+                                .foregroundColor(pandoraGold)
                         }
                         Spacer(minLength: 0)
                     }
 
                     if item.progress > 0 && item.progress < 0.95 {
                         ProgressView(value: item.progress)
-                            .progressViewStyle(LinearProgressViewStyle(tint: .accentColor))
+                            .progressViewStyle(LinearProgressViewStyle(tint: pandoraGold))
                             .frame(height: 3)
                     }
                 }
             }
-            .padding(8)
-            .background(item.isCurrent ? Color.white.opacity(0.12) : Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(10)
+            .background {
+                // Clear liquid glass over the opaque midnight drawer;
+                // current episode gets the stronger gold lining.
+                LunaLiquidGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                    tint: item.isCurrent ? pandoraGold.opacity(0.10) : Color.clear,
+                    showsLining: !item.isCurrent
+                )
+            }
             .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(item.isCurrent ? Color.accentColor.opacity(0.7) : Color.white.opacity(0.06), lineWidth: 1)
+                if item.isCurrent {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(pandoraGold.opacity(0.9), lineWidth: 1.2)
+                }
             }
         }
         .buttonStyle(.plain)
@@ -1445,7 +1490,7 @@ struct PlayerEpisodeBrowserDrawer: View {
     private func episodeImage(_ item: PlayerEpisodeBrowserItem) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(0.1))
+                .fill(pandoraMidnight.opacity(0.6))
 
             if let imageURL = item.imageURL, let url = URL(string: imageURL) {
                 AsyncImage(url: url) { phase in
@@ -1457,17 +1502,21 @@ struct PlayerEpisodeBrowserDrawer: View {
                     default:
                         Image(systemName: item.isSpecial ? "sparkles" : "tv")
                             .font(.title3)
-                            .foregroundColor(.white.opacity(0.55))
+                            .foregroundColor(pandoraCream.opacity(0.55))
                     }
                 }
             } else {
                 Image(systemName: item.isSpecial ? "sparkles" : "tv")
                     .font(.title3)
-                    .foregroundColor(.white.opacity(0.55))
+                    .foregroundColor(pandoraCream.opacity(0.55))
             }
         }
         .frame(width: 92, height: 52)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(pandoraGold.opacity(0.45), lineWidth: 1)
+        }
     }
 
     private var episodeSeasonPickerHeight: CGFloat? {
@@ -1478,11 +1527,15 @@ struct PlayerEpisodeBrowserDrawer: View {
 #endif
     }
 
-    private func drawerWidth(for totalWidth: CGFloat) -> CGFloat {
-        if totalWidth < 700 {
-            return min(totalWidth, max(300, totalWidth * 0.86))
+    private func drawerWidth(for size: CGSize) -> CGFloat {
+        if size.width > size.height {
+            // Landscape: keep the video visible beside the drawer.
+            return min(430, max(320, size.width * 0.40))
         }
-        return min(460, max(360, totalWidth * 0.42))
+        if size.width < 700 {
+            return min(size.width, max(300, size.width * 0.86))
+        }
+        return min(460, max(360, size.width * 0.42))
     }
 }
 

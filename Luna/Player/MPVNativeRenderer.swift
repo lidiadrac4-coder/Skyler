@@ -2893,6 +2893,12 @@ final class MPVNativeRenderer: PlayerRenderer {
 #endif
 
 struct MetalPlaybackDiagnostics {
+    /// Source video size from MPV metadata (0 when not yet known);
+    /// never the drawable/window size.
+    let sourceSize: CGSize
+    /// MPV's estimated video frame rate; nil when the renderer does
+    /// not expose it (shown as an em dash, never fabricated).
+    let framesPerSecond: Double?
     let renderSize: CGSize
     let isHDR: Bool
 
@@ -4177,6 +4183,10 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
             pictureInPictureBackingText = "Unknown"
         }
         return MetalPlaybackDiagnostics(
+            sourceSize: (d.videoWidth > 0 && d.videoHeight > 0)
+                ? CGSize(width: d.videoWidth, height: d.videoHeight) : .zero,
+            framesPerSecond: (d.estimatedFramesPerSecond.isFinite && d.estimatedFramesPerSecond > 0)
+                ? d.estimatedFramesPerSecond : nil,
             renderSize: renderSize,
             isHDR: isHDR,
             dynamicRangeText: rangeText,
@@ -6039,6 +6049,8 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
         // is handled by the player's normal track-refresh path.
         let subtitleCodec: String? = nil
         return MetalPlaybackDiagnostics(
+            sourceSize: diag.lastFrameSize,
+            framesPerSecond: nil,
             renderSize: diag.lastFrameSize,
             isHDR: isHDR,
             dynamicRangeText: rangeText,

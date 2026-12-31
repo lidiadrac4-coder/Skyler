@@ -851,7 +851,7 @@ final class MPVTVRenderer {
             ? "Software"
             : diagnostics.hardwareDecoder
         onPerformanceOverlayChange?(
-            "MPV · \(diagnostics.videoWidth)×\(diagnostics.videoHeight) → \(Int(size.width))×\(Int(size.height))\n\(frameRate) · Dropped \(diagnostics.droppedVideoFrameCount) · \(decoder)"
+            "MPV · \(diagnostics.videoWidth)×\(diagnostics.videoHeight) → \(Int(size.width))×\(Int(size.height))\n\(frameRate) · \(decoder)"
         )
     }
 

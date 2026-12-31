@@ -8,40 +8,33 @@
 import AVKit
 import SwiftUI
 import Combine
+#if canImport(Darwin)
+import Darwin
+#endif
 
 #if os(iOS)
 
 private enum IOSAVPlayerControlStyle {
-    static var kitsune: Bool { LunaTheme.shared.usesKitsuneTheme }
     static let gold = UIColor(red: 0.91, green: 0.75, blue: 0.48, alpha: 1.0)
     static let cream = UIColor(red: 0.98, green: 0.94, blue: 0.86, alpha: 1.0)
     static let indigoGlass = UIColor(red: 0.075, green: 0.085, blue: 0.17, alpha: 0.55)
 
-    /// Cream Georgia serif under Kitsune; Classic keeps system fonts.
+    /// Cream Georgia serif under Pandora; otherwise system fonts.
     static func serifFont(size: CGFloat, bold: Bool = false) -> UIFont {
-        guard kitsune else {
-            return .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
-        }
         return UIFont(name: bold ? "Georgia-Bold" : "Georgia", size: size)
             ?? .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
     }
 
-    static var labelColor: UIColor { kitsune ? cream : .white }
-    static var iconColor: UIColor { kitsune ? gold : .white }
+    static var labelColor: UIColor { cream}
+    static var iconColor: UIColor { gold}
 
     /// Real liquid glass (iOS 26 `UIGlassEffect`, material fallback)
-    /// with the single gold lining under Kitsune. Classic gets no
-    /// effect and no lining, preserving its plain chrome.
+    /// with the single gold lining under Pandora. Otherwise no
+    /// effect and no lining, preserving the plain chrome.
     static func applyGlass(to view: UIVisualEffectView, cornerRadius: CGFloat) {
         view.layer.cornerRadius = cornerRadius
         view.layer.cornerCurve = .continuous
         view.clipsToBounds = true
-        guard kitsune else {
-            view.effect = nil
-            view.layer.borderWidth = 0
-            view.layer.borderColor = nil
-            return
-        }
         if #available(iOS 26.0, *) {
             // Clear glass, lightly tinted — regular glass at 0.35
             // indigo read as flat dark plastic over the letterbox.
@@ -83,14 +76,12 @@ private enum IOSAVPlayerControlStyle {
         configuration.imagePadding = imagePadding
         configuration.imagePlacement = imagePlacement
         configuration.titleAlignment = .center
-        configuration.baseForegroundColor = kitsune ? gold : .white
-        if kitsune {
-            // Bare gold icon/caption on the real glass rail or orb
-            // behind it — no flat filled circle, no double lining.
-            configuration.baseBackgroundColor = .clear
-        } else {
-            configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.46)
-        }
+        configuration.baseForegroundColor = gold
+        // Bare gold icon/caption on the real glass rail or orb
+        // behind it — no flat filled circle, no double lining.
+        configuration.baseBackgroundColor = .clear
+    } else {
+        configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.46)
         configuration.cornerStyle = .capsule
         if title != nil {
             let font = serifFont(size: titlePointSize)
@@ -202,10 +193,10 @@ private enum IOSAVPlayerControlStyle {
     }
 
     static func applyChrome(to view: UIView) {
-        view.backgroundColor = kitsune ? UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.18) : UIColor.black.withAlphaComponent(0.46)
+        view.backgroundColor = UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.18)
         view.layer.cornerRadius = 22
-        view.layer.borderWidth = kitsune ? 1 : 0
-        view.layer.borderColor = kitsune ? gold.withAlphaComponent(0.55).cgColor : nil
+        view.layer.borderWidth = 1
+        view.layer.borderColor = gold.withAlphaComponent(0.55).cgColor
         view.layer.cornerCurve = .continuous
         view.layer.shadowColor = UIColor.black.cgColor
         view.layer.shadowOpacity = 0.42
@@ -545,10 +536,13 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         // is reconfiguring its presentation during a size/orientation transition.
         // Do not treat that as a user closing playback: the view may be attached
         // again as soon as the transition completes.
-        let isExplicitlyClosing = isBeingDismissed
+        // A disappearance during a size transition is UIKit
+        // reconfiguring the presentation for the new size, even when
+        // it flags isBeingDismissed; only a real dismissal counts.
+        let isExplicitlyClosing = !isInSizeTransition && (isBeingDismissed
             || navigationController?.isBeingDismissed == true
             || presentingViewController?.isBeingDismissed == true
-            || isMovingFromParent
+            || isMovingFromParent)
         guard isExplicitlyClosing else {
             let transition = transitionCoordinator
             let restorePlayerCoverage = { [weak self] in
@@ -2144,6 +2138,8 @@ private extension NormalPlayer {
             overlayView: view,
             title: avPlayerDisplayTitle()
         )
+        controller.performanceStreamName = playbackLaunchContext?.streamName
+            ?? configuredRequest?.launchContext?.streamName
         controller.onPlaybackIntentChange = { [weak self] in
             self?.autoplayEndGeneration = nil
         }
@@ -2279,6 +2275,17 @@ private extension NormalPlayer {
         let locked = PlayerPlaybackLockSettings.isLocked()
         isModalInPresentation = locked
         mediaControlsController?.setPlaybackLocked(locked)
+        // Never request orientation re-evaluation or a scene geometry
+        // update while a size transition is in flight: that request,
+        // issued from the rotation's own viewDidAppear, made UIKit
+        // reconfigure (and tear down) the full-screen presentation.
+        // Re-applied when the transition settles.
+        guard !isInSizeTransition else {
+            deferUntilSizeTransitionEnds { [weak self] in
+                self?.applyPlaybackLockState(capturingOrientationIfNeeded: false)
+            }
+            return
+        }
         if let scene = view.window?.windowScene ?? playerInterfaceWindowScene {
             AppDelegate.setOrientationLock(
                 locked ? (PlayerPlaybackLockSettings.lockedOrientationMask() ?? supportedInterfaceOrientations) : .all,
@@ -2714,7 +2721,9 @@ private extension NormalPlayer {
 #if os(iOS)
 extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
     func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
-        !PlayerPlaybackLockSettings.isLocked()
+        // Adaptive dismissal must never win against a rotation.
+        if isInSizeTransition, !hasFinalizedPlaybackSession { return false }
+        return !PlayerPlaybackLockSettings.isLocked()
     }
 
     func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
@@ -2837,6 +2846,7 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
         host.view.backgroundColor = .clear
         addChild(host)
         view.addSubview(host.view)
+        PlayerViewController.hideScrollIndicators(in: host.view)
         NSLayoutConstraint.activate([
             host.view.topAnchor.constraint(equalTo: view.topAnchor),
             host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -3603,6 +3613,11 @@ private final class IOSAVPlayerMediaControlsController {
     private weak var performanceTrackItem: AVPlayerItem?
     private var performanceFrameRate: Float = 0
     private var performanceNaturalSize: CGSize = .zero
+    private var performanceHasDolbyVision: Bool?
+    var performanceStreamName: String?
+    private var lastCPUProcessTime: TimeInterval?
+    private var lastCPUWallTime: TimeInterval?
+    private var lastCPUUsagePercent: Double = 0
 
     init(
         subtitleURLs: [String],
@@ -4019,19 +4034,17 @@ private final class IOSAVPlayerMediaControlsController {
             self?.seek(by: 10)
         }
 
-        if IOSAVPlayerControlStyle.kitsune {
-            var rewindConfiguration = rewindButton.configuration ?? .plain()
-            rewindConfiguration.image = IOSAVPlayerControlStyle.sakuraSkipImage(seconds: 10, forward: false)
-            rewindButton.configuration = rewindConfiguration
-            var forwardConfiguration = forwardButton.configuration ?? .plain()
-            forwardConfiguration.image = IOSAVPlayerControlStyle.sakuraSkipImage(seconds: 10, forward: true)
-            forwardButton.configuration = forwardConfiguration
-        }
+        var rewindConfiguration = rewindButton.configuration ?? .plain()
+        rewindConfiguration.image = IOSAVPlayerControlStyle.sakuraSkipImage(seconds: 10, forward: false)
+        rewindButton.configuration = rewindConfiguration
+        var forwardConfiguration = forwardButton.configuration ?? .plain()
+        forwardConfiguration.image = IOSAVPlayerControlStyle.sakuraSkipImage(seconds: 10, forward: true)
+        forwardButton.configuration = forwardConfiguration
 
         titleLabel.text = title.isEmpty ? "Now Playing" : title
         titleLabel.textColor = IOSAVPlayerControlStyle.labelColor
         titleLabel.font = IOSAVPlayerControlStyle.serifFont(
-            size: IOSAVPlayerControlStyle.kitsune ? 22 : 17,
+            size: 22,
             bold: true
         )
         titleLabel.lineBreakMode = .byTruncatingTail
@@ -4039,8 +4052,8 @@ private final class IOSAVPlayerMediaControlsController {
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         [currentTimeLabel, durationLabel].forEach { timeLabel in
-            timeLabel.textColor = IOSAVPlayerControlStyle.kitsune ? IOSAVPlayerControlStyle.cream.withAlphaComponent(0.9) : UIColor.white.withAlphaComponent(0.82)
-            timeLabel.font = IOSAVPlayerControlStyle.kitsune
+            timeLabel.textColor = IOSAVPlayerControlStyle.cream.withAlphaComponent(0.9)
+            timeLabel.font = true
                 ? IOSAVPlayerControlStyle.serifFont(size: 12)
                 : .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
             timeLabel.textAlignment = .center
@@ -4051,25 +4064,23 @@ private final class IOSAVPlayerMediaControlsController {
         durationLabel.text = "-00:00"
         timelineSlider.minimumValue = 0
         timelineSlider.maximumValue = 1
-        timelineSlider.minimumTrackTintColor = IOSAVPlayerControlStyle.kitsune ? IOSAVPlayerControlStyle.gold : .white
-        timelineSlider.maximumTrackTintColor = IOSAVPlayerControlStyle.kitsune ? UIColor(red: 0.72, green: 0.72, blue: 0.82, alpha: 0.35) : UIColor.white.withAlphaComponent(0.28)
-        if IOSAVPlayerControlStyle.kitsune {
-            // Circular sakura in a glass bubble: small at rest,
-            // grows while touched (highlighted state).
-            timelineSlider.setThumbImage(
-                IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 27), for: .normal
-            )
-            timelineSlider.setThumbImage(
-                IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 42), for: .highlighted
-            )
-        } else {
-            timelineSlider.setThumbImage(
-                UIImage(systemName: "circle.fill")?
-                    .withConfiguration(UIImage.SymbolConfiguration(pointSize: 13, weight: .medium))
-                    .withTintColor(IOSAVPlayerControlStyle.iconColor, renderingMode: .alwaysOriginal),
-                for: .normal
-            )
-        }
+        timelineSlider.minimumTrackTintColor = IOSAVPlayerControlStyle.gold
+        timelineSlider.maximumTrackTintColor = UIColor(red: 0.72, green: 0.72, blue: 0.82, alpha: 0.35)
+        // Circular sakura in a glass bubble: small at rest,
+        // grows while touched (highlighted state).
+        timelineSlider.setThumbImage(
+            IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 27), for: .normal
+        )
+        timelineSlider.setThumbImage(
+            IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 42), for: .highlighted
+        )
+    } else {
+        timelineSlider.setThumbImage(
+            UIImage(systemName: "circle.fill")?
+                .withConfiguration(UIImage.SymbolConfiguration(pointSize: 13, weight: .medium))
+                .withTintColor(IOSAVPlayerControlStyle.iconColor, renderingMode: .alwaysOriginal),
+            for: .normal
+        )
         timelineSlider.accessibilityLabel = "Playback position"
         timelineSlider.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -4105,20 +4116,15 @@ private final class IOSAVPlayerMediaControlsController {
         IOSAVPlayerControlStyle.applyGlass(to: topRail, cornerRadius: 27)
         // Approved design: no bottom rail — each bottom control
         // is its own circular liquid-glass orb (added below).
-        if IOSAVPlayerControlStyle.kitsune {
-            controlRail.effect = nil
-            controlRail.layer.borderWidth = 0
-            controlRail.layer.borderColor = nil
-        } else {
-            IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
-        }
+        controlRail.effect = nil
+        controlRail.layer.borderWidth = 0
+        controlRail.layer.borderColor = nil
+    } else {
+        IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
 
         // Performance overlay: glass panel, top-left below the top bar.
         // Visible whenever its setting is on, controls shown or not.
         IOSAVPlayerControlStyle.applyGlass(to: performancePanel, cornerRadius: 16)
-        if !IOSAVPlayerControlStyle.kitsune {
-            performancePanel.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-        }
         performancePanel.translatesAutoresizingMaskIntoConstraints = false
         performancePanel.isHidden = true
         performancePanel.alpha = 0
@@ -4161,7 +4167,7 @@ private final class IOSAVPlayerMediaControlsController {
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.isUserInteractionEnabled = false
             glass.layer.zPosition = -1
-            glass.isHidden = !IOSAVPlayerControlStyle.kitsune
+            glass.isHidden = !true
             transportContainer.addSubview(glass)
         }
         let transportStack = UIStackView(arrangedSubviews: [rewindButton, playPauseButton, forwardButton])
@@ -4199,36 +4205,34 @@ private final class IOSAVPlayerMediaControlsController {
         trackStack.spacing = 6
         controlRail.contentView.addSubview(trackStack)
 
-        if IOSAVPlayerControlStyle.kitsune {
-            for button in [subtitleButton, servicesButton, episodeBrowserButton,
-                           speedButton, audioButton, performanceButton] {
-                let orb = UIVisualEffectView(effect: nil)
-                IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 22)
-                orb.translatesAutoresizingMaskIntoConstraints = false
-                orb.isUserInteractionEnabled = false
-                orb.layer.zPosition = -1
-                controlRail.contentView.insertSubview(orb, belowSubview: trackStack)
-                NSLayoutConstraint.activate([
-                    orb.centerXAnchor.constraint(equalTo: button.centerXAnchor),
-                    orb.centerYAnchor.constraint(equalTo: button.topAnchor, constant: 22),
-                    orb.widthAnchor.constraint(equalToConstant: 44),
-                    orb.heightAnchor.constraint(equalToConstant: 44)
-                ])
-            }
-            // Sakura under the performance gauge, per design.
-            let badge = UILabel()
-            badge.text = "\u{273F}"
-            badge.font = .systemFont(ofSize: 10)
-            badge.textColor = UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1)
-            badge.textAlignment = .center
-            badge.isUserInteractionEnabled = false
-            badge.translatesAutoresizingMaskIntoConstraints = false
-            performanceButton.addSubview(badge)
+        for button in [subtitleButton, servicesButton, episodeBrowserButton,
+                       speedButton, audioButton, performanceButton] {
+            let orb = UIVisualEffectView(effect: nil)
+            IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 22)
+            orb.translatesAutoresizingMaskIntoConstraints = false
+            orb.isUserInteractionEnabled = false
+            orb.layer.zPosition = -1
+            controlRail.contentView.insertSubview(orb, belowSubview: trackStack)
             NSLayoutConstraint.activate([
-                badge.centerXAnchor.constraint(equalTo: performanceButton.centerXAnchor),
-                badge.topAnchor.constraint(equalTo: performanceButton.topAnchor, constant: 30)
+                orb.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                orb.centerYAnchor.constraint(equalTo: button.topAnchor, constant: 22),
+                orb.widthAnchor.constraint(equalToConstant: 44),
+                orb.heightAnchor.constraint(equalToConstant: 44)
             ])
         }
+        // Sakura under the performance gauge, per design.
+        let badge = UILabel()
+        badge.text = "\u{273F}"
+        badge.font = .systemFont(ofSize: 10)
+        badge.textColor = UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1)
+        badge.textAlignment = .center
+        badge.isUserInteractionEnabled = false
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        performanceButton.addSubview(badge)
+        NSLayoutConstraint.activate([
+            badge.centerXAnchor.constraint(equalTo: performanceButton.centerXAnchor),
+            badge.topAnchor.constraint(equalTo: performanceButton.topAnchor, constant: 30)
+        ])
 
         let bottomWidth = controlRail.widthAnchor.constraint(
             equalTo: overlay.safeAreaLayoutGuide.widthAnchor,
@@ -4382,7 +4386,7 @@ private final class IOSAVPlayerMediaControlsController {
         IOSAVPlayerControlStyle.applyChrome(to: airPlayRoutePickerContainer)
 
         airPlayRoutePickerView.translatesAutoresizingMaskIntoConstraints = false
-        airPlayRoutePickerView.tintColor = IOSAVPlayerControlStyle.kitsune ? IOSAVPlayerControlStyle.gold : .white
+        airPlayRoutePickerView.tintColor = IOSAVPlayerControlStyle.gold
         airPlayRoutePickerView.activeTintColor = .white
         airPlayRoutePickerView.prioritizesVideoDevices = true
         airPlayRoutePickerView.accessibilityLabel = "AirPlay"
@@ -4609,16 +4613,14 @@ private final class IOSAVPlayerMediaControlsController {
         var configuration = performanceButton.configuration ?? .plain()
         configuration.image = UIImage(systemName: "gauge.with.needle")
             ?? UIImage(systemName: "chart.xyaxis.line")
-        if IOSAVPlayerControlStyle.kitsune {
-            // Bare icon on the glass rail; gold = on, dimmed = off.
-            configuration.baseForegroundColor = enabled
-                ? IOSAVPlayerControlStyle.gold
-                : IOSAVPlayerControlStyle.cream.withAlphaComponent(0.55)
-            configuration.background.strokeWidth = 0
-            configuration.baseBackgroundColor = .clear
-        } else {
-            configuration.baseForegroundColor = enabled ? .systemGreen : .white
-        }
+        // Bare icon on the glass rail; gold = on, dimmed = off.
+        configuration.baseForegroundColor = enabled
+            ? IOSAVPlayerControlStyle.gold
+            : IOSAVPlayerControlStyle.cream.withAlphaComponent(0.55)
+        configuration.background.strokeWidth = 0
+        configuration.baseBackgroundColor = .clear
+    } else {
+        configuration.baseForegroundColor = enabled ? .systemGreen : .white
         performanceButton.configuration = configuration
     }
 
@@ -4653,6 +4655,7 @@ private final class IOSAVPlayerMediaControlsController {
         performanceTrackItem = item
         performanceFrameRate = 0
         performanceNaturalSize = .zero
+        performanceHasDolbyVision = nil
         Task { @MainActor [weak self, weak item] in
             guard let self, let item,
                   let track = item.tracks.first(where: {
@@ -4661,10 +4664,21 @@ private final class IOSAVPlayerMediaControlsController {
             let values = try? await track.load(
                 .nominalFrameRate,
                 .naturalSize,
-                .preferredTransform
+                .preferredTransform,
+                .formatDescriptions
             )
             guard self.performanceTrackItem === item,
-                  let (frameRate, naturalSize, transform) = values else { return }
+                  let (frameRate, naturalSize, transform, formatDescriptions) = values else { return }
+            // Dolby Vision from the track's real format descriptions
+            // (dvhe/dvh1/dvav/dva1 fourCCs), never from stream labels.
+            self.performanceHasDolbyVision = formatDescriptions.contains { description in
+                let subtype = CMFormatDescriptionGetMediaSubType(description)
+                let fourCC = String(bytes: [
+                    UInt8((subtype >> 24) & 0xff), UInt8((subtype >> 16) & 0xff),
+                    UInt8((subtype >> 8) & 0xff), UInt8(subtype & 0xff)
+                ], encoding: .ascii)?.lowercased() ?? ""
+                return ["dvhe", "dvh1", "dvav", "dva1"].contains(fourCC)
+            }
             self.performanceFrameRate = frameRate
             let transformed = naturalSize.applying(transform)
             self.performanceNaturalSize = CGSize(
@@ -4679,7 +4693,6 @@ private final class IOSAVPlayerMediaControlsController {
 
     private func performanceOverlayText() -> NSAttributedString {
         let item = player?.currentItem
-        let event = item?.accessLog()?.events.last
 
         let fpsText: String
         if performanceFrameRate > 0 {
@@ -4690,17 +4703,6 @@ private final class IOSAVPlayerMediaControlsController {
             fpsText = "\u{2014}"
         }
 
-        let bitrate = [event?.observedBitrate ?? 0, event?.indicatedBitrate ?? 0]
-            .first(where: { $0 > 0 }) ?? 0
-        let bitrateText: String
-        if bitrate >= 1_000_000 {
-            bitrateText = String(format: "%.1f Mbps", bitrate / 1_000_000)
-        } else if bitrate > 0 {
-            bitrateText = String(format: "%.0f kbps", bitrate / 1_000)
-        } else {
-            bitrateText = "\u{2014}"
-        }
-
         let presentation = item?.presentationSize ?? .zero
         let size = presentation.width > 0 && presentation.height > 0
             ? presentation
@@ -4709,25 +4711,50 @@ private final class IOSAVPlayerMediaControlsController {
             ? "\(Int(size.width.rounded()))\u{00D7}\(Int(size.height.rounded()))"
             : "\u{2014}"
 
-        let droppedText = event.map { "\($0.numberOfDroppedVideoFrames)" }
-            ?? "\u{2014}"
+        let cpuText = processCPUUsagePercent().map { String(format: "%.0f%%", $0) } ?? "n/a"
+        let ramText = processMemoryFootprintBytes().map {
+            String(format: "%.0f MB", Double($0) / 1_048_576.0)
+        } ?? "n/a"
+        let thermalText: String
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: thermalText = "Nominal"
+        case .fair: thermalText = "Fair"
+        case .serious: thermalText = "Serious"
+        case .critical: thermalText = "Critical"
+        @unknown default: thermalText = "Unknown"
+        }
+        let dolbyText: String
+        switch performanceHasDolbyVision {
+        case .some(true): dolbyText = "Detected"
+        case .some(false): dolbyText = "Not detected"
+        case .none: dolbyText = "Stream inspection unavailable"
+        }
+
+        var rows: [(String, String)] = [
+            ("FPS", fpsText),
+            ("Resolution", resolutionText),
+            ("CPU", cpuText),
+            ("RAM", ramText),
+            ("Thermal", thermalText)
+        ]
+        if let streamName = performanceStreamName?
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines), !streamName.isEmpty {
+            rows.append(("Stream", streamName.count > 52
+                ? String(streamName.prefix(51)) + "\u{2026}" : streamName))
+        }
+        rows.append(("Dolby Vision", dolbyText))
 
         let text = NSMutableAttributedString()
         text.append(NSAttributedString(
             string: "Performance\n",
             attributes: [
                 .font: IOSAVPlayerControlStyle.serifFont(size: 13, bold: true),
-                .foregroundColor: IOSAVPlayerControlStyle.kitsune
+                .foregroundColor: true
                     ? IOSAVPlayerControlStyle.gold
                     : UIColor.white
             ]
         ))
-        let rows = [
-            ("FPS", fpsText),
-            ("Bitrate", bitrateText),
-            ("Resolution", resolutionText),
-            ("Dropped", droppedText)
-        ]
         for (index, row) in rows.enumerated() {
             if index > 0 {
                 text.append(NSAttributedString(string: "\n"))
@@ -4741,6 +4768,55 @@ private final class IOSAVPlayerMediaControlsController {
         return text
     }
 
+    private func processCPUUsagePercent() -> Double? {
+#if canImport(Darwin)
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return nil }
+        let processTime = TimeInterval(usage.ru_utime.tv_sec)
+            + TimeInterval(usage.ru_utime.tv_usec) / 1_000_000.0
+            + TimeInterval(usage.ru_stime.tv_sec)
+            + TimeInterval(usage.ru_stime.tv_usec) / 1_000_000.0
+        let wallTime = CACurrentMediaTime()
+        guard let previousProcessTime = lastCPUProcessTime,
+              let previousWallTime = lastCPUWallTime else {
+            lastCPUProcessTime = processTime
+            lastCPUWallTime = wallTime
+            lastCPUUsagePercent = 0
+            return 0
+        }
+        let wallDelta = wallTime - previousWallTime
+        let processDelta = processTime - previousProcessTime
+        lastCPUProcessTime = processTime
+        lastCPUWallTime = wallTime
+        guard wallDelta > 0.05, processDelta >= 0 else {
+            return lastCPUUsagePercent
+        }
+        let percent = min(max((processDelta / wallDelta) * 100.0, 0), 999)
+        lastCPUUsagePercent = percent
+        return percent
+#else
+        return nil
+#endif
+    }
+
+    private func processMemoryFootprintBytes() -> UInt64? {
+#if canImport(Darwin)
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size
+        )
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), rebound, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        return UInt64(info.phys_footprint)
+#else
+        return nil
+#endif
+    }
+
     private func performanceOverlayRow(label: String, value: String) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.tabStops = [NSTextTab(textAlignment: .left, location: 96)]
@@ -4749,7 +4825,7 @@ private final class IOSAVPlayerMediaControlsController {
             string: label + "\t",
             attributes: [
                 .font: IOSAVPlayerControlStyle.serifFont(size: 12),
-                .foregroundColor: IOSAVPlayerControlStyle.kitsune
+                .foregroundColor: true
                     ? IOSAVPlayerControlStyle.gold.withAlphaComponent(0.9)
                     : UIColor.white.withAlphaComponent(0.65),
                 .paragraphStyle: paragraph
@@ -4880,7 +4956,7 @@ private final class IOSAVPlayerMediaControlsController {
         subtitleConfiguration.image = UIImage(
             systemName: subtitlesSelected ? "captions.bubble.fill" : "captions.bubble"
         )
-        subtitleConfiguration.baseForegroundColor = IOSAVPlayerControlStyle.kitsune
+        subtitleConfiguration.baseForegroundColor = true
             ? (subtitlesSelected ? IOSAVPlayerControlStyle.cream : IOSAVPlayerControlStyle.gold)
             : (subtitlesSelected ? .systemBlue : .white)
         subtitleButton.configuration = subtitleConfiguration

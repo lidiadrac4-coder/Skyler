@@ -606,7 +606,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let scrollView = UIScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.alwaysBounceVertical = false
-        scrollView.showsVerticalScrollIndicator = true
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.showsHorizontalScrollIndicator = false
         scrollView.backgroundColor = .clear
         return scrollView
     }()
@@ -4279,11 +4280,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         // interface coverage and do not unlock orientation (which
         // used to request a geometry update mid-rotation). Only an
         // explicit close / real dismissal releases either.
+        // A disappearance during a size transition is UIKit
+        // reconfiguring the presentation for the new size, even when
+        // it flags isBeingDismissed; only an explicit close counts.
         let isExplicitlyClosing = isClosing
-            || isBeingDismissed
-            || navigationController?.isBeingDismissed == true
-            || presentingViewController?.isBeingDismissed == true
-            || isMovingFromParent
+            || (!isInSizeTransition && (isBeingDismissed
+                || navigationController?.isBeingDismissed == true
+                || presentingViewController?.isBeingDismissed == true
+                || isMovingFromParent))
         guard isExplicitlyClosing else {
             let restoreCoverage = { [weak self] in
                 guard let self, !self.isClosing, !self.isBeingDismissed,
@@ -5560,7 +5564,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private func resolvedPlayerSkinAppearance(for skin: MPVPlayerSkin) -> PlayerSkinAppearance {
         switch skin {
         case .defaultSkin:
-            return LunaTheme.shared.usesKitsuneTheme ? .kitsuneAppearance : .defaultAppearance
+            return .kitsuneAppearance
         case .blackAndGold:
             let gold = UIColor(red: 0.92, green: 0.73, blue: 0.27, alpha: 1.0)
             return PlayerSkinAppearance(
@@ -5617,14 +5621,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let primaryDataHash = defaults.data(forKey: MPVPlayerSkinSettings.customPrimaryColorKey)?.hashValue ?? 0
         let secondaryDataHash = defaults.data(forKey: MPVPlayerSkinSettings.customSecondaryColorKey)?.hashValue ?? 0
         let animationsEnabled = MPVPlayerSkinSettings.animationsEnabled(defaults: defaults)
-        let tintControlsOnly = !LunaTheme.shared.usesKitsuneTheme && selectedSkin != .defaultSkin && MPVPlayerSkinSettings.tintControlsOnly(defaults: defaults)
-        // Liquid Glass player controls: on under the Kitsune theme
-        // (gold-lined glass top/bottom/centre/progress surfaces).
-        // Classic keeps the standard control design, and a user
-        // skin takes precedence over the Kitsune chrome.
-        let liquidGlassEnabled = LunaTheme.shared.usesKitsuneTheme
+        let tintControlsOnly = false
+        // Pandora liquid-glass player controls (gold-lined glass
+        // top/bottom/centre/progress surfaces).
+        let liquidGlassEnabled = true
         let animationStyle = MPVPlayerSkinSettings.animationStyle(for: selectedSkin, defaults: defaults)
-        let signature = "\(LunaTheme.shared.usesKitsuneTheme)|\(selectedSkin.rawValue)|\(primaryDataHash)|\(secondaryDataHash)|\(animationsEnabled)|\(tintControlsOnly)|\(animationStyle.rawValue)"
+        let signature = "pandora|\(selectedSkin.rawValue)|\(primaryDataHash)|\(secondaryDataHash)|\(animationsEnabled)|\(tintControlsOnly)|\(animationStyle.rawValue)"
         guard force || signature != activePlayerSkinSignature else { return }
 
         activePlayerSkinSignature = signature
@@ -5633,7 +5635,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         activePlayerSkinAnimationsEnabled = animationsEnabled
         activePlayerLiquidGlassEnabled = liquidGlassEnabled
         activePlayerSkinAnimationStyle = animationStyle
-        activePlayerSkinAppearance = LunaTheme.shared.usesKitsuneTheme ? .kitsuneAppearance : resolvedPlayerSkinAppearance(for: selectedSkin)
+        activePlayerSkinAppearance = .kitsuneAppearance
         let appearance = activePlayerSkinAppearance
 
         controlsOverlayView.backgroundColor = liquidGlassEnabled
@@ -5715,12 +5717,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
     }
 
-    /// Kitsune chrome is active only under the Kitsune theme with
-    /// the default skin: Classic keeps the standard design and a
-    /// user-selected skin takes precedence over this chrome.
-    private var usesKitsunePlayerChrome: Bool {
-        LunaTheme.shared.usesKitsuneTheme
-    }
 
     private var kitsuneGold: UIColor { UIColor(red: 0.85, green: 0.69, blue: 0.42, alpha: 1.0) }
     private var kitsuneCream: UIColor { UIColor(red: 0.98, green: 0.94, blue: 0.86, alpha: 1.0) }
@@ -5736,7 +5732,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     /// on every glass surface, gold-ring icon buttons, cream
     /// Georgia serif labels, captions under the bottom-bar icons,
     /// a speed pill, sakura/gold Skip Intro pill and gold vertical
-    /// brightness/volume sliders. Classic / user skins remove the
+    /// brightness/volume sliders. Non-Pandora / user skins remove the
     /// lining and captions and restore system fonts and colours.
     /// Real liquid-glass orb behind a single control button.
     /// The button itself stays clear; the glass carries the
@@ -5798,14 +5794,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         for glassView in [centerPlayPauseGlassView, topControlsGlassView, progressGlassView,
                           bottomControlsGlassView, performanceGlassView, overlayMenuGlassView,
                           skipIntroGlassView] {
-            glassView.layer.borderWidth = kitsune ? 1 : 0
-            glassView.layer.borderColor = kitsune ? lining.cgColor : nil
+            glassView.layer.borderWidth = 1
+            glassView.layer.borderColor = lining.cgColor
             glassView.layer.masksToBounds = true
         }
 #if !os(tvOS)
         for container in [brightnessContainer, volumeContainer] {
-            container.layer.borderWidth = kitsune ? 1 : 0
-            container.layer.borderColor = kitsune ? lining.cgColor : nil
+            container.layer.borderWidth = 1
+            container.layer.borderColor = lining.cgColor
         }
 #endif
         // No ring on the button itself: the glass orb behind it
@@ -5865,43 +5861,43 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         speedButton.layer.masksToBounds = false
         speedButton.backgroundColor = .clear
         setSakuraGlassOrb(on: speedButton, cornerRadius: 26, enabled: kitsune)
-        speedButton.setTitleColor(kitsune ? cream : appearance.primary, for: .normal)
-        speedButton.titleLabel?.font = kitsune ? kitsuneSerif(size: 13) : .systemFont(ofSize: 14, weight: .semibold)
+        speedButton.setTitleColor(cream, for: .normal)
+        speedButton.titleLabel?.font = kitsuneSerif(size: 13)
         updateSpeedPillTitle()
         // Bottom-bar captions under each icon (Kitsune only).
         for caption in bottomCaptionLabels {
             caption.isHidden = !kitsune
-            caption.font = kitsune ? kitsuneSerif(size: 11) : .systemFont(ofSize: 10, weight: .medium)
-            caption.textColor = kitsune ? cream.withAlphaComponent(0.9) : appearance.secondary
+            caption.font = kitsuneSerif(size: 11)
+            caption.textColor = cream.withAlphaComponent(0.9)
             caption.alpha = kitsune && controlsVisible ? 1.0 : 0.0
         }
-        playerTitleLabel.font = kitsune ? kitsuneSerif(size: 22) : .systemFont(ofSize: 17, weight: .semibold)
-        playerTitleLabel.textColor = kitsune ? cream : appearance.primary
-        playerEpisodeSubtitleLabel.font = kitsune ? kitsuneSerif(size: 12.5) : .systemFont(ofSize: 12, weight: .medium)
-        playerEpisodeSubtitleLabel.textColor = kitsune ? gold.withAlphaComponent(0.95) : appearance.secondary
-        overlayMenuTitleLabel.font = kitsune ? kitsuneSerif(size: 17) : .systemFont(ofSize: 15, weight: .semibold)
-        overlayMenuTitleLabel.textColor = kitsune ? cream : appearance.primary
-        overlayMenuPanelView.backgroundColor = kitsune ? .clear : appearance.menuBackground
-        overlayMenuPanelView.layer.cornerRadius = kitsune ? 16 : 8
+        playerTitleLabel.font = kitsuneSerif(size: 22)
+        playerTitleLabel.textColor = cream
+        playerEpisodeSubtitleLabel.font = kitsuneSerif(size: 12.5)
+        playerEpisodeSubtitleLabel.textColor = gold.withAlphaComponent(0.95)
+        overlayMenuTitleLabel.font = kitsuneSerif(size: 17)
+        overlayMenuTitleLabel.textColor = cream
+        overlayMenuPanelView.backgroundColor = .clear
+        overlayMenuPanelView.layer.cornerRadius = 16
         overlayMenuPanelView.layer.cornerCurve = .continuous
-        overlayMenuPanelView.layer.borderWidth = kitsune ? 1 : 0.5
+        overlayMenuPanelView.layer.borderWidth = 1
         overlayMenuPanelView.layer.borderColor = kitsune
             ? lining.cgColor
             : appearance.primary.withAlphaComponent(0.12).cgColor
         overlayMenuGlassView.isHidden = !kitsune
-        speedIndicatorLabel.font = kitsune ? kitsuneSerif(size: 15) : .systemFont(ofSize: 13, weight: .semibold)
-        speedIndicatorLabel.textColor = kitsune ? cream : appearance.primary
+        speedIndicatorLabel.font = kitsuneSerif(size: 15)
+        speedIndicatorLabel.textColor = cream
         speedIndicatorLabel.backgroundColor = kitsune
             ? kitsuneIndigo.withAlphaComponent(0.18)
             : (activePlayerSkin == .defaultSkin ? UIColor(white: 0.2, alpha: 0.8) : appearance.secondary.withAlphaComponent(0.24))
-        speedIndicatorLabel.layer.borderWidth = kitsune ? 1 : 0
-        speedIndicatorLabel.layer.borderColor = kitsune ? lining.cgColor : nil
+        speedIndicatorLabel.layer.borderWidth = 1
+        speedIndicatorLabel.layer.borderColor = lining.cgColor
         speedIndicatorLabel.layer.masksToBounds = true
-        metalPerformanceOverlayLabel.textColor = kitsune ? cream : appearance.primary
+        metalPerformanceOverlayLabel.textColor = cream
         metalPerformanceOverlayLabel.backgroundColor = kitsune
             ? .clear
             : UIColor.black.withAlphaComponent(0.55)
-        metalPerformanceOverlayLabel.layer.borderWidth = kitsune ? 0 : 0
+        metalPerformanceOverlayLabel.layer.borderWidth = 0
         updatePerformanceOverlayButtonAppearance()
         updatePerformanceSakuraBadge(kitsune: kitsune)
 #if !os(tvOS)
@@ -6015,20 +6011,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     /// Speed pill text reflects the current rate (Kitsune); other
     /// themes keep the hare icon with no title.
     private func updateSpeedPillTitle(speedOverride: Double? = nil) {
-        if usesKitsunePlayerChrome {
-            let speed = speedOverride ?? (isRunning ? rendererGetSpeed() : defaultPlaybackSpeed)
-            let text = abs(speed - speed.rounded()) < 0.01
-                ? String(format: "%.1f\u{00D7}", speed)
-                : String(format: "%.2f\u{00D7}", speed)
-            speedButton.setImage(nil, for: .normal)
-            speedButton.setTitle(text, for: .normal)
-            speedButton.accessibilityLabel = "Playback speed, \(text)"
-        } else {
-            let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-            speedButton.setImage(UIImage(systemName: "hare.fill", withConfiguration: cfg), for: .normal)
-            speedButton.setTitle(nil, for: .normal)
-            speedButton.accessibilityLabel = "Playback speed"
-        }
+        let speed = speedOverride ?? (isRunning ? rendererGetSpeed() : defaultPlaybackSpeed)
+        let text = abs(speed - speed.rounded()) < 0.01
+            ? String(format: "%.1f\u{00D7}", speed)
+            : String(format: "%.2f\u{00D7}", speed)
+        speedButton.setImage(nil, for: .normal)
+        speedButton.setTitle(text, for: .normal)
+        speedButton.accessibilityLabel = "Playback speed, \(text)"
+    } else {
+        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        speedButton.setImage(UIImage(systemName: "hare.fill", withConfiguration: cfg), for: .normal)
+        speedButton.setTitle(nil, for: .normal)
+        speedButton.accessibilityLabel = "Playback speed"
     }
 
     /// Performance gauge reflects the overlay on/off setting:
@@ -6037,20 +6031,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private func updatePerformanceOverlayButtonAppearance() {
         let enabled = Settings.shared.mpvPerformanceOverlayEnabled
         performanceOverlayButton.isSelected = enabled
-        if usesKitsunePlayerChrome {
-            performanceOverlayButton.tintColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.55)
-            performanceOverlayButton.backgroundColor = .clear
-            performanceCaptionLabel.textColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.9)
-        } else {
-            performanceOverlayButton.tintColor = enabled ? .systemGreen : .white
-            performanceOverlayButton.backgroundColor = .clear
-        }
+        performanceOverlayButton.tintColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.55)
+        performanceOverlayButton.backgroundColor = .clear
+        performanceCaptionLabel.textColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.9)
+    } else {
+        performanceOverlayButton.tintColor = enabled ? .systemGreen : .white
+        performanceOverlayButton.backgroundColor = .clear
         performanceOverlayButton.accessibilityValue = enabled ? "On" : "Off"
     }
 
     private func updatePlayerLiquidGlassEffects(animated: Bool = false) {
         let shouldShowGlass = activePlayerLiquidGlassEnabled && controlsVisible
-        let shouldShowBottomGlass = shouldShowGlass && supportsSharedPlayerControls && !usesKitsunePlayerChrome
+        let shouldShowBottomGlass = shouldShowGlass && supportsSharedPlayerControls && false
         // Surfaces that can outlive the controls (performance panel,
         // menus, Skip Intro, brightness/volume sliders) keep their
         // glass whenever the Kitsune chrome is active.
@@ -6135,13 +6127,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         layer.startPoint = CGPoint(x: 0, y: 0)
         layer.endPoint = CGPoint(x: 1, y: 1)
         layer.locations = [0, 0.5, 1]
-        layer.isHidden = LunaTheme.shared.usesKitsuneTheme || activePlayerSkin == .defaultSkin || activePlayerSkinTintControlsOnly
+        layer.isHidden = true
 
-        if LunaTheme.shared.usesKitsuneTheme || activePlayerSkin == .defaultSkin || activePlayerSkinTintControlsOnly {
-            layer.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
-            layer.opacity = 0
-            return
-        }
+        layer.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
+        layer.opacity = 0
+        return
 
         let primary = activePlayerSkinAppearance.primary
         let secondary = activePlayerSkinAppearance.secondary
@@ -6710,13 +6700,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let forwardImage = UIImage(systemName: "goforward.\(seconds)", withConfiguration: cfg)
             ?? UIImage(systemName: "goforward", withConfiguration: cfg)
             ?? UIImage(systemName: "forward.fill", withConfiguration: cfg)
-        if usesKitsunePlayerChrome {
-            skipBackwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: false), for: .normal)
-            skipForwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: true), for: .normal)
-        } else {
-            skipBackwardButton.setImage(backwardImage, for: .normal)
-            skipForwardButton.setImage(forwardImage, for: .normal)
-        }
+        skipBackwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: false), for: .normal)
+        skipForwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: true), for: .normal)
+    } else {
+        skipBackwardButton.setImage(backwardImage, for: .normal)
+        skipForwardButton.setImage(forwardImage, for: .normal)
         skipBackwardButton.accessibilityLabel = "Seek Back \(seconds) Seconds"
         skipForwardButton.accessibilityLabel = "Seek Forward \(seconds) Seconds"
     }
@@ -6766,28 +6754,33 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let ramText = processMemoryFootprintBytes().map { String(format: "%.0f MB", Double($0) / 1_048_576.0) } ?? "n/a"
         let thermalState = ProcessInfo.processInfo.thermalState
         let text = NSMutableAttributedString()
-        // Illustration panel: PERFORMANCE header, then FPS /
-        // Bitrate / Resolution / Dropped. The renderer snapshot
-        // only exposes resolution today, so the rest read as an
-        // em dash rather than a fabricated number; the detailed
-        // diagnostics rows follow underneath as before.
+        // PERFORMANCE header, then FPS / Resolution from MPV's own
+        // metadata (estimated video fps, source video size — never
+        // the drawable size). Unknown values read as an em dash.
         var resolutionText = "\u{2014}"
+        var fpsText = "\u{2014}"
 #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
-        if let diag = metalPerformanceDiagnostics(), diag.renderSize.width > 0, diag.renderSize.height > 0 {
-            resolutionText = "\(Int(diag.renderSize.width))\u{00D7}\(Int(diag.renderSize.height))"
+        if let diag = metalPerformanceDiagnostics() {
+            if diag.sourceSize.width > 0, diag.sourceSize.height > 0 {
+                resolutionText = "\(Int(diag.sourceSize.width))\u{00D7}\(Int(diag.sourceSize.height))"
+            }
+            if let fps = diag.framesPerSecond, fps > 0 {
+                fpsText = fps == fps.rounded()
+                    ? String(format: "%.0f fps", fps)
+                    : String(format: "%.2f fps", fps)
+            }
         }
 #endif
-        let headerColor = usesKitsunePlayerChrome ? kitsuneGold : UIColor.white
+        let headerColor = kitsuneGold
         text.append(NSAttributedString(
             string: "PERFORMANCE",
             attributes: [
                 .foregroundColor: headerColor,
-                .font: usesKitsunePlayerChrome ? kitsuneSerif(size: 11) : UIFont.monospacedSystemFont(ofSize: 11, weight: .bold),
+                .font: kitsuneSerif(size: 11),
                 .kern: 2.0
             ]
         ))
-        for (label, value) in [("FPS", "\u{2014}"), ("Bitrate", "\u{2014}"),
-                               ("Resolution", resolutionText), ("Dropped", "\u{2014}")] {
+        for (label, value) in [("FPS", fpsText), ("Resolution", resolutionText)] {
             text.append(NSAttributedString(string: "\n"))
             text.append(metalPerformanceOverlayRow(label: label, value: value, valueColor: .white))
         }
@@ -6801,13 +6794,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             value: metalPerformanceThermalName(thermalState),
             valueColor: metalPerformanceThermalColor(thermalState)
         ))
-        text.append(NSAttributedString(string: "\n"))
-        text.append(metalPerformanceOverlayRow(
-            label: "Quality",
-            value: metalPerformanceQualityText(),
-            valueColor: metalPerformanceQualityColor()
-        ))
-
         if let upscaling = metalPerformanceUpscalingStatus() {
             let upscalingColor: UIColor
             if upscaling.isThermallyLimited {
@@ -6849,7 +6835,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 valueColor: diag.pictureInPictureBackingText.hasPrefix("GPU-backed") ? .systemGreen : .white
             ))
 
-            var videoValue = "\(Int(diag.renderSize.width))x\(Int(diag.renderSize.height))  \(diag.dynamicRangeText)"
+            var videoValue = diag.sourceSize.width > 0 && diag.sourceSize.height > 0
+                ? "\(Int(diag.sourceSize.width))x\(Int(diag.sourceSize.height))  \(diag.dynamicRangeText)"
+                : diag.dynamicRangeText
             if diag.highBitDepthActive { videoValue += "  16-bit" }
             text.append(NSAttributedString(string: "\n"))
             text.append(metalPerformanceOverlayRow(label: "Video", value: videoValue, valueColor: diag.isHDR ? .systemOrange : .white))
@@ -6910,13 +6898,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     private func metalPerformanceOverlayRow(label: String, value: String, valueColor: UIColor) -> NSAttributedString {
-        let kitsune = usesKitsunePlayerChrome
+        let kitsune = true
         let resolvedValueColor = kitsune && valueColor == .white ? kitsuneCream : valueColor
         let row = NSMutableAttributedString(
             string: label + "  ",
             attributes: [
-                .foregroundColor: kitsune ? kitsuneGold.withAlphaComponent(0.85) : UIColor.white.withAlphaComponent(0.55),
-                .font: kitsune ? kitsuneSerif(size: 11.5) : UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
+                .foregroundColor: kitsuneGold.withAlphaComponent(0.85),
+                .font: kitsuneSerif(size: 11.5)
             ]
         )
         row.append(NSAttributedString(
@@ -6949,15 +6937,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
     }
 
-    private func metalPerformanceQualityText() -> String {
-#if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
-        let active = metalMPVRenderer?.activeQualityProfileName ?? gpuMPVRenderer?.activeQualityProfileName ?? "-"
-
-        return Settings.shared.mpvMetalQualityProfile == .auto ? "\(active) · Auto" : active
-#else
-        return "-"
-#endif
-    }
 
     private func metalPerformanceUpscalingStatus() -> MPVUpscalingStatus? {
 #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
@@ -6981,18 +6960,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #endif
     }
 
-    private func metalPerformanceQualityColor() -> UIColor {
-#if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
-        switch metalMPVRenderer?.activeQualityProfileName ?? gpuMPVRenderer?.activeQualityProfileName {
-        case "Sharp": return .systemGreen
-        case "Balanced": return .systemYellow
-        case "Low Heat": return .systemOrange
-        default: return .white
-        }
-#else
-        return .white
-#endif
-    }
 
     #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
     private func metalPerformanceDiagnostics() -> MetalPlaybackDiagnostics? {
@@ -7915,7 +7882,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         performanceOverlayButton.isHidden = !shouldShowPerformanceOverlay
         performanceControlItem.isHidden = !shouldShowPerformanceOverlay
         performanceOverlayButton.alpha = shouldShowPerformanceOverlay && controlsVisible ? 1.0 : 0.0
-        performanceCaptionLabel.alpha = shouldShowPerformanceOverlay && controlsVisible && usesKitsunePlayerChrome ? 1.0 : 0.0
+        performanceCaptionLabel.alpha = shouldShowPerformanceOverlay && controlsVisible ? 1.0 : 0.0
         updatePerformanceOverlayButtonAppearance()
 
         episodeBrowserButton.isHidden = !shouldShowEpisodeBrowser
@@ -7928,9 +7895,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             }
         }
         episodeBrowserButton.alpha = shouldShowEpisodeBrowser && controlsVisible ? 1.0 : 0.0
-        episodeCaptionLabel.alpha = shouldShowEpisodeBrowser && controlsVisible && usesKitsunePlayerChrome ? 1.0 : 0.0
+        episodeCaptionLabel.alpha = shouldShowEpisodeBrowser && controlsVisible ? 1.0 : 0.0
         servicesButton.alpha = shouldShowServices && controlsVisible ? 1.0 : 0.0
-        servicesCaptionLabel.alpha = shouldShowServices && controlsVisible && usesKitsunePlayerChrome ? 1.0 : 0.0
+        servicesCaptionLabel.alpha = shouldShowServices && controlsVisible ? 1.0 : 0.0
     }
 
     @objc private func performanceOverlayButtonTapped() {
@@ -8024,6 +7991,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         )
     }
 
+    /// SwiftUI ScrollViews inside hosted sheets/drawers still create
+    /// UIScrollViews; the white indicator line must never show.
+    static func hideScrollIndicators(in view: UIView) {
+        if let scrollView = view as? UIScrollView {
+            scrollView.showsVerticalScrollIndicator = false
+            scrollView.showsHorizontalScrollIndicator = false
+        }
+        view.subviews.forEach { hideScrollIndicators(in: $0) }
+    }
+
     private func showEpisodeBrowser(seed: PlayerEpisodeBrowserSeed, reason: String = "unspecified") {
         logVLCUIViewSnapshot("episodeBrowser show requested")
         controlsHideWorkItem?.cancel()
@@ -8050,6 +8027,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             host.view.trailingAnchor.constraint(equalTo: videoContainer.trailingAnchor)
         ])
         host.didMove(toParent: self)
+        Self.hideScrollIndicators(in: host.view)
         episodeBrowserHostingController = host
         videoContainer.bringSubviewToFront(host.view)
         logVLCUIViewSnapshot("episodeBrowser shown")
@@ -8631,7 +8609,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         overlayMenuTitleLabel.text = title
 
-        let kitsuneMenu = usesKitsunePlayerChrome
+        let kitsuneMenu = true
         overlayMenuGlassView.isHidden = !kitsuneMenu
         overlayMenuPanelView.backgroundColor = kitsuneMenu ? .clear : activePlayerSkinAppearance.menuBackground
         for section in sections {
@@ -9132,8 +9110,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         skipDataGeneration = generation
         let introDBSeason = originalTMDBSeasonNumber ?? seasonNumber
         let introDBEpisode = originalTMDBEpisodeNumber ?? episodeNumber
-        let introDBAppSeason = episodePlaybackContext?.isSpecial == true ? introDBSeason : seasonNumber
-        let introDBAppEpisode = episodePlaybackContext?.isSpecial == true ? introDBEpisode : episodeNumber
+        let introDBAppSeason = episodePlaybackContext?.isSpecial == introDBSeason
+        let introDBAppEpisode = episodePlaybackContext?.isSpecial == introDBEpisode
         let capturedIMDbID = imdbId
         let capturedAnimeProviderID = episodePlaybackContext?.anilistMediaId
         let skipAniListTraversal = PerformanceModeSettings.skipsAniListTraversalForAnimeDetails
@@ -9560,10 +9538,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         nextEpisodeArtworkImage = nil
         updateNextEpisodeButtonVerticalSpacing(isPosterMode: false)
 
-        let signature = usesKitsunePlayerChrome ? "text-kitsune" : "text"
+        let signature = "text-kitsune"
         guard nextEpisodeButtonAppearanceKey != signature else { return }
         nextEpisodeButton.applyTextMode()
-        if usesKitsunePlayerChrome, var configuration = nextEpisodeButton.configuration {
+        if var configuration = nextEpisodeButton.configuration {
             configuration.baseBackgroundColor = kitsuneIndigo.withAlphaComponent(0.45)
             configuration.baseForegroundColor = kitsuneCream
             configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
@@ -10087,13 +10065,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private func showSkipButton() {
         guard skipButton.isHidden || skipButton.alpha < 1 else { return }
         skipButton.isHidden = false
-        skipIntroGlassView.isHidden = !usesKitsunePlayerChrome
+        skipIntroGlassView.isHidden = false
         videoContainer.bringSubviewToFront(skipIntroGlassView)
         videoContainer.bringSubviewToFront(skipButton)
         bringTimedActionButtonsToFront()
         UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut]) {
             self.skipButton.alpha = 1.0
-            self.skipIntroGlassView.alpha = self.usesKitsunePlayerChrome ? 1.0 : 0.0
+            self.skipIntroGlassView.alpha = 1.0
         }
     }
 
@@ -12809,8 +12787,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         showOverlayMenu(title: "Subtitle Delay", kind: "subtitleTiming", sections: [])
 
         let value = UILabel()
-        value.font = usesKitsunePlayerChrome ? kitsuneSerif(size: 20) : .monospacedDigitSystemFont(ofSize: 20, weight: .semibold)
-        value.textColor = usesKitsunePlayerChrome ? kitsuneCream : .white
+        value.font = kitsuneSerif(size: 20)
+        value.textColor = kitsuneCream
         value.textAlignment = .center
         value.accessibilityLabel = "Subtitle delay"
         value.accessibilityIdentifier = "player.subtitleDelay.value"
@@ -12833,13 +12811,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             (plus, "plus", PlayerSubtitleTiming.step, "Increase subtitle delay by 0.25 seconds")
         ] {
             button.setImage(UIImage(systemName: symbol), for: .normal)
-            button.tintColor = usesKitsunePlayerChrome ? kitsuneGold : .white
-            button.backgroundColor = usesKitsunePlayerChrome
+            button.tintColor = kitsuneGold
+            button.backgroundColor = true
                 ? kitsuneIndigo.withAlphaComponent(0.35)
                 : UIColor.white.withAlphaComponent(0.12)
-            button.layer.cornerRadius = usesKitsunePlayerChrome ? 12 : 8
-            button.layer.borderWidth = usesKitsunePlayerChrome ? 1 : 0
-            button.layer.borderColor = usesKitsunePlayerChrome ? kitsuneGold.withAlphaComponent(0.75).cgColor : nil
+            button.layer.cornerRadius = 12
+            button.layer.borderWidth = 1
+            button.layer.borderColor = kitsuneGold.withAlphaComponent(0.75).cgColor
             button.accessibilityLabel = label
             button.accessibilityIdentifier = "player.subtitleDelay.\(symbol)"
             button.widthAnchor.constraint(equalToConstant: 52).isActive = true
@@ -12856,8 +12834,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         overlayMenuStackView.addArrangedSubview(row)
         for (button, title) in [(reset, "Reset"), (done, "Done")] {
             button.setTitle(title, for: .normal)
-            button.tintColor = usesKitsunePlayerChrome ? kitsuneCream : .white
-            button.titleLabel?.font = usesKitsunePlayerChrome ? kitsuneSerif(size: 15) : .systemFont(ofSize: 15, weight: .medium)
+            button.tintColor = kitsuneCream
+            button.titleLabel?.font = kitsuneSerif(size: 15)
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true
             overlayMenuStackView.addArrangedSubview(button)
         }
@@ -14787,7 +14765,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             secondaryColor: Color(activePlayerSkinAppearance.secondary),
             inactiveColor: Color(activePlayerSkinAppearance.inactive),
             defaultSkin: activePlayerSkin == .defaultSkin,
-            kitsuneStyle: usesKitsunePlayerChrome,
+            kitsuneStyle: true,
             onEditingChanged: { [weak self] editing in
                 guard let self = self else { return }
                 self.isSeeking = editing
@@ -14938,6 +14916,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #if !os(tvOS)
             tv.isEditable = false
 #endif
+            tv.showsVerticalScrollIndicator = false
+            tv.showsHorizontalScrollIndicator = false
             tv.text = logs
             tv.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             vc.view.addSubview(tv)
@@ -15161,10 +15141,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                     if !self.audioButton.isHidden {
                         self.audioButton.alpha = 1.0
                     }
-                    if self.usesKitsunePlayerChrome {
-                        for caption in self.bottomCaptionLabels where !caption.isHidden {
-                            caption.alpha = 1.0
-                        }
+                    for caption in self.bottomCaptionLabels where !caption.isHidden {
+                        caption.alpha = 1.0
                     }
                 }
 #if !os(tvOS)
@@ -15478,6 +15456,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         closeButton.alpha = controlsVisible ? (locked ? 0.35 : 1.0) : 0.0
         closeButton.accessibilityHint = locked ? "Unlock the player before closing" : nil
         isModalInPresentation = locked
+        // Never request orientation re-evaluation or a scene geometry
+        // update while a size transition is in flight: that request,
+        // issued from the rotation's own viewDidAppear, made UIKit
+        // reconfigure (and tear down) the full-screen presentation.
+        // The lock state is re-applied when the transition settles.
+        guard !isInSizeTransition else {
+            deferUntilSizeTransitionEnds { [weak self] in
+                self?.applyPlaybackLockState(capturingOrientationIfNeeded: false)
+            }
+            return
+        }
         if let scene = view.window?.windowScene ?? playbackWindowScene {
             AppDelegate.setOrientationLock(
                 locked ? (PlayerPlaybackLockSettings.lockedOrientationMask() ?? supportedInterfaceOrientations) : .all,
@@ -16286,6 +16275,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 extension PlayerViewController: UIAdaptivePresentationControllerDelegate {
     func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
         guard isPlayerPresentation(presentationController) else { return true }
+        // Adaptive dismissal must never win against a rotation.
+        if isInSizeTransition, !isClosing { return false }
         return !PlayerPlaybackLockSettings.isLocked()
     }
 
