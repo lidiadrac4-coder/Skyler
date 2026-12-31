@@ -33,7 +33,7 @@ extension JSController {
         }
         guard data.count <= maximumSearchResultBytes else {
             Logger.shared.log(
-                "Service search result refused by Luna bytes=\(data.count) cap=maximumSearchResultBytes=\(maximumSearchResultBytes); the whole result set is discarded, so an empty search here is an Luna limit, not a dead source",
+                "Service search result refused by Pandora bytes=\(data.count) cap=maximumSearchResultBytes=\(maximumSearchResultBytes); the whole result set is discarded, so an empty search here is a Pandora limit, not a dead source",
                 type: "Plugin"
             )
             throw ServiceSearchResultBoundaryError.invalidPayload
@@ -51,7 +51,7 @@ extension JSController {
             )
         } catch {
             Logger.shared.log(
-                "Service search envelope refused by Luna bytes=\(data.count) caps=depth12/tokens400000/values20000/string1MiB; the whole result set is discarded, so an empty search here is an Luna limit, not a dead source",
+                "Service search envelope refused by Pandora bytes=\(data.count) caps=depth12/tokens400000/values20000/string1MiB; the whole result set is discarded, so an empty search here is a Pandora limit, not a dead source",
                 type: "Plugin"
             )
             throw error
@@ -119,7 +119,7 @@ extension JSController {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if keyword.utf8.count > 1_024 {
             Logger.shared.log(
-                "Service search keyword truncated by Luna bytes=\(keyword.utf8.count) cap=1024; the source is searching for less than the user typed",
+                "Service search keyword truncated by Pandora bytes=\(keyword.utf8.count) cap=1024; the source is searching for less than the user typed",
                 type: "Plugin"
             )
         }

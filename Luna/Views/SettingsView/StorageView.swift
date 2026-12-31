@@ -267,10 +267,9 @@ struct StorageView: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .disabled(!ExperimentalFeatureState.isMPVAdvancedPlaybackAvailable || isLoading || isClearing)
+                            .disabled(isLoading || isClearing)
                         }
                     }
-                    GlassSectionFooter(ExperimentalFeatureState.isMPVAdvancedPlaybackAvailable ? "MPV warmup files are temporary cache data and are excluded from downloads and backup." : "MPV warmup cache actions require MPV as the default in-app player with the MoltenVK renderer.")
                 }
 
 #if os(macOS)

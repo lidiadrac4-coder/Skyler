@@ -52,7 +52,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Luna connects to services on your local network and advertises a secure, user-approved pairing host when you create an on-device pairing file.</string>
+	<string>Pandora connects to services on your local network and advertises a secure, user-approved pairing host when you create an on-device pairing file.</string>
 	<key>LunaCastReceiverApplicationID</key>
 	<string>$(LUNA_CAST_RECEIVER_APPLICATION_ID)</string>
 	<key>NSBonjourServices</key>
@@ -65,9 +65,9 @@
 		<string>_luna-pairing-probe._tcp</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Luna can save media stills you choose from a movie, show, or anime detail page to your photo library.</string>
+	<string>Pandora can save media stills you choose from a movie, show, or anime detail page to your photo library.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Luna uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Luna never receives or stores your biometric data.</string>
+	<string>Pandora uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Pandora never receives or stores your biometric data.</string>
 	<key>SpanishDubResearchProxyURL</key>
 	<string>$(SPANISH_DUB_RESEARCH_PROXY_URL)</string>
 	<key>UIBackgroundModes</key>

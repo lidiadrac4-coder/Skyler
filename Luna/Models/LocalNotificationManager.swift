@@ -357,7 +357,7 @@ struct LocalNotificationNotice: Identifiable, Equatable {
         case .permissionDenied:
             return LocalNotificationNotice(
                 title: "Notifications Are Off",
-                message: "Allow notifications for Luna in iOS Settings to receive local reminders.",
+                message: "Allow notifications for Pandora in iOS Settings to receive local reminders.",
                 offersSettings: true
             )
         case .unavailable(let message):
@@ -2704,7 +2704,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                     let content = UNMutableNotificationContent()
                     content.title = premiere.title
                     content.body = lead > 0
-                        ? "\(premiere.seasonLabel) premieres soon. Open Luna to refresh the latest date."
+                        ? "\(premiere.seasonLabel) premieres soon. Open Pandora to refresh the latest date."
                         : "\(premiere.seasonLabel) is scheduled to premiere today."
                     content.sound = .default
                     content.categoryIdentifier = "LUNA_SEASON"

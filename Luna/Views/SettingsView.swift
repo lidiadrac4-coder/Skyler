@@ -1118,9 +1118,9 @@ struct SettingsView: View {
                 isCheckingGitHubRelease = false
                 switch outcome {
                 case .updateAvailable(let version):
-                    githubReleaseCheckStatus = "Update available: \(version). Open Sideloading to update Luna in place, keeping your data."
+                    githubReleaseCheckStatus = "Update available: \(version). Open Sideloading to update Pandora in place, keeping your data."
                 case .upToDate(let version):
-                    githubReleaseCheckStatus = "Luna is up to date (\(version))."
+                    githubReleaseCheckStatus = "Pandora is up to date (\(version))."
                 case .failed(let message):
                     githubReleaseCheckStatus = message
                 case .skipped:
@@ -1333,7 +1333,6 @@ private struct RatingsSettingsView: View {
     @State private var entries: [UserRatingManager.Entry] = []
     @State private var libraryResults: [Int: [TMDBSearchResult]] = [:]
     @State private var authority: ProviderPlaybackScopeAuthority?
-    @State private var reloadID = UUID()
     @State private var storeUnreadable = false
     @State private var matchingContextReadable = false
     @State private var automaticallyMatchedCount = 0
@@ -1426,7 +1425,22 @@ private struct RatingsSettingsView: View {
                                     authority: authority,
                                     isKidsProfile: profileManager.isKidsModeActive
                                 )
-                                .id("\(reloadID.uuidString):\(entry.id)")
+                                // Stable row identity: profile +
+                                // kids mode + entry, nothing that
+                                // changes on reload. The previous
+                                // per-reload UUID destroyed every
+                                // row's @State on each reload
+                                // (onAppear, every rating-data
+                                // notification, the notification
+                                // reload()'s own legacy attach
+                                // posts), re-ran each row's async
+                                // title lookup, and collapsed/
+                                // re-expanded row heights — the
+                                // scrolling flicker/jank. Profile
+                                // or kids-mode changes still reset
+                                // rows, so no stale title or access
+                                // decision crosses those boundaries.
+                                .id("\(authority.profileID.uuidString):\(profileManager.isKidsModeActive):\(entry.id)")
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 14)
                                 if index < entries.count - 1 {
@@ -1464,30 +1478,53 @@ private struct RatingsSettingsView: View {
 
     @MainActor
     private func reload() {
+        // Assign state only when it actually changed. reload()
+        // runs onAppear and on every rating-data notification —
+        // including the one attachLegacyEntries below posts
+        // itself — and unconditional assignment invalidated the
+        // whole scroll content (and, with the old per-reload row
+        // identity, rebuilt every row) even when nothing had
+        // changed, which read as flicker while scrolling.
         let capturedAuthority = ProviderPlaybackScopeAuthority.capture()
-        authority = capturedAuthority
-        reloadID = UUID()
-        storeUnreadable = ratingManager.hasUnreadableStore
+        if authority != capturedAuthority {
+            authority = capturedAuthority
+        }
+        let unreadable = ratingManager.hasUnreadableStore
+        if storeUnreadable != unreadable {
+            storeUnreadable = unreadable
+        }
         let originalEntries = ratingManager.allEntries()
         let context = matchingContext(profileID: capturedAuthority.profileID)
-        matchingContextReadable = context.readable
+        if matchingContextReadable != context.readable {
+            matchingContextReadable = context.readable
+        }
         var results: [Int: [TMDBSearchResult]] = [:]
         for result in context.metadata {
             guard result.isMovie || result.isTVShow else { continue }
             guard results[result.id]?.contains(where: { $0.stableIdentity == result.stableIdentity }) != true else { continue }
             results[result.id, default: []].append(result)
         }
-        libraryResults = results
-        if matchingContextReadable, !profileManager.isKidsModeActive, capturedAuthority.isCurrent {
+        // TMDBSearchResult is not Equatable; compare identities.
+        if libraryResults.mapValues({ $0.map(\.stableIdentity) })
+            != results.mapValues({ $0.map(\.stableIdentity) }) {
+            libraryResults = results
+        }
+        if context.readable, !profileManager.isKidsModeActive, capturedAuthority.isCurrent {
             let matches = UserRatingManager.automaticLegacyAttachments(
                 entries: originalEntries,
                 knownMediaTypes: results.mapValues { Set($0.map(\.isMovie)) }
             )
-            automaticallyMatchedCount += ratingManager.attachLegacyEntries(matches, expectedProfileID: capturedAuthority.profileID)
+            let matched = ratingManager.attachLegacyEntries(matches, expectedProfileID: capturedAuthority.profileID)
+            if matched > 0 {
+                automaticallyMatchedCount += matched
+            }
         }
-        entries = ratingManager.allEntries().sorted { lhs, rhs in
+        let sortedEntries = ratingManager.allEntries().sorted { lhs, rhs in
             if lhs.tmdbID != rhs.tmdbID { return lhs.tmdbID < rhs.tmdbID }
             return lhs.id < rhs.id
+        }
+        if entries != sortedEntries {
+            entries = sortedEntries
         }
     }
 
@@ -2340,7 +2377,7 @@ private struct NotificationHistorySettingsView: View {
                         NotificationSettingsEmptyRow(
                             icon: "bell.slash",
                             title: "No observed alerts",
-                            detail: "Notifications Luna observes after delivery will appear here."
+                            detail: "Notifications Pandora observes after delivery will appear here."
                         )
                     } else {
                         LazyVStack(spacing: 0) {
@@ -2425,7 +2462,7 @@ private struct NotificationHistorySettingsView: View {
             }
         }
         .confirmationDialog(
-            "Clear all observed history and remove Luna alerts from iOS Notification Center?",
+            "Clear all observed history and remove Pandora alerts from iOS Notification Center?",
             isPresented: $showingClearConfirmation,
             titleVisibility: .visible
         ) {
@@ -2437,7 +2474,7 @@ private struct NotificationHistorySettingsView: View {
         .alert("Couldn’t Update History", isPresented: $showingHistorySaveError) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Luna could not save that change. Your notification history and the matching iOS alert were left intact.")
+            Text("Pandora could not save that change. Your notification history and the matching iOS alert were left intact.")
         }
     }
 
@@ -2786,7 +2823,7 @@ private struct NotificationHistorySettingsRow: View {
     private var displayTitle: String {
         let candidates = [entry.title, entry.mediaTitle]
         return candidates.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-            ?? "Luna Notification"
+            ?? "Pandora Notification"
     }
 
     private var icon: String {
@@ -2926,7 +2963,7 @@ private struct TVDiagnosticsView: View {
     var body: some View {
         List {
             Section("Build") {
-                LabeledContent("App", value: "Luna")
+                LabeledContent("App", value: "Pandora")
                     .focusable()
             }
             .lunaSettingsCardRow()
@@ -3081,7 +3118,7 @@ struct TVDataSettingsView: View {
                 .lunaSettingsCardRow()
             } else if syncManager.isRetainingAccountBoundaryRecovery {
                 Section("Sync Health") {
-                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Luna completes it, usually at the next app activation.")
+                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Pandora completes it, usually at the next app activation.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                         .focusable()
@@ -3126,7 +3163,7 @@ struct TVDataSettingsView: View {
         .alert("Settings Sync Is Paused", isPresented: $showSettingsSyncDirectionFailure) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Luna could not safely apply that choice. Settings sync is still off. Wait for the current account or sync operation to finish, then try again.")
+            Text("Pandora could not safely apply that choice. Settings sync is still off. Wait for the current account or sync operation to finish, then try again.")
         }
         .alert("Restore From Recovery Point", isPresented: $showRecoveryConfirmation) {
             Button("Restore and Resume Sync", role: .destructive) {
@@ -3141,12 +3178,12 @@ struct TVDataSettingsView: View {
                 recoveryAuthority = nil
             }
         } message: {
-            Text("Luna kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
+            Text("Pandora kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
         }
         .alert("Recovery Not Completed", isPresented: $showRecoveryFailure) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Luna could not finish recovery and left the recovery point in place. Stop playback or relaunch the app, then try again.")
+            Text("Pandora could not finish recovery and left the recovery point in place. Stop playback or relaunch the app, then try again.")
         }
         .alert("Reset TV Cache?", isPresented: $showResetCacheConfirmation) {
             Button("Reset", role: .destructive) {
@@ -3223,7 +3260,7 @@ private enum TVPurgeableCache {
                 : "Cache cleared where possible. \(failedItemCount) temporary items could not be removed; try again after playback has stopped."
         } catch {
             Logger.shared.log("tvOS cache clear failed: \(error.localizedDescription)", type: "Storage")
-            return "Luna could not clear every cache file."
+            return "Pandora could not clear every cache file."
         }
     }
 }
@@ -3336,7 +3373,7 @@ private struct LunaLicenseAndSourceView: View {
                 LunaScrollingPageHeading("License & Source")
                 GlassSection(header: "License") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Luna is released under the GNU General Public License version 3.")
+                        LegalInfoText("Pandora is released under the GNU General Public License version 3.")
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(title: "View GPLv3 License", icon: "doc.plaintext.fill", color: .blue, url: licenseURL)
                         GlassDivider(leadingInset: 16)
@@ -3346,10 +3383,10 @@ private struct LunaLicenseAndSourceView: View {
 
                 GlassSection(header: "Corresponding Source") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Luna is released under the GNU General Public License version 3. This fork includes substantial changes to the upstream project; each release identifies the exact source used for the app and playback framework.")
+                        LegalInfoText("Pandora is released under the GNU General Public License version 3. This fork includes substantial changes to the upstream project; each release identifies the exact source used for the app and playback framework.")
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(
-                            title: revisionTitle("Luna Source", revision: Bundle.main.lunaSourceRevision),
+                            title: revisionTitle("Pandora Source", revision: Bundle.main.lunaSourceRevision),
                             icon: "chevron.left.forwardslash.chevron.right",
                             color: .cyan,
                             url: sourceCodeURL
@@ -3408,12 +3445,12 @@ private struct LegalPrivacyAndTermsView: View {
                 LunaScrollingPageHeading("Privacy & Terms")
                 GlassSection(header: "Privacy") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Luna's privacy policy explains what data the app stores locally and how optional third-party services are handled.")
+                        LegalInfoText("Pandora's privacy policy explains what data the app stores locally and how optional third-party services are handled.")
                         GlassDivider(leadingInset: 16)
 #if os(tvOS)
-                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Luna adds no analytics SDK.")
+                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Pandora adds no analytics SDK.")
 #else
-                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Luna adds no analytics SDK.")
+                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Pandora adds no analytics SDK.")
 #endif
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(title: "Privacy Policy", icon: "hand.raised.fill", color: .teal, url: privacyPolicyURL)
@@ -3840,16 +3877,16 @@ private struct ThirdPartyAcknowledgementsView: View {
     private static let sharedLineage: [ThirdPartyAcknowledgement] = [
         .init("Luna", detail: "The original Luna codebase on which this fork is based.", project: "https://github.com/cranci1/Luna", licenseName: "GPLv3", license: "https://github.com/cranci1/Luna/blob/main/LICENSE"),
         .init("SoraCore", detail: "cranci1's service runtime. No longer linked as a dependency, but Luna's local service runtime and network layer are adapted from it.", project: "https://github.com/cranci1/SoraCore", licenseName: "GPLv3", license: "https://github.com/cranci1/SoraCore/blob/main/LICENSE"),
-        .init("SkyStream", detail: "Akash's independent project defined the plugin format supported by Luna's compatibility layer. SkyStream plugins are not bundled with Luna.", project: "https://github.com/akashdh11/skystream"),
-        .init("SkyStream Tools", detail: "Reference SDK and extractor behavior adapted by Luna's local SkyStream compatibility layer.", project: "https://github.com/akashdh11/skystream-tools", licenseName: "GPLv3", license: "https://github.com/akashdh11/skystream-tools/blob/main/LICENSE")
+        .init("SkyStream", detail: "Akash's independent project defined the plugin format supported by Pandora's compatibility layer. SkyStream plugins are not bundled with Pandora.", project: "https://github.com/akashdh11/skystream"),
+        .init("SkyStream Tools", detail: "Reference SDK and extractor behavior adapted by Pandora's local SkyStream compatibility layer.", project: "https://github.com/akashdh11/skystream-tools", licenseName: "GPLv3", license: "https://github.com/akashdh11/skystream-tools/blob/main/LICENSE")
     ]
 
 #if os(tvOS)
     private static let iOSOnlyLineage: [ThirdPartyAcknowledgement] = []
 #else
     private static let iOSOnlyLineage: [ThirdPartyAcknowledgement] = [
-        .init("Nuvio", detail: "Defined the plugin format and behavior supported by Luna's Nuvio compatibility layer. Nuvio plugins are independent projects and are not bundled with Luna.", project: "https://github.com/NuvioMedia/NuvioMobile"),
-        .init("Mangayomi Anime Source Runtime", detail: "Luna's anime-source runtime adapts Apache-2.0 interface and runtime behavior from Mangayomi revision 4eec7aca and generic anime extractor families from the archived official Mangayomi Extensions revision 6004f1f8. Luna bundles no provider catalog, provider scripts, provider logos, or site-specific parser configuration.", project: "https://github.com/kodjodevf/mangayomi/tree/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74", licenseName: "Apache 2.0", license: "https://github.com/kodjodevf/mangayomi/blob/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74/LICENSE", source: "https://github.com/kodjodevf/mangayomi-extensions/tree/6004f1f8d1a56f882dadb734ce26f50c626a3850"),
+        .init("Nuvio", detail: "Defined the plugin format and behavior supported by Pandora's Nuvio compatibility layer. Nuvio plugins are independent projects and are not bundled with Pandora.", project: "https://github.com/NuvioMedia/NuvioMobile"),
+        .init("Mangayomi Anime Source Runtime", detail: "Pandora's anime-source runtime adapts Apache-2.0 interface and runtime behavior from Mangayomi revision 4eec7aca and generic anime extractor families from the archived official Mangayomi Extensions revision 6004f1f8. Pandora bundles no provider catalog, provider scripts, provider logos, or site-specific parser configuration.", project: "https://github.com/kodjodevf/mangayomi/tree/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74", licenseName: "Apache 2.0", license: "https://github.com/kodjodevf/mangayomi/blob/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74/LICENSE", source: "https://github.com/kodjodevf/mangayomi-extensions/tree/6004f1f8d1a56f882dadb734ce26f50c626a3850"),
 
     ]
 #endif
@@ -3878,8 +3915,8 @@ private struct ThirdPartyAcknowledgementsView: View {
         .init("mpv", detail: "Media player and playback engine.", project: "https://github.com/mpv-player/mpv", licenseName: "GPLv2+ / LGPLv2.1+", license: "https://github.com/mpv-player/mpv/blob/master/Copyright"),
         .init("FFmpeg", detail: "Multimedia codecs, demuxing, filtering, and related playback components.", project: "https://github.com/FFmpeg/FFmpeg", licenseName: "LGPLv2.1+ / GPLv2+", license: "https://github.com/FFmpeg/FFmpeg/blob/master/LICENSE.md"),
         .init("MoltenVK", detail: "Vulkan implementation for Apple platforms used by the MoltenVK renderer.", project: "https://github.com/KhronosGroup/MoltenVK", licenseName: "Apache 2.0", license: "https://github.com/KhronosGroup/MoltenVK/blob/main/LICENSE"),
-        .init("ArtCNN", detail: "Copyright © 2024 Joao Chrisostomo, Kacper Michajłow. The ArtCNN C4F16 and C4F16 DS shaders are bundled as Luna's animation Enhanced Upscaling options, and are what Automatic selects for animated content. Their activation threshold is relaxed from 1.3x to 1.05x scaling so small high-density phone enlargements can still benefit.", project: "https://github.com/Artoriuz/ArtCNN", licenseName: "MIT", license: "https://github.com/Artoriuz/ArtCNN/blob/main/LICENSE"),
-        .init("AMD FidelityFX Super Resolution 1", detail: "Copyright © 2021 Advanced Micro Devices, Inc. FSR 1 EASU and RCAS are bundled as Luna's live-action Enhanced Upscaling option, and are what Automatic selects for live action. Luna's mpv GLSL adaptation is based on hooke007's AMD_FSR1_RT port and fixes RGB MAIN-stage processing, conservative noise-aware sharpening, and a 1.05x activation threshold, with no additional user setting.", project: "https://github.com/GPUOpen-Effects/FidelityFX-FSR", licenseName: "MIT", license: "https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/license.txt", source: "https://github.com/Soupy-dev/Luna/blob/main/Luna/Player/Shaders/AMD_FSR1_EASU_RCAS.glsl")
+        .init("ArtCNN", detail: "Copyright © 2024 Joao Chrisostomo, Kacper Michajłow. The ArtCNN C4F16 and C4F16 DS shaders are bundled as Pandora's animation Enhanced Upscaling options, and are what Automatic selects for animated content. Their activation threshold is relaxed from 1.3x to 1.05x scaling so small high-density phone enlargements can still benefit.", project: "https://github.com/Artoriuz/ArtCNN", licenseName: "MIT", license: "https://github.com/Artoriuz/ArtCNN/blob/main/LICENSE"),
+        .init("AMD FidelityFX Super Resolution 1", detail: "Copyright © 2021 Advanced Micro Devices, Inc. FSR 1 EASU and RCAS are bundled as Pandora's live-action Enhanced Upscaling option, and are what Automatic selects for live action. Pandora's mpv GLSL adaptation is based on hooke007's AMD_FSR1_RT port and fixes RGB MAIN-stage processing, conservative noise-aware sharpening, and a 1.05x activation threshold, with no additional user setting.", project: "https://github.com/GPUOpen-Effects/FidelityFX-FSR", licenseName: "MIT", license: "https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/license.txt", source: "https://github.com/Soupy-dev/Luna/blob/main/Luna/Player/Shaders/AMD_FSR1_EASU_RCAS.glsl")
     ]
 
     private static let services: [ThirdPartyAcknowledgement] = iOSOnlyServices + sharedServices
@@ -3960,13 +3997,6 @@ private struct ThirdPartyAcknowledgementsView: View {
                     }
                 }
 
-                GlassSection(header: "Notice") {
-                    Text("Names and trademarks belong to their respective owners. These acknowledgements do not imply affiliation or endorsement. Each project and service remains subject to its linked license or terms. Luna's corresponding source is available from the License & Source page.")
-                        .font(.footnote)
-                        .foregroundColor(.white.opacity(0.68))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                }
             }
             .padding(.top, 16)
             .padding(.bottom, 32)
@@ -4205,21 +4235,6 @@ struct ExperimentalCloudSyncView: View {
                     GlassSectionFooter("This is a kids profile, so it cannot connect OneDrive, sync, or restore cloud data. Switch to a grown-up profile to make those changes.")
                 }
 
-                GlassSection(header: "Notice") {
-                    HStack(alignment: .top, spacing: 14) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.title3)
-                            .foregroundColor(.orange)
-                            .frame(width: 30)
-
-                        Text("Luna is not responsible for changes, loss, restrictions, suspension, or other issues affecting OneDrive. Use Cloud Sync at your own risk. OneDrive and Microsoft are trademarks of their respective owners and are not affiliated with Luna.")
-                            .font(.footnote)
-                            .foregroundColor(.white.opacity(0.7))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                }
 
 
                 GlassSection(header: "Included Data") {
@@ -4290,7 +4305,7 @@ struct ExperimentalCloudSyncView: View {
         .alert("Settings Sync Is Paused", isPresented: $showSettingsSyncDirectionFailure) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Luna could not change the settings-sync direction while a restore, account change, or recovery is still active. Settings sync remains off. Wait for Cloud Sync to become ready, then try again.")
+            Text("Pandora could not change the settings-sync direction while a restore, account change, or recovery is still active. Settings sync remains off. Wait for Cloud Sync to become ready, then try again.")
         }
         .adaptiveConfirmationDialog(
             "Delete Cloud Data",
@@ -4510,7 +4525,7 @@ struct ExperimentalCloudSyncView: View {
     private var cloudDataDeletionMessage: String {
         let name = pendingCloudDataDeletionProvider?.displayName ?? "OneDrive"
         return """
-        This removes every Luna backup file from \(name) and cannot be undone. Nothing on this device is deleted, and Luna stops uploading backup files here afterwards.
+        This removes every Pandora backup file from \(name) and cannot be undone. Nothing on this device is deleted, and Pandora stops uploading backup files here afterwards.
 
         Your other devices are not erased. If any of them still has sync on, the next one you open will upload its own copy again — turn sync off there first if you want the account to stay empty.
         """
@@ -4625,12 +4640,12 @@ private struct CloudSyncHealthSection: View {
                     }
                     Button("Cancel", role: .cancel) { }
                 } message: {
-                    Text("Luna kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
+                    Text("Pandora kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
                 }
                 .alert("Recovery Not Completed", isPresented: $showRecoveryFailure) {
                     Button("OK", role: .cancel) { }
                 } message: {
-                    Text("Luna could not finish the recovery and left the recovery point in place. Try again after relaunching the app.")
+                    Text("Pandora could not finish the recovery and left the recovery point in place. Try again after relaunching the app.")
                 }
         } else if mediaStateSyncManager.isRetainingAccountBoundaryRecovery {
             GlassSection(header: "Sync Health") {
@@ -4640,7 +4655,7 @@ private struct CloudSyncHealthSection: View {
                         .foregroundColor(.orange)
                         .frame(width: 30)
 
-                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Luna completes it, usually at the next app activation.")
+                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Pandora completes it, usually at the next app activation.")
                         .font(.footnote)
                         .foregroundColor(.white.opacity(0.7))
                         .fixedSize(horizontal: false, vertical: true)
@@ -4729,7 +4744,6 @@ private struct SearchPrivacySettingsView: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 14)
                 }
-                GlassSectionFooter("Browse and Search stay locked until the catalogue password is entered here. It is stored only in this device's Keychain and sent to TMDB-S and MyDubList-S to unlock their catalogue content.")
                     .padding(.horizontal, 14)
                 GlassSection(header: "Search History") {
                     VStack(spacing: 0) {

@@ -651,11 +651,6 @@ struct ProfilesSettingsView: View {
                         )
                     }
 
-                    Text(launchPromptFooter)
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.55))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 20)
                 }
 
                 if isAdministrable {
@@ -676,28 +671,8 @@ struct ProfilesSettingsView: View {
                         )
                     }
 
-                    Group {
-#if os(tvOS)
-                        Text(sharesServices
-                            ? "Every profile uses the same Services, Stremio addons, and stream rules. Turn this off to give each profile its own setup. The current setup is copied the first time a profile needs it."
-                            : "Each profile has its own Services, Stremio addons, and stream rules. Turn this back on to use the shared setup again.")
-#else
-                        Text(sharesServices
-                            ? "Every profile uses the same services, Stremio addons, plugins, and stream rules. Turn this off to give each profile its own — the current setup is copied across the first time a profile needs it, and they go their own way from there."
-                            : "Each profile has its own services, addons, plugins, and stream rules. Turn this back on to put everyone on the shared set again.")
-#endif
-                    }
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.55))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 20)
                 }
 
-                Text(profileScopeSummary)
-                    .font(.caption)
-                    .foregroundColor(.white.opacity(0.55))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 20)
             }
             .padding(.top, 16)
             .padding(.bottom, 32)
@@ -819,27 +794,7 @@ struct ProfilesSettingsView: View {
         .padding(.vertical, isTvOS ? 14 : 11)
     }
 
-    private var launchPromptFooter: String {
-        if profileManager.asksOnLaunch {
-#if os(tvOS)
-            return "Luna asks who's watching each time it starts. Turn this off to open straight into the profile you used last."
-#else
-            return "Luna asks who's watching — or who's reading — each time it starts. Turn this off to open straight into the profile you used last."
-#endif
-        }
-        if profileManager.activeProfile?.isLocked == true {
-            return "Luna opens straight into \(profileManager.activeProfile?.name ?? "your last profile"). Because that profile has a PIN, it still asks to unlock before letting you in."
-        }
-        return "Luna opens straight into the profile you used last. Switch profiles any time from here. A profile with a PIN always asks to unlock, even with this off."
-    }
 
-    private var profileScopeSummary: String {
-#if os(tvOS)
-        "Each profile keeps its own appearance, player, and language settings, plus its own watch progress, library, and ratings. Diagnostics are shared across profiles on this Apple TV."
-#else
-        "Each profile keeps its own appearance, player, and language settings, plus its own watch progress and library. Downloads and diagnostics are shared across profiles on this device."
-#endif
-    }
 
     private func subtitle(for profile: Profile, isActive: Bool) -> String {
         var parts: [String] = []

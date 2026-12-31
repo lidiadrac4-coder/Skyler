@@ -1148,7 +1148,7 @@ final class NuvioPluginManager: ObservableObject {
         if !pinnedExecutableOrigins.isEmpty,
            !NuvioPluginSupport.sharesExecutableOrigin(url.absoluteString, withAny: pinnedExecutableOrigins) {
             throw NuvioPluginError.repositoryInstallFailed(
-                "Luna refused to load provider code from a different origin than the repository."
+                "Pandora refused to load provider code from a different origin than the repository."
             )
         }
         let requestURL = NuvioRepositoryRequestPolicy.requestURL(url)
@@ -1167,11 +1167,11 @@ final class NuvioPluginManager: ObservableObject {
                 ) else {
                     refusal.markRefused()
                     Logger.shared.log(
-                        "Nuvio refused a redirect that would load provider code from a different origin from=\(source.host ?? "unreadable") to=\(destination.host ?? "unreadable") pinned=[\(pinnedOrigins.compactMap({ $0.host }).joined(separator: ","))]; this provider stays uninstalled by Luna's rule, not by an HTTP status",
+                        "Nuvio refused a redirect that would load provider code from a different origin from=\(source.host ?? "unreadable") to=\(destination.host ?? "unreadable") pinned=[\(pinnedOrigins.compactMap({ $0.host }).joined(separator: ","))]; this provider stays uninstalled by Pandora's rule, not by an HTTP status",
                         type: "Plugin"
                     )
                     throw NuvioPluginError.repositoryInstallFailed(
-                        "Luna refused a redirect that would load provider code from a different origin."
+                        "Pandora refused a redirect that would load provider code from a different origin."
                     )
                 }
             }
@@ -1199,12 +1199,12 @@ final class NuvioPluginManager: ObservableObject {
             response = httpResponse
         } catch is BoundedURLSessionError {
             throw NuvioPluginError.repositoryInstallFailed(
-                "The \(kind) response exceeded Luna's \(maximumBytes)-byte limit."
+                "The \(kind) response exceeded Pandora's \(maximumBytes)-byte limit."
             )
         }
         if refusal.wasRefused {
             throw NuvioPluginError.repositoryInstallFailed(
-                "Luna refused a redirect that would load provider code from a different origin."
+                "Pandora refused a redirect that would load provider code from a different origin."
             )
         }
         if !(200...299).contains(response.statusCode) {
@@ -1222,7 +1222,7 @@ final class NuvioPluginManager: ObservableObject {
            let finalURL = response.url,
            !NuvioPluginSupport.sharesExecutableOrigin(finalURL.absoluteString, withAny: pinnedExecutableOrigins) {
             throw NuvioPluginError.repositoryInstallFailed(
-                "Luna refused provider code that was delivered from a different origin than the repository."
+                "Pandora refused provider code that was delivered from a different origin than the repository."
             )
         }
         return (String(decoding: data, as: UTF8.self), response.url)
@@ -1290,7 +1290,7 @@ final class NuvioPluginManager: ObservableObject {
         let boundedStreams = boundedBatch.streams
         if boundedBatch.droppedByBatchBudget > 0 {
             Logger.shared.log(
-                "Nuvio subtitle tracks dropped by Luna dropped=\(boundedBatch.droppedByBatchBudget) cap=maximumTracksPerValidationBatch=\(NuvioSubtitleBoundary.maximumTracksPerValidationBatch); those tracks are missing because of Luna's own validation budget, not because the provider withheld them",
+                "Nuvio subtitle tracks dropped by Pandora dropped=\(boundedBatch.droppedByBatchBudget) cap=maximumTracksPerValidationBatch=\(NuvioSubtitleBoundary.maximumTracksPerValidationBatch); those tracks are missing because of Pandora's own validation budget, not because the provider withheld them",
                 type: "Plugin"
             )
         }
@@ -1418,8 +1418,8 @@ final class NuvioPluginManager: ObservableObject {
         )
         if batch.streams.isEmpty, batch.interference.blocksScraping {
             Logger.shared.log(
-                "Nuvio provider=\(scraper.name) returned nothing while Luna itself cut its run short:"
-                    + " \(batch.interference.blockingSummary). This empty result is an Luna problem,"
+                "Nuvio provider=\(scraper.name) returned nothing while Pandora itself cut its run short:"
+                    + " \(batch.interference.blockingSummary). This empty result is a Pandora problem,"
                     + " not a dead provider.",
                 type: "Error"
             )
@@ -1431,14 +1431,14 @@ final class NuvioPluginManager: ObservableObject {
             }
             if batch.interference.blocksScraping {
                 return .appFailure(
-                    "Luna cut this provider's run short (\(batch.interference.blockingSummary))."
+                    "Pandora cut this provider's run short (\(batch.interference.blockingSummary))."
                 )
             }
             if batch.discardedRowCount > 0 {
                 return .providerError(
                     batch.discardedRowCount == 1
-                        ? "It returned 1 result with no link Luna could read."
-                        : "It returned \(batch.discardedRowCount) results with no link Luna could read."
+                        ? "It returned 1 result with no link Pandora could read."
+                        : "It returned \(batch.discardedRowCount) results with no link Pandora could read."
                 )
             }
             if batch.madeNoRequests { return .needsSetup }
@@ -1451,7 +1451,7 @@ final class NuvioPluginManager: ObservableObject {
         let retained = Array(deduplicated.prefix(maxStreamsPerScraper))
         if deduplicated.count != batch.streams.count || retained.count != deduplicated.count {
             Logger.shared.log(
-                "Nuvio provider=\(scraper.name) rows reduced by Luna parsed=\(batch.streams.count)"
+                "Nuvio provider=\(scraper.name) rows reduced by Pandora parsed=\(batch.streams.count)"
                     + " duplicatesRemoved=\(batch.streams.count - deduplicated.count)"
                     + " retained=\(retained.count) cap=maxStreamsPerScraper=\(maxStreamsPerScraper);"
                     + " the ledger's rows= count is what the provider returned, not what the user sees",
@@ -1476,11 +1476,11 @@ final class NuvioPluginManager: ObservableObject {
         case .runtimeLimitExceeded(let message):
             return .appFailure(message)
         case .runtimeUnavailable:
-            return .appFailure(pluginError.errorDescription ?? "Luna could not run this provider.")
+            return .appFailure(pluginError.errorDescription ?? "Pandora could not run this provider.")
         case .runtimeBootstrapFailed(let message):
             return .appFailure(message)
         case .invalidResponse:
-            return .providerError("The plugin returned a stream list Luna could not read.")
+            return .providerError("The plugin returned a stream list Pandora could not read.")
         case .unavailable:
             return .appFailure("Nuvio plugins are unavailable in this build.")
         case .providerNotFound, .repositoryNotFound:
@@ -1494,9 +1494,9 @@ final class NuvioPluginManager: ObservableObject {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         switch trimmed {
         case "getStreams not found":
-            return "The plugin did not load correctly, so Luna could not ask it for streams."
+            return "The plugin did not load correctly, so Pandora could not ask it for streams."
         case "Invalid fetch URL.":
-            return "The plugin requested an address Luna cannot open."
+            return "The plugin requested an address Pandora cannot open."
         default:
             return trimmed
         }

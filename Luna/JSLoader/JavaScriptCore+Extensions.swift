@@ -642,10 +642,10 @@ enum ServiceJavaScriptNetworkInputBoundary {
         let keys = enumerated.keys
         if enumerated.omittedByScanCap > 0 || enumerated.omittedByKeyLength > 0 {
             Logger.shared.log(
-                "Service fetch header names omitted by Luna scanCap=\(enumerated.omittedByScanCap)"
+                "Service fetch header names omitted by Pandora scanCap=\(enumerated.omittedByScanCap)"
                     + " nameTooLong=\(enumerated.omittedByKeyLength)"
                     + " caps=maximumHeaderScanCount=\(maximumHeaderScanCount)/maximumHeaderNameBytes=\(maximumHeaderNameBytes)B;"
-                    + " those headers are absent from the request, and this is Luna's limit,"
+                    + " those headers are absent from the request, and this is Pandora's limit,"
                     + " not the source's header set",
                 type: "Plugin"
             )
@@ -701,10 +701,10 @@ enum ServiceJavaScriptNetworkInputBoundary {
         }
         if !dropped.isEmpty {
             Logger.shared.log(
-                "Service fetch headers dropped by Luna droppedKeys=[\(dropped.sorted().joined(separator: ","))]"
+                "Service fetch headers dropped by Pandora droppedKeys=[\(dropped.sorted().joined(separator: ","))]"
                     + " kept=\(headers.count) caps=\(maximumHeaderCount)/"
                     + "\(maximumHeaderValueBytes)B/\(maximumHeaderBytes)B;"
-                    + " a 401 or 403 after this is Luna's header set, not the source's",
+                    + " a 401 or 403 after this is Pandora's header set, not the source's",
                 type: "Plugin"
             )
         }
@@ -712,7 +712,7 @@ enum ServiceJavaScriptNetworkInputBoundary {
             Logger.shared.log(
                 "Service fetch headers skipped as unreadable keys=[\(unreadable.sorted().joined(separator: ","))]"
                     + " kept=\(headers.count); those values were not a string, number or boolean,"
-                    + " so this is the source's header set, not an Luna cap",
+                    + " so this is the source's header set, not a Pandora cap",
                 type: "Plugin"
             )
         }

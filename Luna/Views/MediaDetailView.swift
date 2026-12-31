@@ -2186,7 +2186,15 @@ struct MediaDetailContentView: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 40, height: 40)
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                // Clear uncoloured liquid glass + gold lining
+                // instead of the flat white fill.
+                .background {
+                    LunaLiquidGlassSurface(
+                        shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
+                        tint: Color.clear,
+                        interactive: true
+                    )
+                }
         }
         .buttonStyle(.plain)
         .help(LocalizedStringKey(title))
@@ -2480,11 +2488,15 @@ struct MediaDetailContentView: View {
         }
         .buttonStyle(.plain)
         .tint(KitsuneVisualTheme.kitsune.accent)
-        .applyLiquidGlassBackground(
-            cornerRadius: 14,
-            fallbackFill: Color.white.opacity(0.08),
+        // Clear uncoloured real liquid glass + gold lining, same
+        // as the phone action-row orbs; no white tint fill.
+        // Direct lunaLiquidGlass (not applyLiquidGlassBackground)
+        // so pre-iOS 26 gets the material fallback too.
+        .lunaLiquidGlass(
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            tint: Color.clear,
             fallbackMaterial: .thinMaterial,
-            glassTint: Color.white.opacity(0.02),
+            interactive: false,
             realGlass: true
         )
         .accessibilityLabel(accessibilityTitle)
@@ -3561,7 +3573,7 @@ struct MediaDetailContentView: View {
             .alert("No Sources Installed", isPresented: $showingTVNoSourcesGuidance) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Luna ships without content sources. Add a Service, Stremio addon, or plugin in Settings › Services, then come back to play this title.")
+                Text("Pandora ships without content sources. Add a Service, Stremio addon, or plugin in Settings › Services, then come back to play this title.")
             }
 #else
             .buttonStyle(PlainButtonStyle())
@@ -3890,6 +3902,11 @@ struct MediaDetailContentView: View {
         case .similarTitles:
             similarTitlesSection
         case .ratingNotes:
+            // Pandora: the full action row (Collection / My List /
+            // Rating star / Notifications) at this element's
+            // ordered position. (Removed a dangling `} else if`
+            // left by the Classic-theme strip, which did not
+            // compile.)
             detailUtilityActionsSection
                 .offset(y: CGFloat(usesLandscapeDetailComposition ? landscapeRatingNotesOffset : portraitRatingNotesOffset))
         case .episodes:
@@ -4109,7 +4126,7 @@ struct MediaDetailContentView: View {
                     savingStillURL = nil
                     stillPhotoSaveNotice = StillPhotoSaveNotice(
                         title: "Photos Access Needed",
-                        message: "Allow Luna to add photos in Settings, then try saving this still again.",
+                        message: "Allow Pandora to add photos in Settings, then try saving this still again.",
                         offersSettings: authorization == .denied || authorization == .restricted
                     )
                     return
@@ -4298,6 +4315,8 @@ struct MediaDetailContentView: View {
                 Spacer()
             }
             .padding(16)
+            // (Removed a dangling `} else {` left by the
+            // Classic-theme strip, which did not compile.)
             .background {
                 RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
                     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KitsuneVisualTheme.kitsune.card.opacity(0.55)))
@@ -5392,7 +5411,7 @@ struct MediaDetailContentView: View {
                         selectedEpisodeForSearch = episode
                     } else {
                         selectedEpisodeForSearch = context.episodes.first
-                        notificationRouteNotice = "Luna opened the correct special, but Episode \(episodeNumber) is not listed yet."
+                        notificationRouteNotice = "Pandora opened the correct special, but Episode \(episodeNumber) is not listed yet."
                     }
                 } else {
                     selectedEpisodeForSearch = context.episodes.first
@@ -5403,7 +5422,7 @@ struct MediaDetailContentView: View {
             }
 
             handledNotificationSelectionID = selection.id
-            notificationRouteNotice = "Luna opened the show, but this special could not be matched safely on this device."
+            notificationRouteNotice = "Pandora opened the show, but this special could not be matched safely on this device."
             return
         }
 
@@ -5423,7 +5442,7 @@ struct MediaDetailContentView: View {
                 let label = selection.seasonLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
                 notificationRouteNotice = "\((label?.isEmpty == false ? label : nil) ?? "This season") is upcoming. Episode details are not available yet."
             } else {
-                notificationRouteNotice = "Luna opened the show, but this episode could not be matched safely."
+                notificationRouteNotice = "Pandora opened the show, but this episode could not be matched safely."
             }
             return
         }
@@ -5433,7 +5452,7 @@ struct MediaDetailContentView: View {
             if let episode = detail.episodes.first(where: { $0.episodeNumber == episodeNumber }) {
                 selectedEpisodeForSearch = episode
             } else {
-                notificationRouteNotice = "Luna opened the correct season, but Episode \(episodeNumber) is not listed yet."
+                notificationRouteNotice = "Pandora opened the correct season, but Episode \(episodeNumber) is not listed yet."
             }
         } else {
             selectedEpisodeForSearch = detail.episodes.first
@@ -6319,9 +6338,9 @@ struct MediaDetailContentView: View {
                 requestedSeason = notificationMappedSeason
             } else if notificationSpecialID == nil {
                 if selection.source == .anime, selection.sourceMediaID != nil {
-                    initialRouteNotice = "Luna opened the show, but this anime target could not be matched safely on this device."
+                    initialRouteNotice = "Pandora opened the show, but this anime target could not be matched safely on this device."
                 } else if selection.isAnimeSpecial {
-                    initialRouteNotice = "Luna opened the show, but this special could not be matched safely on this device."
+                    initialRouteNotice = "Pandora opened the show, but this special could not be matched safely on this device."
                 } else if let seasonNumber = selection.seasonNumber {
                     requestedSeason = animeData.seasons.first { $0.seasonNumber == seasonNumber }
                 }
@@ -6333,7 +6352,7 @@ struct MediaDetailContentView: View {
                 requestedSeason = animeData.seasons.first { $0.seasonNumber == seasonNumber }
                 }
                 if requestedSeason == nil {
-                    initialRouteNotice = "Luna opened the show, but this anime season could not be matched safely on this device."
+                    initialRouteNotice = "Pandora opened the show, but this anime season could not be matched safely on this device."
                 }
             }
         } else if let catalogRegularSeason {
@@ -6416,7 +6435,7 @@ struct MediaDetailContentView: View {
             // Do not fail the whole detail page because a special could not
             // be hydrated or safely matched. Fall back to the main anime and
             // retain an explicit notice instead of opening the wrong special.
-            initialRouteNotice = "Luna opened the anime, but its special could not be loaded. The main anime is shown instead."
+            initialRouteNotice = "Pandora opened the anime, but its special could not be loaded. The main anime is shown instead."
             initialSpecialID = nil
             initialSeasonNumber = animeData.seasons.first?.seasonNumber
             initialSeasonDetail = try await prepareInitialAnimeSeasonDetail(
@@ -6434,11 +6453,11 @@ struct MediaDetailContentView: View {
             if let initialSpecialID,
                let entry = specials.first(where: { $0.id == initialSpecialID }),
                !(1...max(1, entry.episodeCount)).contains(episodeNumber) {
-                initialRouteNotice = "Luna opened the correct special, but Episode \(episodeNumber) is not listed yet."
+                initialRouteNotice = "Pandora opened the correct special, but Episode \(episodeNumber) is not listed yet."
             } else if initialSpecialID == nil,
                       let initialSeasonDetail,
                       !initialSeasonDetail.episodes.contains(where: { $0.episodeNumber == episodeNumber }) {
-                initialRouteNotice = "Luna opened the correct season, but Episode \(episodeNumber) is not listed yet."
+                initialRouteNotice = "Pandora opened the correct season, but Episode \(episodeNumber) is not listed yet."
             }
         }
         try Task.checkCancellation()
@@ -7279,13 +7298,13 @@ struct MediaDetailContentView: View {
                               let selection = initialNotificationSelection else { return nil }
                         if let requestedSeason = selection.seasonNumber,
                            skippedTraversalInitialSeason?.seasonNumber != requestedSeason {
-                            return "Luna opened the show, but this anime season could not be matched safely on this device."
+                            return "Pandora opened the show, but this anime season could not be matched safely on this device."
                         }
                         if let episodeNumber = selection.episodeNumber,
                            skippedTraversalInitialDetail?.episodes.contains(where: {
                                $0.episodeNumber == episodeNumber
                            }) != true {
-                            return "Luna opened the correct season, but Episode \(episodeNumber) is not listed yet."
+                            return "Pandora opened the correct season, but Episode \(episodeNumber) is not listed yet."
                         }
                         return nil
                     }()
@@ -7714,7 +7733,7 @@ private struct MediaNotificationOptionsView: View {
                             .font(.title3.bold())
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
-                        Text("Choose what Luna should check for on this device.")
+                        Text("Choose what Pandora should check for on this device.")
                             .font(.subheadline)
                             .foregroundColor(.white.opacity(0.58))
                             .multilineTextAlignment(.center)
@@ -7735,7 +7754,7 @@ private struct MediaNotificationOptionsView: View {
                         }
                     }
 
-                    GlassSectionFooter("Notifications are stored on this device. Luna checks TMDB when opened and during iOS background refresh windows; iOS does not guarantee continuous background checks.")
+                    GlassSectionFooter("Notifications are stored on this device. Pandora checks TMDB when opened and during iOS background refresh windows; iOS does not guarantee continuous background checks.")
                 }
                 .padding(.top, 12)
                 .padding(.bottom, 32)

@@ -1125,7 +1125,7 @@ public struct SkyStreamCompatibilityResult: Codable, Sendable, Hashable {
         reasons: [
             SkyStreamCompatibilityReason(
                 code: .notSmokeTested,
-                message: "This package has not completed Luna compatibility testing."
+                message: "This package has not completed Pandora compatibility testing."
             )
         ]
     )

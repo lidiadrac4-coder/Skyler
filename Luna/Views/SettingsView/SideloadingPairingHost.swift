@@ -89,7 +89,7 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
     /// button so a stale unpaired identity can always be cleared.
     @Published private(set) var hasAnyStoredRecord = false
 
-    private let hostName = "Luna"
+    private let hostName = "Pandora"
     private let hostModel = "Mac17,7"
     private var service: NetService?
     private var pairingState: OpaquePointer?
@@ -117,7 +117,7 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
                 // Prepared-but-unpaired host identity (e.g. an interrupted
                 // attempt): iOS does not trust/list Luna yet.
                 hasStoredPairingFile = false
-                status = "Pairing was not completed, so Luna is not paired in iOS Settings. Create the pairing file again and finish pairing in iOS Settings."
+                status = "Pairing was not completed, so Pandora is not paired in iOS Settings. Create the pairing file again and finish pairing in iOS Settings."
             } else {
                 hasStoredPairingFile = false
                 status = "No on-device pairing file."
@@ -184,7 +184,7 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
             try audio.start()
             audioKeepAlive = audio
 
-            status = "Waiting for iOS Settings to pair with Luna…"
+            status = "Waiting for iOS Settings to pair with Pandora…"
             let paired = try await runPairingHost(state: prepared.state)
             audioKeepAlive?.stop()
             audioKeepAlive = nil
@@ -203,7 +203,7 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
                 peerDeviceModel: paired.deviceModel
             )
             guard candidate.isPaired else {
-                throw PairingHostError.core("Pairing did not complete: iOS did not return a trusted peer record, so Luna is not paired. Pair again and enter the code in iOS Settings.")
+                throw PairingHostError.core("Pairing did not complete: iOS did not return a trusted peer record, so Pandora is not paired. Pair again and enter the code in iOS Settings.")
             }
             let saved = try await SideloadingPairingVault.shared.storeRemotePairingRecord(
                 pairingFileData: paired.pairingFileData,
@@ -291,10 +291,10 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
         pairingCode = pin
         if liveActivityStarted {
             if let pin, !pin.isEmpty {
-                status = "Enter the pairing code shown in Luna's Live Activity in iOS Settings."
+                status = "Enter the pairing code shown in Pandora's Live Activity in iOS Settings."
                 if #available(iOS 16.1, *) { Task { await SideloadingPairingLiveActivity.shared.show(code: pin) } } else { postPairingCodeNotification(pin) }
             } else {
-                status = "The previous code was not accepted. Tap Pair with Luna again in Settings to request a new code."
+                status = "The previous code was not accepted. Tap Pair with Pandora again in Settings to request a new code."
                 if #available(iOS 16.1, *) { Task { await SideloadingPairingLiveActivity.shared.codeRefused() } } else { postPairingCodeNotification(nil) }
             }
             return
@@ -302,15 +302,15 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
         let content = UNMutableNotificationContent()
         content.sound = .default
         if let pin, !pin.isEmpty {
-            status = "Enter the pairing code shown in the Luna notification in iOS Settings."
-            content.title = "Luna pairing code"
+            status = "Enter the pairing code shown in the Pandora notification in iOS Settings."
+            content.title = "Pandora pairing code"
             content.subtitle = pin
             content.body = "Type this into the prompt in Settings."
         } else {
-            status = "The previous code was not accepted. Tap Pair with Luna again in Settings to request a new code."
-            content.title = "Luna pairing code not accepted"
+            status = "The previous code was not accepted. Tap Pair with Pandora again in Settings to request a new code."
+            content.title = "Pandora pairing code not accepted"
             content.subtitle = ""
-            content.body = "Return to Settings, tap Pair with Luna again, and enter the new code shown here."
+            content.body = "Return to Settings, tap Pair with Pandora again, and enter the new code shown here."
         }
         let request = UNNotificationRequest(
             identifier: "luna.sideloading.pairing-code", content: content, trigger: nil
@@ -323,12 +323,12 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
         let content = UNMutableNotificationContent()
         content.sound = .default
         if let pin, !pin.isEmpty {
-            content.title = "Luna pairing code"
+            content.title = "Pandora pairing code"
             content.subtitle = pin
             content.body = "Type this into the prompt in Settings."
         } else {
-            content.title = "Luna pairing code not accepted"
-            content.body = "Return to Settings, tap Pair with Luna again, and enter the new code shown here."
+            content.title = "Pandora pairing code not accepted"
+            content.body = "Return to Settings, tap Pair with Pandora again, and enter the new code shown here."
         }
         let request = UNNotificationRequest(identifier: "luna.sideloading.pairing-code", content: content, trigger: nil)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["luna.sideloading.pairing-code"])
@@ -336,7 +336,7 @@ final class SideloadingPairingHost: NSObject, ObservableObject, @preconcurrency 
     }
 
     func netServiceDidPublish(_ sender: NetService) {
-        status = "Luna is visible in iOS Settings. Open Developer Mode → Pair with Luna."
+        status = "Pandora is visible in iOS Settings. Open Developer Mode → Pair with Pandora."
     }
 
     func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
@@ -502,9 +502,9 @@ private enum PairingHostError: LocalizedError {
         switch self {
         case .alreadyRunning: return "A pairing session is already running."
         case .requiresIOS27: return "Computer-free pairing requires iOS 27 or later. Import a compatible pairing file on earlier iOS versions."
-        case .localNetworkDenied: return "Local Network permission is off. Enable it in Settings → Luna → Local Network, then try again."
-        case .notificationsRequired: return "Allow Luna notifications so you can see the pairing code while iOS Settings is open."
-        case .bonjourPublish(let code): return "Luna could not advertise the pairing service on the local network (Bonjour error \(code)). Check Local Network permission and Wi-Fi."
+        case .localNetworkDenied: return "Local Network permission is off. Enable it in Settings → Pandora → Local Network, then try again."
+        case .notificationsRequired: return "Allow Pandora notifications so you can see the pairing code while iOS Settings is open."
+        case .bonjourPublish(let code): return "Pandora could not advertise the pairing service on the local network (Bonjour error \(code)). Check Local Network permission and Wi-Fi."
         case .core(let message): return message
         }
     }
@@ -619,7 +619,7 @@ final class SideloadingAudioKeepAlive {
             Task { @MainActor in
                 guard let self else { return }
                 self.interrupted = false
-                self.restart(after: "Luna was opened again", force: true)
+                self.restart(after: "Pandora was opened again", force: true)
             }
         })
     }

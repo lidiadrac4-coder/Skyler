@@ -667,6 +667,14 @@ extension View {
             .lunaGradientBackground()
             .lunaDarkToolbar()
             .modifier(LunaNavigationBarTintModifier())
+            // Pandora gold for sliders, pickers and segmented
+            // controls on every Settings page. Explicit here (not
+            // only via the toolbar/navigation tint above, which
+            // does not reach every platform) so it propagates to
+            // all descendants; a local .tint at a call site still
+            // wins over this. The custom lavender toggle style
+            // draws its own track/knob colours and is unaffected.
+            .tint(KitsuneVisualTheme.kitsune.accent)
     }
 
     /// Deeper/deepest Settings pages: every subject-related group of
@@ -703,17 +711,20 @@ extension View {
     /// Pandora liquid-glass card surface for one List/Form section
     /// (apply to the Section, so every row in the subject group
     /// shares it and the group reads as one unified card matching
-    /// GlassSection on the first Settings page). Material + indigo
-    /// tint + specular sheen, NOT glassEffect: inside a List cell
-    /// there is no backdrop artwork behind the row background for
-    /// glassEffect to sample, so real glass rendered flat black.
-    /// Gold lining runs down both sides; inset-grouped clipping
-    /// rounds the card's outer corners.
+    /// GlassSection on the first Settings page). SwiftUI List has
+    /// no section-background hook, so listRowBackground is the
+    /// only surface available: each row carries the same real
+    /// liquid-glass surface GlassCardGroup uses (same shape tint,
+    /// realGlass: true) with no material/tint/sheen stacking on
+    /// top of it, so the backdrop shows through exactly as on
+    /// the first page and adjacent rows meet with no banding.
+    /// Rows are divided by hairline separators only.
     @ViewBuilder
     func lunaSettingsCardRow() -> some View {
         #if os(iOS)
         self
             .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
+            .listRowSeparator(.visible)
             .listRowSeparatorTint(KitsuneVisualTheme.kitsune.border.opacity(0.28))
             .listRowBackground(LunaSettingsCardRowBackground())
         #else
@@ -750,39 +761,59 @@ extension View {
     }
 }
 
-/// Row background for lunaSettingsCardRow(): translucent indigo
-/// material glass with specular sheen and gold side lining, the
-/// same tint GlassCardGroup uses over the backdrop.
+/// Row background for lunaSettingsCardRow(): the same real
+/// liquid-glass surface as GlassCardGroup on the first Settings
+/// page — LunaLiquidGlassSurface, indigo tint at 0.38,
+/// realGlass: true (UIGlassEffect on iOS 26, translucent
+/// material fallback before it) — so the Pandora backdrop shows
+/// through deeper/deepest sections instead of the opaque slate
+/// the old ultraThinMaterial + 0.42 tint + white sheen stack
+/// produced, with the sheen restarting at every row top as
+/// visible banding (Appearance/Services, 2026-12-31).
+///
+/// listRowBackground is sized to one row and cannot know whether
+/// it is the section's first/last row, so the surface is square
+/// and inset-grouped clipping rounds the unified card's outer
+/// corners. The single gold lining therefore runs continuously
+/// down both sides of the card (same gradient colours and 0.9pt
+/// weight as lunaGlassLining, vertical so it is continuous
+/// across rows); a per-row top/bottom stroke would draw a gold
+/// line between every pair of rows and re-split the card, so
+/// the card's top/bottom edges are defined by the glass edge
+/// itself, divided inside only by hairline separators.
 struct LunaSettingsCardRowBackground: View {
+    /// Vertical form of the lunaGlassLining gradient: continuous
+    /// down the side of the section card across row boundaries.
+    private var sideLining: LinearGradient {
+        LinearGradient(
+            colors: [
+                KitsuneVisualTheme.kitsune.accent.opacity(0.85),
+                KitsuneVisualTheme.kitsune.border.opacity(0.45),
+                KitsuneVisualTheme.kitsune.accent.opacity(0.65)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
     var body: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .overlay {
-                Rectangle()
-                    .fill(Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.42))
-            }
-            .overlay {
-                Rectangle()
-                    .fill(LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.16),
-                            Color.white.opacity(0.04),
-                            Color.clear
-                        ],
-                        startPoint: .top,
-                        endPoint: .center
-                    ))
-            }
-            .overlay(alignment: .leading) {
-                Rectangle()
-                    .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
-                    .frame(width: 0.9)
-            }
-            .overlay(alignment: .trailing) {
-                Rectangle()
-                    .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
-                    .frame(width: 0.9)
-            }
+        LunaLiquidGlassSurface(
+            shape: RoundedRectangle(cornerRadius: 0, style: .continuous),
+            tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+            showsLining: false,
+            realGlass: true,
+            fallbackSheen: false
+        )
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(sideLining)
+                .frame(width: 0.9)
+        }
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(sideLining)
+                .frame(width: 0.9)
+        }
     }
 }
 
@@ -848,7 +879,7 @@ enum CustomBackgroundImageStore {
             case .invalidImage:
                 return "That file could not be read as an image. Choose a JPEG, PNG, or HEIC picture."
             case .writeFailed:
-                return "The image could not be saved in Luna's storage. Free up some space and try again."
+                return "The image could not be saved in Pandora's storage. Free up some space and try again."
             }
         }
     }

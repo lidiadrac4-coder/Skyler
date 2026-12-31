@@ -817,20 +817,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         return b
     }()
 
-    private let episodeBrowserButton: UIButton = {
-        let b = UIButton(type: .system)
-        b.accessibilityLabel = "Browse episodes"
-        b.accessibilityIdentifier = "player.episodes"
-        b.translatesAutoresizingMaskIntoConstraints = false
-        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        let img = UIImage(systemName: "rectangle.stack", withConfiguration: cfg)
-        b.setImage(img, for: .normal)
-        b.tintColor = .white
-        b.alpha = 0.0
-        b.isHidden = true
-        return b
-    }()
-
     private let servicesButton: UIButton = {
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -859,7 +845,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         return button
     }()
 
-    /// Bottom glass bar: subtitles / source / episodes / speed /
+    /// Bottom glass bar: subtitles / source / speed /
     /// audio / performance, each icon with a caption under it
     /// (captions only under the Kitsune chrome). Hidden items
     /// collapse, so every settings visibility toggle keeps working.
@@ -891,7 +877,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private lazy var subtitleCaptionLabel = makeBottomCaptionLabel("Subtitles")
     private lazy var servicesCaptionLabel = makeBottomCaptionLabel("Source")
-    private lazy var episodeCaptionLabel = makeBottomCaptionLabel("Episodes")
     private lazy var speedCaptionLabel = makeBottomCaptionLabel("Speed")
     private lazy var audioCaptionLabel = makeBottomCaptionLabel("Audio")
     private lazy var performanceCaptionLabel = makeBottomCaptionLabel("Performance")
@@ -942,18 +927,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private lazy var subtitleControlItem = makeBottomControlItem(button: subtitleButton, caption: subtitleCaptionLabel)
     private lazy var servicesControlItem = makeBottomControlItem(button: servicesButton, caption: servicesCaptionLabel)
-    private lazy var episodeControlItem = makeBottomControlItem(button: episodeBrowserButton, caption: episodeCaptionLabel)
     private lazy var speedControlItem = makeBottomControlItem(button: speedButton, caption: speedCaptionLabel)
     private lazy var audioControlItem = makeBottomControlItem(button: audioButton, caption: audioCaptionLabel)
     private lazy var performanceControlItem = makeBottomControlItem(button: performanceOverlayButton, caption: performanceCaptionLabel)
 
     private var bottomControlItems: [UIStackView] {
-        [subtitleControlItem, servicesControlItem, episodeControlItem,
+        [subtitleControlItem, servicesControlItem,
          speedControlItem, audioControlItem, performanceControlItem]
     }
 
     private var bottomCaptionLabels: [UILabel] {
-        [subtitleCaptionLabel, servicesCaptionLabel, episodeCaptionLabel,
+        [subtitleCaptionLabel, servicesCaptionLabel,
          speedCaptionLabel, audioCaptionLabel, performanceCaptionLabel]
     }
 
@@ -1287,7 +1271,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if isBadThermalState {
             if !hasShownThermalQualityNotice {
                 hasShownThermalQualityNotice = true
-                showPlayerNotice("Luna detected bad thermal state, protecting device")
+                showPlayerNotice("Pandora detected bad thermal state, protecting device")
             }
         } else {
             hasShownThermalQualityNotice = false
@@ -1743,8 +1727,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private var subtitleTrailingToProgressConstraint: NSLayoutConstraint?
     private var playerTitleVerticalConstraint: NSLayoutConstraint?
     private var playerEpisodeSubtitleHeightConstraint: NSLayoutConstraint?
-    private var episodeBrowserHostingController: UIHostingController<AnyView>?
-    private var isEpisodeBrowserVisible = false
     private var nextEpisodePreview: PlayerEpisodeBrowserItem?
     private var nextEpisodePreviewKey: String?
     private var experimentalStagedNextEpisodeKey: String?
@@ -3738,7 +3720,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             if subview === loadingIndicator { return "\(index):loading" }
             return "\(index):\(type(of: subview))"
         }.joined(separator: "|")
-        logVLCUI("\(event) ui app=\(appState) window=\(view.window != nil) presenting=\(presentingViewController != nil) closing=\(isClosing) running=\(isRunning) loading=\(isRendererLoading) controls=\(controlsVisible) paused=\(rendererIsPausedState()) cached=\(secondsText(cachedPosition))/\(secondsText(cachedDuration)) view=\(String(format: "%.0fx%.0f", viewBounds.width, viewBounds.height)) video=\(String(format: "%.0fx%.0f", videoBounds.width, videoBounds.height)) windowBounds=\(String(format: "%.0fx%.0f", windowBounds.width, windowBounds.height)) vlcIndex=\(vlcIndex) vlcHidden=\(vlcView?.isHidden ?? true) vlcAlpha=\(String(format: "%.2f", vlcView?.alpha ?? 0)) displayAttached=\(displayLayer.superlayer != nil) displayHidden=\(displayLayer.isHidden) displayOpacity=\(String(format: "%.2f", displayLayer.opacity)) displayFrame=\(String(format: "%.0fx%.0f", displayFrame.width, displayFrame.height)) displayBg=\(displayBackground) browser={\(episodeBrowserStateSummary())} stack=\(subviewStack)", type: "Player")
+        logVLCUI("\(event) ui app=\(appState) window=\(view.window != nil) presenting=\(presentingViewController != nil) closing=\(isClosing) running=\(isRunning) loading=\(isRendererLoading) controls=\(controlsVisible) paused=\(rendererIsPausedState()) cached=\(secondsText(cachedPosition))/\(secondsText(cachedDuration)) view=\(String(format: "%.0fx%.0f", viewBounds.width, viewBounds.height)) video=\(String(format: "%.0fx%.0f", videoBounds.width, videoBounds.height)) windowBounds=\(String(format: "%.0fx%.0f", windowBounds.width, windowBounds.height)) vlcIndex=\(vlcIndex) vlcHidden=\(vlcView?.isHidden ?? true) vlcAlpha=\(String(format: "%.2f", vlcView?.alpha ?? 0)) displayAttached=\(displayLayer.superlayer != nil) displayHidden=\(displayLayer.isHidden) displayOpacity=\(String(format: "%.2f", displayLayer.opacity)) displayFrame=\(String(format: "%.0fx%.0f", displayFrame.width, displayFrame.height)) displayBg=\(displayBackground) stack=\(subviewStack)", type: "Player")
     }
 
     private func logVLCForegroundSnapshot(_ event: String, note: String? = nil) {
@@ -3768,20 +3750,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let thermal = String(describing: processInfo.thermalState)
         let noteText = note.map { " note=\($0)" } ?? ""
         logVLCUI(
-            "\(event) foreground app=\(appState) window=\(view.window != nil) presenting=\(presentingViewController != nil) closing=\(isClosing) running=\(isRunning) loading=\(isRendererLoading) controls=\(controlsVisible) paused=\(rendererIsPausedState()) cached=\(secondsText(cachedPosition))/\(secondsText(cachedDuration)) view=\(String(format: "%.0fx%.0f", viewBounds.width, viewBounds.height)) video=\(String(format: "%.0fx%.0f", videoBounds.width, videoBounds.height)) windowBounds=\(String(format: "%.0fx%.0f", windowBounds.width, windowBounds.height)) vlcIndex=\(vlcIndex) displayAttached=\(displayLayer.superlayer != nil) displayHidden=\(displayLayer.isHidden) displayOpacity=\(String(format: "%.2f", displayLayer.opacity)) displayFrame=\(String(format: "%.0fx%.0f", displayFrame.width, displayFrame.height)) thermal=\(thermal) lowPower=\(processInfo.isLowPowerModeEnabled) browser={\(episodeBrowserStateSummary())}\(noteText)",
+            "\(event) foreground app=\(appState) window=\(view.window != nil) presenting=\(presentingViewController != nil) closing=\(isClosing) running=\(isRunning) loading=\(isRendererLoading) controls=\(controlsVisible) paused=\(rendererIsPausedState()) cached=\(secondsText(cachedPosition))/\(secondsText(cachedDuration)) view=\(String(format: "%.0fx%.0f", viewBounds.width, viewBounds.height)) video=\(String(format: "%.0fx%.0f", videoBounds.width, videoBounds.height)) windowBounds=\(String(format: "%.0fx%.0f", windowBounds.width, windowBounds.height)) vlcIndex=\(vlcIndex) displayAttached=\(displayLayer.superlayer != nil) displayHidden=\(displayLayer.isHidden) displayOpacity=\(String(format: "%.2f", displayLayer.opacity)) displayFrame=\(String(format: "%.0fx%.0f", displayFrame.width, displayFrame.height)) thermal=\(thermal) lowPower=\(processInfo.isLowPowerModeEnabled)\(noteText)",
             type: "Player"
         )
-    }
-
-    private func episodeBrowserStateSummary(host explicitHost: UIHostingController<AnyView>? = nil) -> String {
-        let host = explicitHost ?? episodeBrowserHostingController
-        let hostView = host?.view
-        let browserIndex = hostView.flatMap { view in videoContainer.subviews.firstIndex { $0 === view } } ?? -1
-        let attached = hostView?.superview === videoContainer
-        let parentAttached = host?.parent === self
-        let frame = hostView?.frame ?? .zero
-        let viewCount = videoContainer.subviews.count
-        return "visible=\(isEpisodeBrowserVisible) host=\(host != nil) attached=\(attached) parent=\(parentAttached) index=\(browserIndex) alpha=\(String(format: "%.2f", hostView?.alpha ?? 0)) hidden=\(hostView?.isHidden ?? true) frame=\(String(format: "%.0fx%.0f", frame.width, frame.height)) subviews=\(viewCount)"
     }
 
     private func vlcMediaInfoLogLabel() -> String {
@@ -3826,7 +3797,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let vlcView: UIView? = nil
         let route = vlcAudioRouteSummary()
         let proxy = vlcProxyDiagnosticsSummary()
-        return "app=\(appState) media={\(vlcMediaInfoLogLabel())} position=\(secondsText(safePosition))/\(secondsText(effectiveDuration)) reliable=\(durationIsReliable) cached=\(secondsText(cachedPosition))/\(secondsText(cachedDuration)) running=\(isRunning) closing=\(isClosing) loading=\(isRendererLoading) playbackStarted=\(playbackDidStart) controls=\(controlsVisible) paused=\(rendererIsPausedState()) speed=\(String(format: "%.2f", rendererGetSpeed())) thermal=\(thermal) lowPower=\(processInfo.isLowPowerModeEnabled) route={\(route)} view=\(String(format: "%.0fx%.0f", viewBounds.width, viewBounds.height)) video=\(String(format: "%.0fx%.0f", videoBounds.width, videoBounds.height)) window=\(view.window != nil) vlcHidden=\(vlcView?.isHidden ?? true) vlcAlpha=\(String(format: "%.2f", vlcView?.alpha ?? 0)) spinnerVisible=\(loadingIndicator.alpha > 0.01) spinnerAlpha=\(String(format: "%.2f", loadingIndicator.alpha)) browser={\(episodeBrowserStateSummary())} proxy={\(proxy)}"
+        return "app=\(appState) media={\(vlcMediaInfoLogLabel())} position=\(secondsText(safePosition))/\(secondsText(effectiveDuration)) reliable=\(durationIsReliable) cached=\(secondsText(cachedPosition))/\(secondsText(cachedDuration)) running=\(isRunning) closing=\(isClosing) loading=\(isRendererLoading) playbackStarted=\(playbackDidStart) controls=\(controlsVisible) paused=\(rendererIsPausedState()) speed=\(String(format: "%.2f", rendererGetSpeed())) thermal=\(thermal) lowPower=\(processInfo.isLowPowerModeEnabled) route={\(route)} view=\(String(format: "%.0fx%.0f", viewBounds.width, viewBounds.height)) video=\(String(format: "%.0fx%.0f", videoBounds.width, videoBounds.height)) window=\(view.window != nil) vlcHidden=\(vlcView?.isHidden ?? true) vlcAlpha=\(String(format: "%.2f", vlcView?.alpha ?? 0)) spinnerVisible=\(loadingIndicator.alpha > 0.01) spinnerAlpha=\(String(format: "%.2f", loadingIndicator.alpha)) proxy={\(proxy)}"
     }
 
     private func logVLCUISteadyHeartbeatIfNeeded(safePosition: Double, effectiveDuration: Double, durationIsReliable: Bool) {
@@ -4100,7 +4071,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             audioButton.showsMenuAsPrimaryAction = true
             updateSubtitleTracksMenu()
         }
-        updateEpisodeBrowserButtonVisibility()
+        updateBottomControlButtonVisibility()
 
         NotificationCenter.default.addObserver(self, selector: #selector(handleLoggerNotification(_:)), name: NSNotification.Name("LoggerNotification"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(handleCastMediaLoaded), name: LunaCastCoordinator.didLoadMediaNotification, object: nil)
@@ -4536,7 +4507,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         nextEpisodeStagingTask?.cancel()
         nextEpisodePreviewTask?.cancel()
         nextEpisodeArtworkTask?.cancel()
-        dismissEpisodeBrowser(animated: false, reason: "deinit")
         rendererStop()
 
         displayLayer.removeFromSuperlayer()
@@ -4909,7 +4879,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         updatePiPButtonVisibility()
         updatePlayerTitle()
-        updateEpisodeBrowserButtonVisibility()
+        updateBottomControlButtonVisibility()
         let mediaInfoLabel: String = {
             guard let info = mediaInfo else { return "nil" }
             switch info {
@@ -5584,7 +5554,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
         var themedButtons = [
             closeButton, pipButton, castButton, skipBackwardButton, skipForwardButton,
-            subtitleButton, servicesButton, episodeBrowserButton, speedButton, audioButton
+            subtitleButton, servicesButton, speedButton, audioButton
         ]
 #if os(iOS)
         themedButtons.append(playbackLockButton)
@@ -5742,7 +5712,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         var ringButtons = [
             closeButton, pipButton, castButton, skipBackwardButton, skipForwardButton,
-            subtitleButton, servicesButton, episodeBrowserButton, audioButton,
+            subtitleButton, servicesButton, audioButton,
             performanceOverlayButton
         ]
 #if os(iOS)
@@ -5754,7 +5724,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         // sitting directly on the glass rail — no flat filled
         // circles inside the bar.
         let bottomBarButtons: [UIButton] = [
-            subtitleButton, servicesButton, episodeBrowserButton,
+            subtitleButton, servicesButton,
             audioButton, performanceOverlayButton
         ]
         for button in ringButtons {
@@ -6399,8 +6369,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
                 servicesButton.widthAnchor.constraint(equalToConstant: 52),
                 servicesButton.heightAnchor.constraint(equalToConstant: 52),
-                episodeBrowserButton.widthAnchor.constraint(equalToConstant: 52),
-                episodeBrowserButton.heightAnchor.constraint(equalToConstant: 52),
                 performanceOverlayButton.widthAnchor.constraint(equalToConstant: 52),
                 performanceOverlayButton.heightAnchor.constraint(equalToConstant: 52),
                 audioButton.widthAnchor.constraint(equalToConstant: 52),
@@ -6562,18 +6530,21 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         // the drawable size). Unknown values read as an em dash.
         var resolutionText = "\u{2014}"
         var fpsText = "\u{2014}"
-#if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
-        if let diag = metalPerformanceDiagnostics() {
+        // Sample diagnostics once per refresh and reuse the same
+        // snapshot for every row below; sampling twice could pair
+        // real FPS/Resolution with a transient empty snapshot (or
+        // vice versa) during a video reconfigure.
+        let diag = metalPerformanceDiagnostics()
+        if let diag {
             if diag.sourceSize.width > 0, diag.sourceSize.height > 0 {
-                resolutionText = "\(Int(diag.sourceSize.width))\u{00D7}\(Int(diag.sourceSize.height))"
+                resolutionText = "\(Int(diag.sourceSize.width.rounded()))\u{00D7}\(Int(diag.sourceSize.height.rounded()))"
             }
-            if let fps = diag.framesPerSecond, fps > 0 {
-                fpsText = fps == fps.rounded()
+            if let fps = diag.framesPerSecond, fps.isFinite, fps > 0 {
+                fpsText = abs(fps - fps.rounded()) < 0.01
                     ? String(format: "%.0f fps", fps)
                     : String(format: "%.2f fps", fps)
             }
         }
-#endif
         let headerColor = kitsuneGold
         text.append(NSAttributedString(
             string: "PERFORMANCE",
@@ -6628,8 +6599,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
 
         var bitstreamHasDolbyVisionRPU: Bool?
-        #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
-        if let diag = metalPerformanceDiagnostics() {
+        if let diag {
             bitstreamHasDolbyVisionRPU = diag.videoHasDolbyVisionRPU
             text.append(NSAttributedString(string: "\n"))
             text.append(metalPerformanceOverlayRow(
@@ -6670,13 +6640,30 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             text.append(NSAttributedString(string: "\n"))
             text.append(metalPerformanceOverlayRow(label: "Subs", value: subValue, valueColor: diag.subtitleCodec == "ass" ? .systemYellow : .white))
         }
-        #endif
 
-        // This flag comes from FFmpeg decoded-frame Dolby Vision side data (RPU/metadata),
-        // never from addon labels, URLs, codec names, or container metadata.
-        let dolbyVisionStatus = MPVDolbyVisionDetectionPolicy.status(
-            bitstreamHasDolbyVisionRPU: bitstreamHasDolbyVisionRPU
-        )
+        // Dolby Vision evidence, in order: (1) FFmpeg decoded-frame
+        // RPU side data from the renderer, (2) the selected video
+        // track's real codec string from MPV (dvhe/dvh1/dvav/dva1
+        // are Dolby Vision fourCCs; a known non-DV codec with no
+        // RPU is a real "Not detected"). Never addon labels or
+        // stream names. "Unavailable" only when neither the RPU
+        // flag nor any codec has been exposed yet.
+        let videoCodec = diag?.videoCodec?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        let codecIndicatesDolbyVision = ["dvhe", "dvh1", "dvav", "dva1", "dovi"]
+            .contains(where: { videoCodec.contains($0) })
+            || videoCodec.contains("dolby")
+        let dolbyVisionStatus: MPVDolbyVisionDetectionStatus
+        if bitstreamHasDolbyVisionRPU == true || codecIndicatesDolbyVision {
+            dolbyVisionStatus = .detected
+        } else if bitstreamHasDolbyVisionRPU == false || !videoCodec.isEmpty {
+            dolbyVisionStatus = .notDetected
+        } else {
+            dolbyVisionStatus = MPVDolbyVisionDetectionPolicy.status(
+                bitstreamHasDolbyVisionRPU: bitstreamHasDolbyVisionRPU
+            )
+        }
         let dolbyVisionLabel: String
         let dolbyVisionColor: UIColor
         switch dolbyVisionStatus {
@@ -6764,11 +6751,19 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
 
-    #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
     private func metalPerformanceDiagnostics() -> MetalPlaybackDiagnostics? {
-        return metalMPVRenderer?.currentPlaybackDiagnostics() ?? gpuMPVRenderer?.currentPlaybackDiagnostics()
+#if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
+        if let metalMPVRenderer {
+            return metalMPVRenderer.currentPlaybackDiagnostics()
+        }
+        if let gpuMPVRenderer {
+            return gpuMPVRenderer.currentPlaybackDiagnostics()
+        }
+#endif
+        // Legacy/OpenGL MPV path: read the MPV properties directly
+        // instead of showing unknown for every value.
+        return mpvRenderer?.currentPlaybackDiagnostics()
     }
-    #endif
 
     private func applyInteractiveRenderThrottle() {
 #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
@@ -6969,7 +6964,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             subtitleButton.addTarget(self, action: #selector(playerMenuButtonTouchDown(_:)), for: .touchDown)
             servicesButton.addTarget(self, action: #selector(servicesButtonTapped), for: .touchUpInside)
             performanceOverlayButton.addTarget(self, action: #selector(performanceOverlayButtonTapped), for: .touchUpInside)
-            episodeBrowserButton.addTarget(self, action: #selector(episodeBrowserButtonTapped), for: .touchUpInside)
             speedButton.addTarget(self, action: #selector(speedButtonTapped), for: .touchUpInside)
             speedButton.addTarget(self, action: #selector(playerMenuButtonTouchDown(_:)), for: .touchDown)
             audioButton.addTarget(self, action: #selector(audioButtonTapped), for: .touchUpInside)
@@ -6983,7 +6977,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
         if supportsSharedPlayerControls {
             [centerPlayPauseButton, closeButton, pipButton, skipBackwardButton,
-             skipForwardButton, subtitleButton, servicesButton, episodeBrowserButton, performanceOverlayButton, speedButton, audioButton].forEach {
+             skipForwardButton, subtitleButton, servicesButton, performanceOverlayButton, speedButton, audioButton].forEach {
                 $0.isUserInteractionEnabled = true
             }
 #if os(iOS)
@@ -7658,25 +7652,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         subtitleModel.setVisible(visible, persist: persist)
     }
 
-    private var isVLCEpisodeBrowserButtonSettingEnabled: Bool {
-        if ProfileSettingsStore.active.object(forKey: "showEpisodeBrowserButton") == nil {
-            let legacy = ProfileSettingsStore.active.object(forKey: "showVLCEpisodeBrowserButton") as? Bool ?? true
-            ProfileSettingsStore.active.set(legacy, forKey: "showEpisodeBrowserButton")
-            return legacy
-        }
-        return ProfileSettingsStore.active.bool(forKey: "showEpisodeBrowserButton")
-    }
-
-    private func updateEpisodeBrowserButtonVisibility() {
-        let shouldShowEpisodeBrowser: Bool
-        if supportsSharedPlayerControls,
-           isVLCEpisodeBrowserButtonSettingEnabled,
-           case .episode = mediaInfo {
-            shouldShowEpisodeBrowser = true
-        } else {
-            shouldShowEpisodeBrowser = false
-        }
-
+    /// Bottom-bar visibility for the Source and Performance orbs
+    /// (the remaining orbs are always present in the stack; hidden
+    /// items collapse so the others reflow with no gap).
+    private func updateBottomControlButtonVisibility() {
         let shouldShowServices = supportsSharedPlayerControls
             && PlayerServicesButtonSettings.isEnabled()
             && servicesSelectionContext != nil
@@ -7688,21 +7667,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         performanceCaptionLabel.alpha = shouldShowPerformanceOverlay && controlsVisible ? 1.0 : 0.0
         updatePerformanceOverlayButtonAppearance()
 
-        episodeBrowserButton.isHidden = !shouldShowEpisodeBrowser
-        episodeControlItem.isHidden = !shouldShowEpisodeBrowser
         servicesButton.isHidden = !shouldShowServices
         servicesControlItem.isHidden = !shouldShowServices
-        if !shouldShowEpisodeBrowser {
-            if isEpisodeBrowserVisible {
-                dismissEpisodeBrowser(animated: true, reason: "button-visibility-hidden")
-            }
-        }
-        episodeBrowserButton.alpha = shouldShowEpisodeBrowser && controlsVisible ? 1.0 : 0.0
-        episodeCaptionLabel.alpha = shouldShowEpisodeBrowser && controlsVisible ? 1.0 : 0.0
         servicesButton.alpha = shouldShowServices && controlsVisible ? 1.0 : 0.0
         servicesCaptionLabel.alpha = shouldShowServices && controlsVisible ? 1.0 : 0.0
     }
-
     @objc private func performanceOverlayButtonTapped() {
         guard isMPVRenderer else { return }
         // Mid-stream toggle flips the same Settings value, so the
@@ -7758,19 +7727,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         present(host, animated: true)
     }
 
-    @objc private func episodeBrowserButtonTapped() {
-        guard let seed = makeEpisodeBrowserSeed() else {
-            logVLCUIViewSnapshot("episodeBrowser tap seed unavailable")
-            return
-        }
-        if isEpisodeBrowserVisible {
-            dismissEpisodeBrowser(animated: true, reason: "button-toggle")
-            return
-        }
-        showEpisodeBrowser(seed: seed, reason: "button-tap")
-    }
-
-    private func makeEpisodeBrowserSeed() -> PlayerEpisodeBrowserSeed? {
+    private func makeNextEpisodeSeed() -> PlayerEpisodeBrowserSeed? {
         guard case .episode(let showId, let seasonNumber, let episodeNumber, let showTitle, let showPosterURL, let isAnime) = mediaInfo else {
             return nil
         }
@@ -7804,74 +7761,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         view.subviews.forEach { hideScrollIndicators(in: $0) }
     }
 
-    private func showEpisodeBrowser(seed: PlayerEpisodeBrowserSeed, reason: String = "unspecified") {
-        logVLCUIViewSnapshot("episodeBrowser show requested")
-        controlsHideWorkItem?.cancel()
-        isEpisodeBrowserVisible = true
-        let drawer = PlayerEpisodeBrowserDrawer(
-            seed: seed,
-            onClose: { [weak self] in
-                guard let self else { return }
-                self.dismissEpisodeBrowser(animated: true, reason: "drawer-close")
-            },
-            onEpisodeSelected: { [weak self] item in
-                self?.beginEpisodeBrowserSelection(item)
-            }
-        )
-        let host = UIHostingController(rootView: AnyView(drawer.profileScopedAppStorage()))
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        host.view.backgroundColor = .clear
-        addChild(host)
-        videoContainer.addSubview(host.view)
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: videoContainer.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: videoContainer.bottomAnchor),
-            host.view.leadingAnchor.constraint(equalTo: videoContainer.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: videoContainer.trailingAnchor)
-        ])
-        host.didMove(toParent: self)
-        Self.hideScrollIndicators(in: host.view)
-        episodeBrowserHostingController = host
-        videoContainer.bringSubviewToFront(host.view)
-        logVLCUIViewSnapshot("episodeBrowser shown")
-        scheduleVLCUIViewSnapshots("episodeBrowser shown followup", delays: [0.10, 0.50, 1.00])
-    }
-
-    private func dismissEpisodeBrowser(animated: Bool, reason: String = "unspecified") {
-        guard let host = episodeBrowserHostingController else {
-            isEpisodeBrowserVisible = false
-            logVLCUIViewSnapshot("episodeBrowser dismiss no host")
-            return
-        }
-        logVLCUIViewSnapshot("episodeBrowser dismiss requested")
-        isEpisodeBrowserVisible = false
-        let removeHost = {
-            host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
-            host.removeFromParent()
-            self.logVLCUIViewSnapshot("episodeBrowser dismiss removed")
-            self.scheduleVLCUIViewSnapshots("episodeBrowser dismiss followup", delays: [0.10, 0.50])
-        }
-        if animated {
-            UIView.animate(withDuration: 0.2) {
-                host.view.alpha = 0.0
-            } completion: { _ in
-                removeHost()
-            }
-        } else {
-            removeHost()
-        }
-        episodeBrowserHostingController = nil
-    }
-
-    private func beginEpisodeBrowserSelection(_ item: PlayerEpisodeBrowserItem) {
-        guard !item.isCurrent else { return }
-        handleEpisodeBrowserSelection(item)
-    }
-
-    private func handleEpisodeBrowserSelection(
+    /// Next Episode only: mid-stream episode changing was removed,
+    /// so this is reachable solely from the Next Episode button /
+    /// autoplay preview, never from a browsable episode list.
+    private func handleNextEpisodeSelection(
         _ item: PlayerEpisodeBrowserItem,
-        reason: String = "episode-browser"
+        reason: String = "next-episode"
     ) {
         guard !item.isCurrent else {
             return
@@ -7882,7 +7777,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if ProfileSettingsStore.active.bool(forKey: "preferDownloadedMedia")
             || initialURL?.isFileURL == true,
            let request = downloadedPlaybackRequest(for: item) {
-            dismissEpisodeBrowser(animated: true, reason: "\(reason)-downloaded-selection")
             replacePlayback(with: request, reason: "\(reason)-downloaded")
             return
         }
@@ -7935,7 +7829,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private func presentEpisodeSourceSheet(
         for item: PlayerEpisodeBrowserItem,
-        reason: String = "episode-browser"
+        reason: String = "next-episode"
     ) {
         guard presentedViewController == nil,
               item.playbackContext?.hasTrustedUnitProjection(showID: item.showId) != false else { return }
@@ -8013,7 +7907,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     func replacePlayback(
         with request: PlayerResolvedPlaybackRequest,
-        reason: String = "episode-browser",
+        reason: String = "next-episode",
         castReplacementAlreadyLoaded: Bool = false,
         castReplacementTransactionID: UUID? = nil
     ) {
@@ -8047,7 +7941,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             let replacementGeneration = self.playbackReplacementGeneration
             self.resetSubtitleStateForNewPlayback()
             let wasVLC = self.isVLCPlayer
-            self.dismissEpisodeBrowser(animated: true, reason: "\(reason)-replace-playback")
             self.controlsHideWorkItem?.cancel()
             self.playbackStartupWorkItem?.cancel()
             self.playbackDidStart = false
@@ -8145,7 +8038,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             }
 
             self.updatePlayerTitle()
-            self.updateEpisodeBrowserButtonVisibility()
+            self.updateBottomControlButtonVisibility()
             let shouldSwitchVLCInPlace = wasVLC && self.isRunning
 
             let startReplacementLoad = { [weak self] in
@@ -9286,7 +9179,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
               nextEpisodePreviewTask == nil else {
             return
         }
-        guard let seed = makeEpisodeBrowserSeed() else {
+        guard let seed = makeNextEpisodeSeed() else {
             nextEpisodePreviewUnavailableKeys.insert(key)
             return
         }
@@ -9829,7 +9722,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if let preview = matchingPreview {
 
             hideNextEpisodeButton()
-            handleEpisodeBrowserSelection(
+            handleNextEpisodeSelection(
                 preview,
                 reason: "next-episode-button-preview"
             )
@@ -12138,31 +12031,31 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let detail: String
         if defect != nil {
             blame = "provider"
-            detail = "the source handed Luna a stream URL that is not a legal URI (\(defect ?? "")); "
-                + "Luna dispatched it unchanged"
+            detail = "the source handed Pandora a stream URL that is not a legal URI (\(defect ?? "")); "
+                + "Pandora dispatched it unchanged"
         } else if dispatchedDiffers || headersDiffer {
             blame = "luna-suspect"
-            detail = "Luna did not dispatch what the source supplied; compare delivered and dispatched below"
+            detail = "Pandora did not dispatch what the source supplied; compare delivered and dispatched below"
         } else if !sanitizerDropped.isEmpty {
             blame = "luna-suspect"
-            detail = "Luna's stream header sanitizer refused [\(sanitizerDropped.joined(separator: ","))]"
+            detail = "Pandora's stream header sanitizer refused [\(sanitizerDropped.joined(separator: ","))]"
                 + " before dispatch, so the host never saw the header set the source supplied"
         } else if let dispatchedURL,
                   let parsedDispatchedURL = URL(string: dispatchedURL),
                   isLocalProxyURL(parsedDispatchedURL) {
             blame = "unattributed"
-            detail = "Luna dispatched its own loopback proxy URL, so neither the URL nor the header"
+            detail = "Pandora dispatched its own loopback proxy URL, so neither the URL nor the header"
                 + " set the player used is the source's and this line cannot attribute the failure;"
                 + " grep this trace for [MPVProxyTrace] stage=refused-by-luna and"
-                + " stage=upstream-response to see whether Luna refused or the source answered"
+                + " stage=upstream-response to see whether Pandora refused or the source answered"
         } else if context.sourceKind == .service, context.headersDroppedBySanitizer == nil {
             blame = "unattributed"
-            detail = "the URL was dispatched unchanged, but Luna has no record of whether its"
+            detail = "the URL was dispatched unchanged, but Pandora has no record of whether its"
                 + " stream header sanitizer refused anything for this stream, so this failure"
                 + " cannot be attributed either way"
         } else {
             blame = "provider"
-            detail = "Luna dispatched the source's URL and headers verbatim, and the host rejected them"
+            detail = "Pandora dispatched the source's URL and headers verbatim, and the host rejected them"
         }
 
         Logger.shared.log(
@@ -13832,7 +13725,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             updateBrightnessControlVisibility()
             updateVolumeControlVisibility()
 #endif
-            updateEpisodeBrowserButtonVisibility()
+            updateBottomControlButtonVisibility()
             updateMetalPerformanceOverlayVisibility()
             return
         }
@@ -13858,7 +13751,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         gpuMPVRenderer?.applyHDRConfiguration(reason: "settings")
 #endif
         updatePiPButtonVisibility()
-        updateEpisodeBrowserButtonVisibility()
+        updateBottomControlButtonVisibility()
         updateMetalPerformanceOverlayVisibility()
         scheduleSubtitleMenuRefresh()
         prefetchOpenSubtitlesIfEnabled(reason: "settings")
@@ -13902,7 +13795,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let isMKV = url.pathExtension.lowercased() == "mkv"
         let isDASH = url.pathExtension.lowercased() == "mpd"
         if isDASH && (providerRequiresProxy || !headers.isEmpty) {
-            showPlayerNotice("This authenticated DASH stream needs a registered receiver. Luna's registration-free proxy currently supports HLS, MP4 and WebM streams.")
+            showPlayerNotice("This authenticated DASH stream needs a registered receiver. Pandora's registration-free proxy currently supports HLS, MP4 and WebM streams.")
             return
         }
         if isMKV {
@@ -13915,11 +13808,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let needsLocalProxy = url.isFileURL || providerRequiresProxy || !headers.isEmpty
         if needsLocalProxy {
             guard let proxyURL = LocalFileLANServer.shared.publish(url, headers: headers) else {
-                showPlayerNotice("Luna could not start its local media server. Allow Local Network access, connect to the same Wi-Fi network as your TV, and try again.")
+                showPlayerNotice("Pandora could not start its local media server. Allow Local Network access, connect to the same Wi-Fi network as your TV, and try again.")
                 return
             }
             let rawTitle = (playerTitleLabel.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = rawTitle.isEmpty ? "Luna" : rawTitle
+            let title = rawTitle.isEmpty ? "Pandora" : rawTitle
             if let reason = LunaCastCoordinator.shared.prepareForCasting(
                 url: proxyURL,
                 title: title,
@@ -13960,7 +13853,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             return
         }
         let rawTitle = (playerTitleLabel.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = rawTitle.isEmpty ? "Luna" : rawTitle
+        let title = rawTitle.isEmpty ? "Pandora" : rawTitle
         if let reason = LunaCastCoordinator.shared.prepareForCasting(
             url: url,
             title: title,
@@ -13985,7 +13878,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let castHeaders: [String: String]
         if sourceURL.isFileURL {
             guard let publishedURL = LocalFileLANServer.shared.publish(sourceURL) else {
-                showPlayerNotice("Luna could not share this downloaded file on your local network. Allow Local Network access and make sure Wi-Fi is connected.")
+                showPlayerNotice("Pandora could not share this downloaded file on your local network. Allow Local Network access and make sure Wi-Fi is connected.")
                 return
             }
             castURL = publishedURL
@@ -13995,7 +13888,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 castURL = sourceURL
                 castHeaders = headers
                 let rawTitle = (playerTitleLabel.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let title = rawTitle.isEmpty ? "Luna" : rawTitle
+                let title = rawTitle.isEmpty ? "Pandora" : rawTitle
                 presentLGWebOSCastPrompt(url: castURL, title: title, headers: castHeaders)
                 return
             }
@@ -14004,7 +13897,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
 
         let rawTitle = (playerTitleLabel.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = rawTitle.isEmpty ? "Luna" : rawTitle
+        let title = rawTitle.isEmpty ? "Pandora" : rawTitle
         presentLGWebOSCastPrompt(url: castURL, title: title, headers: castHeaders)
     }
 
@@ -14842,7 +14735,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         var buttons = [
             centerPlayPauseButton, closeButton, pipButton, castButton,
             skipBackwardButton, skipForwardButton, subtitleButton,
-            servicesButton, episodeBrowserButton, speedButton,
+            servicesButton, speedButton,
             audioButton, performanceOverlayButton
         ]
 #if os(iOS)
@@ -14859,7 +14752,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         controlsVisibilityGeneration += 1
         let visibilityGeneration = controlsVisibilityGeneration
         controlsVisible = true
-        updateEpisodeBrowserButtonVisibility()
+        updateBottomControlButtonVisibility()
 
         warmMPVPictureInPictureForForegroundPlaybackIfNeeded(source: "controls-shown-track", minInterval: 10.0)
         updateBrightnessControlVisibility()
@@ -14899,9 +14792,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         videoContainer.bringSubviewToFront(volumeContainer)
         bringTimedActionButtonsToFront()
 #endif
-        if let browserView = episodeBrowserHostingController?.view {
-            videoContainer.bringSubviewToFront(browserView)
-        }
         raisePlayerControlIconsAboveGlass()
 
         DispatchQueue.main.async {
@@ -14931,9 +14821,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 if self.supportsSharedPlayerControls {
                     if !self.servicesButton.isHidden {
                         self.servicesButton.alpha = 1.0
-                    }
-                    if !self.episodeBrowserButton.isHidden {
-                        self.episodeBrowserButton.alpha = 1.0
                     }
                     if !self.performanceOverlayButton.isHidden {
                         self.performanceOverlayButton.alpha = 1.0
@@ -14975,7 +14862,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         controlsVisibilityGeneration += 1
         let visibilityGeneration = controlsVisibilityGeneration
         controlsVisible = false
-        updateEpisodeBrowserButtonVisibility()
+        updateBottomControlButtonVisibility()
         hideOverlayMenu(animated: false)
 #if !os(tvOS)
         isBrightnessControlActive = false
@@ -15003,7 +14890,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self.subtitleButton.alpha = 0.0
                 if self.supportsSharedPlayerControls {
                     self.servicesButton.alpha = 0.0
-                    self.episodeBrowserButton.alpha = 0.0
                     self.performanceOverlayButton.alpha = 0.0
                     self.speedButton.alpha = 0.0
                     self.audioButton.alpha = 0.0
@@ -15039,10 +14925,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if isEpisodeBrowserVisible {
-            return false
-        }
-
         if let touchedView = touch.view,
            isInteractivePlayerControl(touchedView) {
             return false
@@ -15095,10 +14977,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if isEpisodeBrowserVisible {
-            return false
-        }
-
 #if !os(tvOS)
         if gestureRecognizer === brightnessPanGesture {
             guard isBrightnessControlEnabled else { return false }
@@ -15162,7 +15040,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         refreshIdleTimerForPlayback(reason: "player-close")
         let isAnyPiPActive = rendererIsPictureInPictureActive()
         logSharedPlayerControl("closeTapped; pipActive=\(isAnyPiPActive); mediaInfo=\(String(describing: mediaInfo))")
-        dismissEpisodeBrowser(animated: false, reason: "player-close")
         closeButton.isEnabled = false
         view.isUserInteractionEnabled = false
 
@@ -17871,8 +17748,8 @@ private final class LGWebOSCastCoordinator {
                     "created": "20261113000000",
                     "appId": "com.eclipse.player",
                     "vendorId": "com.eclipse",
-                    "localizedAppNames": ["": "Luna"],
-                    "localizedVendorNames": ["": "Luna"],
+                    "localizedAppNames": ["": "Pandora"],
+                    "localizedVendorNames": ["": "Pandora"],
                     "permissions": [
                         "LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP",
                         "CONTROL_AUDIO", "CONTROL_INPUT_MEDIA_PLAYBACK",
@@ -17967,9 +17844,9 @@ private enum LGWebOSCastError: LocalizedError {
         case .invalidAddress:
             return "Enter the LG TV's local IPv4 address, for example 192.168.1.100."
         case .proxyUnavailable:
-            return "Luna could not create a secure local-network stream proxy. Check that Local Network access is enabled."
+            return "Pandora could not create a secure local-network stream proxy. Check that Local Network access is enabled."
         case .invalidMessage:
-            return "Luna could not create the LG webOS request."
+            return "Pandora could not create the LG webOS request."
         case .noTVResponse:
             return "The LG TV did not respond. Make sure it is on and both devices are on the same Wi-Fi network."
         case .pairingNotCompleted:
@@ -17979,7 +17856,7 @@ private enum LGWebOSCastError: LocalizedError {
         case .tvRejectedRequest(let message):
             return message ?? "The LG TV rejected this media URL."
         case .keychain(let status):
-            return "Luna could not securely save the LG TV pairing key (Keychain error \(status))."
+            return "Pandora could not securely save the LG TV pairing key (Keychain error \(status))."
         }
     }
 }

@@ -1289,7 +1289,7 @@ final class HLSDownloader: @unchecked Sendable {
         #elseif os(macOS)
         stateLock.lock()
         if backgroundActivity == nil {
-            backgroundActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Finishing an Luna download")
+            backgroundActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Finishing a Pandora download")
         }
         stateLock.unlock()
         #endif

@@ -781,16 +781,16 @@ enum NuvioProviderOutcome: Equatable {
             switch kind {
             case .torrent:
                 return count == 1
-                    ? "1 result, but it is a torrent link Luna cannot play"
-                    : "\(count) results, but they are torrent links Luna cannot play"
+                    ? "1 result, but it is a torrent link Pandora cannot play"
+                    : "\(count) results, but they are torrent links Pandora cannot play"
             case .unreadableLink:
                 return count == 1
-                    ? "1 result, but Luna could not read its link"
-                    : "\(count) results, but Luna could not read their links"
+                    ? "1 result, but Pandora could not read its link"
+                    : "\(count) results, but Pandora could not read their links"
             case .mixed:
                 return count == 1
-                    ? "1 result, but Luna cannot play its link"
-                    : "\(count) results, but Luna cannot play their links"
+                    ? "1 result, but Pandora cannot play its link"
+                    : "\(count) results, but Pandora cannot play their links"
             }
         case .unresolvedCoordinate:
             return "Episode not identified"
@@ -807,7 +807,7 @@ enum NuvioProviderOutcome: Equatable {
         case .timedOut:
             return "Provider timed out"
         case .appFailure:
-            return "Luna could not run this provider"
+            return "Pandora could not run this provider"
         }
     }
 
@@ -818,16 +818,16 @@ enum NuvioProviderOutcome: Equatable {
         case .unplayableOnly(_, let kind):
             switch kind {
             case .torrent, .mixed:
-                return "Luna plays direct links only."
+                return "Pandora plays direct links only."
             case .unreadableLink:
                 return "The provider delivered a link that is not a valid web address."
             }
         case .unresolvedCoordinate:
-            return "Luna could not map this episode to a TMDB season and episode, and will not guess."
+            return "Pandora could not map this episode to a TMDB season and episode, and will not guess."
         case .unsupportedMediaType, .notEnabled:
             return nil
         case .sourceUnreachable:
-            return "Every request it made was refused or unanswered. This is the plugin's source, not Luna."
+            return "Every request it made was refused or unanswered. This is the plugin's source, not Pandora."
         case .needsSetup:
             return "It did not contact its source at all. Check its settings for a required login or token."
         case .providerError(let message):
@@ -837,7 +837,7 @@ enum NuvioProviderOutcome: Equatable {
             return "The plugin's source did not respond in time."
         case .appFailure(let message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? "This is an Luna problem, not a plugin problem." : trimmed
+            return trimmed.isEmpty ? "This is a Pandora problem, not a plugin problem." : trimmed
         }
     }
 
@@ -979,7 +979,7 @@ enum NuvioPluginError: LocalizedError {
         case .repositoryInstallFailed(let message):
             return message.isEmpty ? "Plugin repository install failed." : message
         case .storedStateUnreadable:
-            return "Installed plugin data could not be read. Luna preserved it and blocked changes until a valid backup is restored or the plugin data is explicitly reset."
+            return "Installed plugin data could not be read. Pandora preserved it and blocked changes until a valid backup is restored or the plugin data is explicitly reset."
         case .requiresGrownUpProfile:
             return "Switch to a grown-up profile to change Nuvio plugins."
         case .repositoryNotFound:
@@ -991,17 +991,17 @@ enum NuvioPluginError: LocalizedError {
         case .runtimeTimeout:
             return "Plugin timed out while fetching streams."
         case .runtimeUnavailable:
-            return "Too many plugins have stopped responding. Luna will let plugins run again in a few minutes."
+            return "Too many plugins have stopped responding. Pandora will let plugins run again in a few minutes."
         case .runtimeFailed(let message):
             return message.isEmpty ? "Plugin runtime failed." : message
         case .runtimeLimitExceeded(let message):
             return message.isEmpty
-                ? "Luna stopped this plugin at one of its own limits."
+                ? "Pandora stopped this plugin at one of its own limits."
                 : message
         case .runtimeBootstrapFailed(let message):
             return message.isEmpty
-                ? "Luna's plugin runtime failed to start."
-                : "Luna's plugin runtime failed to start: \(message)"
+                ? "Pandora's plugin runtime failed to start."
+                : "Pandora's plugin runtime failed to start: \(message)"
         case .invalidResponse:
             return "Plugin returned an invalid stream response."
         case .unavailable:

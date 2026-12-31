@@ -216,7 +216,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         if earliest <= Date() {
             signingExpiryStatus = "Signing expired on \(earliest.formatted(date: .abbreviated, time: .omitted)). Renew the signing identity, then tap Refresh App to extend it."
         } else if days <= 2 {
-            signingExpiryStatus = "Signing expires in \(max(days, 0)) day(s), on \(earliest.formatted(date: .abbreviated, time: .omitted)). Tap Refresh App now to extend it before Luna stops opening."
+            signingExpiryStatus = "Signing expires in \(max(days, 0)) day(s), on \(earliest.formatted(date: .abbreviated, time: .omitted)). Tap Refresh App now to extend it before Pandora stops opening."
         } else {
             signingExpiryStatus = "Signing valid until \(earliest.formatted(date: .abbreviated, time: .omitted)) (\(days) days left). Tap Refresh App before then to extend it."
         }
@@ -231,8 +231,8 @@ final class SideloadingAppleAccountService: ObservableObject {
         let fireDate = max(expiry.addingTimeInterval(-24 * 3600), Date().addingTimeInterval(3600))
         guard expiry > Date() else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Luna signing expires soon"
-        content.body = "Open Luna → Settings → Sideloading and tap Refresh App to extend signing before \(expiry.formatted(date: .abbreviated, time: .omitted)), or Luna may stop opening."
+        content.title = "Pandora signing expires soon"
+        content.body = "Open Pandora → Settings → Sideloading and tap Refresh App to extend signing before \(expiry.formatted(date: .abbreviated, time: .omitted)), or Pandora may stop opening."
         content.sound = .default
         let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
         let request = UNNotificationRequest(
@@ -576,16 +576,16 @@ final class SideloadingAppleAccountService: ObservableObject {
             return "Apple refused the verification request itself (HTTP 434) — this does not mean the code was wrong. Tap \u{201C}Send a new code\u{201D} and enter only the newest code."
         }
         if text.contains("20970") {
-            return "Apple refused Luna's sign-in request before checking your password (error -20970) \u{2014} this does not mean your account information was wrong. Luna retried with a fresh device identity; if it persists, wait a few minutes and sign in again, using only the newest code Apple sends."
+            return "Apple refused Pandora's sign-in request before checking your password (error -20970) \u{2014} this does not mean your account information was wrong. Pandora retried with a fresh device identity; if it persists, wait a few minutes and sign in again, using only the newest code Apple sends."
         }
         if text.contains("1100") {
-            return "Your saved Apple Developer session has expired (error 1100). Luna will renew it with your saved account if password saving is on; otherwise sign in again."
+            return "Your saved Apple Developer session has expired (error 1100). Pandora will renew it with your saved account if password saving is on; otherwise sign in again."
         }
         if text.contains("29004") || text.contains("22410") || text.contains("45061")
             || text.contains("environment mismatch")
             || text.contains("environmental mismatch")
             || text.contains("not provisioned for this server") {
-            return "Apple refused Luna's device identity (error 22410/29004) — this is not a wrong password or wrong code. Wait a few minutes, then sign in again and use only the newest code Apple sends."
+            return "Apple refused Pandora's device identity (error 22410/29004) — this is not a wrong password or wrong code. Wait a few minutes, then sign in again and use only the newest code Apple sends."
         }
         return rawMessage
     }
@@ -645,7 +645,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         }
         manualDeviceUDID = valid
         manualUDIDStatus = Self.saveKeychainData(Data(valid.utf8), account: "manual-device-udid")
-            ? "Manual UDID saved. Luna can register this device and create signing profiles without pairing first. Installing/updating on-device still needs pairing."
+            ? "Manual UDID saved. Pandora can register this device and create signing profiles without pairing first. Installing/updating on-device still needs pairing."
             : "Manual UDID is valid but could not be saved to the Keychain; it will be used for this session only."
     }
 
@@ -673,7 +673,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         // registration works even when pairing has not succeeded.
         let udid = effectiveDeviceUDID(connectionUDID: deviceUDID)
         guard !udid.isEmpty else {
-            signingStatus = "No device UDID yet. Paste your iPhone UDID in Pairing and connection below, or pair/connect the device so Luna can read it, then create the provisioning profile."
+            signingStatus = "No device UDID yet. Paste your iPhone UDID in Pairing and connection below, or pair/connect the device so Pandora can read it, then create the provisioning profile."
             return false
         }
         signingStatus = "Preparing this iPhone for Apple Developer signing…"
@@ -710,7 +710,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 appID = registered
             } else {
                 appID = try await portal.addAppID(
-                    withName: "Luna",
+                    withName: "Pandora",
                     bundleIdentifier: appBundleID,
                     team: selectedTeam,
                     session: session
@@ -724,7 +724,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 keyStore = imported
             } else {
                 let created = try await portal.addCertificate(
-                    machineName: "Luna-\(UIDevice.current.name)",
+                    machineName: "Pandora-\(UIDevice.current.name)",
                     type: .development,
                     to: selectedTeam,
                     session: session
@@ -753,8 +753,8 @@ final class SideloadingAppleAccountService: ObservableObject {
                     // Unique name when forcing: Apple rejects creating a
                     // second profile with an existing profile's name.
                     name: forceNewProvisioningProfiles
-                        ? "Luna iOS Development \(Int(Date().timeIntervalSince1970))"
-                        : "Luna iOS Development",
+                        ? "Pandora iOS Development \(Int(Date().timeIntervalSince1970))"
+                        : "Pandora iOS Development",
                     appID: appID,
                     certificateIDs: [certificateID],
                     deviceIDs: [deviceID],
@@ -770,7 +770,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                         extensionAppID = registered
                     } else {
                         extensionAppID = try await portal.addAppID(
-                            withName: "Luna Extension",
+                            withName: "Pandora Extension",
                             bundleIdentifier: appExtension.bundleIdentifier,
                             team: selectedTeam,
                             session: session
@@ -792,8 +792,8 @@ final class SideloadingAppleAccountService: ObservableObject {
                     } else {
                         extensionProfile = try await portal.createProvisioningProfile(
                             name: forceNewProvisioningProfiles
-                                ? "Luna Extension Development \(Int(Date().timeIntervalSince1970))"
-                                : "Luna Extension Development",
+                                ? "Pandora Extension Development \(Int(Date().timeIntervalSince1970))"
+                                : "Pandora Extension Development",
                             appID: extensionAppID,
                             certificateIDs: [certificateID],
                             deviceIDs: [deviceID],
@@ -828,13 +828,13 @@ final class SideloadingAppleAccountService: ObservableObject {
         }
         guard let p12Data = Self.keychainData(account: "apple-signing-identity") else {
             throw NSError(domain: "LunaAppleSigning", code: 31,
-                          userInfo: [NSLocalizedDescriptionKey: "Luna has no stored signing certificate yet. Tap \"Create / renew signing certificate and profile\" above, then try again."])
+                          userInfo: [NSLocalizedDescriptionKey: "Pandora has no stored signing certificate yet. Tap \"Create / renew signing certificate and profile\" above, then try again."])
         }
         guard let profilesData = Self.keychainData(account: "apple-luna-provisioning-profiles"),
               let profiles = try? JSONDecoder().decode([ProvisioningProfile].self, from: profilesData),
               !profiles.isEmpty else {
             throw NSError(domain: "LunaAppleSigning", code: 32,
-                          userInfo: [NSLocalizedDescriptionKey: "Luna has no stored provisioning profiles yet. Tap \"Create / renew signing certificate and profile\" above, then try again."])
+                          userInfo: [NSLocalizedDescriptionKey: "Pandora has no stored provisioning profiles yet. Tap \"Create / renew signing certificate and profile\" above, then try again."])
         }
         let keyStore = try KeyStore(p12Data: p12Data)
         guard keyStore.certificate.expiryDate > Date(),
@@ -844,7 +844,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         }
 
         let workspace = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Luna-Sign-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("Pandora-Sign-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workspace) }
 
@@ -882,7 +882,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         }
         guard appBundle.bundleIdentifier == Bundle.main.bundleIdentifier else {
             throw NSError(domain: "LunaAppleSigning", code: 12,
-                          userInfo: [NSLocalizedDescriptionKey: "The selected IPA is not Luna. Refusing to replace another app with Luna's signing identity."])
+                          userInfo: [NSLocalizedDescriptionKey: "The selected IPA is not Pandora. Refusing to replace another app with Pandora's signing identity."])
         }
         let requiredBundleIDs = Set([appBundle.bundleIdentifier] + appBundle.appExtensions.map(\.bundleIdentifier))
         let availableBundleIDs = Set(profiles.map(\.bundleIdentifier))
@@ -912,7 +912,7 @@ final class SideloadingAppleAccountService: ObservableObject {
             let relativePath = String(fileURL.path.dropFirst(extractionRoot.path.count + 1))
             try outputArchive.addEntry(with: relativePath, relativeTo: extractionRoot, compressionMethod: .deflate)
         }
-        signingStatus = "Luna was signed locally. Sending the signed IPA to the paired device…"
+        signingStatus = "Pandora was signed locally. Sending the signed IPA to the paired device…"
         return try Data(contentsOf: outputURL, options: [.mappedIfSafe])
     }
 
@@ -940,7 +940,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 // Move out of the delegate's temporary location before
                 // returning; URLSession deletes it after the callback.
                 let stable = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("Luna-update-\(UUID().uuidString).ipa")
+                    .appendingPathComponent("Pandora-update-\(UUID().uuidString).ipa")
                 try FileManager.default.moveItem(at: location, to: stable)
                 return stable
             } catch let error as NSError {
@@ -994,7 +994,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 return
             }
             guard !SideloadingLoopbackVPNStatus.detectTransports().isEmpty else {
-                signingStatus = "Refresh App needs the Loopback tunnel: enable the Loopback tunnel in WireGuard (on Wi-Fi) or LocalDevVPN, then return to Luna and tap Refresh App again."
+                signingStatus = "Refresh App needs the Loopback tunnel: enable the Loopback tunnel in WireGuard (on Wi-Fi) or LocalDevVPN, then return to Pandora and tap Refresh App again."
                 return
             }
         }
@@ -1005,8 +1005,8 @@ final class SideloadingAppleAccountService: ObservableObject {
         activeInstallMode = mode
         updateDownloadProgress = nil
         signingStatus = mode == .refresh
-            ? "Refreshing Luna: checking the current official Luna build to re-sign and reinstall…"
-            : "Checking the latest official Luna build…"
+            ? "Refreshing Pandora: checking the current official Pandora build to re-sign and reinstall…"
+            : "Checking the latest official Pandora build…"
         defer {
             isUpdatingLuna = false
             activeInstallMode = nil
@@ -1016,7 +1016,7 @@ final class SideloadingAppleAccountService: ObservableObject {
             Task { @MainActor in
                 guard let self, self.isUpdatingLuna else { return }
                 self.updateDownloadProgress = fraction
-                self.signingStatus = "Downloading the latest Luna build… \(Int(fraction * 100))%"
+                self.signingStatus = "Downloading the latest Pandora build… \(Int(fraction * 100))%"
             }
         }
         let updateSession = makeLunaUpdateSession(delegate: downloadDelegate)
@@ -1033,7 +1033,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                   expected.count == 64,
                   expected.allSatisfy({ $0.isHexDigit }) else {
                 throw NSError(domain: "LunaSelfUpdate", code: 22,
-                              userInfo: [NSLocalizedDescriptionKey: "The Luna release checksum could not be read. Try again in a few minutes."])
+                              userInfo: [NSLocalizedDescriptionKey: "The Pandora release checksum could not be read. Try again in a few minutes."])
             }
             // Compare versions for the status line only. Never refuse:
             // reinstalling the same version is how signing expiry is
@@ -1043,38 +1043,38 @@ final class SideloadingAppleAccountService: ObservableObject {
             switch outcome {
             case .updateAvailable(let version):
                 signingStatus = mode == .refresh
-                    ? "Luna \(version) is available (installed: \(Bundle.main.appVersion)); refresh will install it and extend signing. Downloading…"
-                    : "Luna \(version) is available (installed: \(Bundle.main.appVersion)). Downloading…"
+                    ? "Pandora \(version) is available (installed: \(Bundle.main.appVersion)); refresh will install it and extend signing. Downloading…"
+                    : "Pandora \(version) is available (installed: \(Bundle.main.appVersion)). Downloading…"
             case .upToDate(let version):
-                signingStatus = "Installed Luna \(version) is current; reinstalling the latest build to refresh signing…"
+                signingStatus = "Installed Pandora \(version) is current; reinstalling the latest build to refresh signing…"
             case .failed, .skipped:
-                signingStatus = "Downloading the latest Luna build over Wi-Fi or cellular…"
+                signingStatus = "Downloading the latest Pandora build over Wi-Fi or cellular…"
             }
             let downloadURL = try await downloadUpdateIPA(session: updateSession, delegate: downloadDelegate, url: ipaURL)
             defer { try? FileManager.default.removeItem(at: downloadURL) }
             let values = try downloadURL.resourceValues(forKeys: [.fileSizeKey])
             guard let size = values.fileSize, size > 0, size <= 1_500_000_000 else {
                 throw NSError(domain: "LunaSelfUpdate", code: 21,
-                              userInfo: [NSLocalizedDescriptionKey: "The downloaded Luna IPA is empty or exceeds the 1.5 GB safety limit."])
+                              userInfo: [NSLocalizedDescriptionKey: "The downloaded Pandora IPA is empty or exceeds the 1.5 GB safety limit."])
             }
             let ipaData = try Data(contentsOf: downloadURL, options: [.mappedIfSafe])
             signingStatus = "Verifying the download…"
             let actual = SHA256.hash(data: ipaData).map { String(format: "%02x", $0) }.joined()
             guard actual == expected else {
                 throw NSError(domain: "LunaSelfUpdate", code: 23,
-                              userInfo: [NSLocalizedDescriptionKey: "Luna IPA checksum verification failed, so nothing was installed. This can happen while a new build is publishing; try again in a few minutes."])
+                              userInfo: [NSLocalizedDescriptionKey: "Pandora IPA checksum verification failed, so nothing was installed. This can happen while a new build is publishing; try again in a few minutes."])
             }
             signingStatus = "Checksum verified. Creating fresh signing profiles so the expiry extends…"
             guard authenticatedSession != nil, selectedTeam != nil else {
                 throw NSError(domain: "LunaSelfUpdate", code: 26,
-                              userInfo: [NSLocalizedDescriptionKey: "The latest Luna build downloaded and verified successfully. Sign in to your Apple Account and select your team above, then tap \(mode == .refresh ? "Refresh App" : "Update") again to sign and install it."])
+                              userInfo: [NSLocalizedDescriptionKey: "The latest Pandora build downloaded and verified successfully. Sign in to your Apple Account and select your team above, then tap \(mode == .refresh ? "Refresh App" : "Update") again to sign and install it."])
             }
             let connection = SideloadingRemotePairingConnection.shared
             await connection.listInstalledApps()
             let lunaBundleID = Bundle.main.bundleIdentifier ?? "app.luna.player"
             guard connection.installedApps.contains(where: { $0.bundleID == lunaBundleID }) else {
                 throw NSError(domain: "LunaSelfUpdate", code: 25,
-                              userInfo: [NSLocalizedDescriptionKey: "Luna could not verify the existing installation through the saved pairing. Check the Loopback tunnel and pairing connection, then retry. Details: \(connection.statusText)"])
+                              userInfo: [NSLocalizedDescriptionKey: "Pandora could not verify the existing installation through the saved pairing. Check the Loopback tunnel and pairing connection, then retry. Details: \(connection.statusText)"])
             }
             let signingUDID = effectiveDeviceUDID(connectionUDID: connection.deviceUDID)
             var reusedStoredProfiles = false
@@ -1102,17 +1102,17 @@ final class SideloadingAppleAccountService: ObservableObject {
             }
             let signedData = try await signedIPAIfConfigured(data: ipaData)
             signingStatus = mode == .refresh
-                ? "Reinstalling Luna with the fresh signing profiles. iOS will validate the signature before replacing Luna…"
-                : "Installing the verified update. iOS will validate the signature before replacing Luna…"
+                ? "Reinstalling Pandora with the fresh signing profiles. iOS will validate the signature before replacing Pandora…"
+                : "Installing the verified update. iOS will validate the signature before replacing Pandora…"
             let installed = await SideloadingRemotePairingConnection.shared.installIPA(data: signedData)
             if installed {
                 refreshSigningExpiryStatus()
                 if mode == .refresh {
                     signingStatus = reusedStoredProfiles
-                        ? "Luna was reinstalled in place, but no device UDID was available, so the stored signing profiles were reused and the expiry may not have extended. \(signingExpiryStatus) Paste your UDID in Pairing and connection, then tap Refresh App again. Your data is preserved; reopen Luna if iOS closed it during replacement."
-                        : "App refreshed: Luna was re-signed with fresh provisioning profiles and reinstalled in place, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Luna if iOS closed it during replacement."
+                        ? "Pandora was reinstalled in place, but no device UDID was available, so the stored signing profiles were reused and the expiry may not have extended. \(signingExpiryStatus) Paste your UDID in Pairing and connection, then tap Refresh App again. Your data is preserved; reopen Pandora if iOS closed it during replacement."
+                        : "App refreshed: Pandora was re-signed with fresh provisioning profiles and reinstalled in place, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Pandora if iOS closed it during replacement."
                 } else {
-                    signingStatus = "Luna updated in place. iOS upgraded the existing bundle without uninstalling it, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Luna if iOS closed it during replacement."
+                    signingStatus = "Pandora updated in place. iOS upgraded the existing bundle without uninstalling it, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Pandora if iOS closed it during replacement."
                 }
             } else {
                 signingStatus = SideloadingRemotePairingConnection.shared.installStatus
@@ -1120,7 +1120,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         } catch {
             signingStatus = mode == .refresh
                 ? "Refresh App stopped safely: \(Self.userFacingAppleMessage(for: error))"
-                : "Luna update stopped safely: \(Self.userFacingAppleMessage(for: error))"
+                : "Pandora update stopped safely: \(Self.userFacingAppleMessage(for: error))"
         }
     }
 
@@ -1259,8 +1259,8 @@ final class SideloadingAppleAccountService: ObservableObject {
         guard let chosen else {
             let hasOtherTeams = orderedAccounts.contains { $0.team.identifier != pinnedTeamID }
             let message = hasOtherTeams
-                ? "The other saved Apple Account belongs to a different Apple Developer Team. iOS cannot safely update the existing Luna installation across signing teams. Add/use an account invited to the original team, or keep using the original account; Luna will not switch teams and risk your saved data."
-                : "All saved accounts on Luna's original signing team have used their available App ID slots. Wait for an App ID to expire or add another Apple Account that belongs to the same developer team."
+                ? "The other saved Apple Account belongs to a different Apple Developer Team. iOS cannot safely update the existing Pandora installation across signing teams. Add/use an account invited to the original team, or keep using the original account; Pandora will not switch teams and risk your saved data."
+                : "All saved accounts on Pandora's original signing team have used their available App ID slots. Wait for an App ID to expire or add another Apple Account that belongs to the same developer team."
             throw NSError(domain: "LunaAppleAccount", code: 30,
                           userInfo: [NSLocalizedDescriptionKey: message])
         }
@@ -1457,7 +1457,7 @@ final class LunaUpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate {
         // The file is deleted when this callback returns, so copy it
         // to a stable temporary location synchronously here.
         let stable = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Luna-download-\(UUID().uuidString).ipa")
+            .appendingPathComponent("Pandora-download-\(UUID().uuidString).ipa")
         do {
             try FileManager.default.copyItem(at: location, to: stable)
             if let http = downloadTask.response as? HTTPURLResponse, http.statusCode != 200 {
@@ -1624,18 +1624,18 @@ struct SideloadingSettingsView: View {
                                 .accessibilityLabel("Update download progress")
                         }
 
-                        Toggle("Allow cellular data for Luna updates", isOn: $allowCellularUpdates)
+                        Toggle("Allow cellular data for Pandora updates", isOn: $allowCellularUpdates)
                             .font(.footnote)
                         Text(allowCellularUpdates
-                             ? "Luna may download the IPA and checksum over Wi-Fi or mobile data. Your carrier may charge for data."
-                             : "Luna updates will use Wi-Fi only. Connect to Wi-Fi before updating.")
+                             ? "Pandora may download the IPA and checksum over Wi-Fi or mobile data. Your carrier may charge for data."
+                             : "Pandora updates will use Wi-Fi only. Connect to Wi-Fi before updating.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 
                         Button {
                             Task { await appleAccount.updateLunaFromLatestBuild() }
                         } label: {
-                            Label(appleAccount.activeInstallMode == .update ? "Updating Luna…" : "Update Luna to latest build",
+                            Label(appleAccount.activeInstallMode == .update ? "Updating Pandora…" : "Update Pandora to latest build",
                                   systemImage: appleAccount.activeInstallMode == .update ? "hourglass" : "arrow.down.app")
                                 .frame(maxWidth: .infinity)
                         }
@@ -1652,7 +1652,7 @@ struct SideloadingSettingsView: View {
                         .buttonStyle(.lunaLiquidGlassProminent)
                         .disabled(appleAccount.isUpdatingLuna || !refreshDisabledReasons.isEmpty)
                         Text(refreshDisabledReasons.isEmpty
-                             ? "Refresh App re-signs Luna with fresh provisioning profiles and reinstalls it in place over the Loopback tunnel, extending the signing expiry (free teams: 7 days) without uninstalling or losing data. If a newer build exists, it is installed too."
+                             ? "Refresh App re-signs Pandora with fresh provisioning profiles and reinstalls it in place over the Loopback tunnel, extending the signing expiry (free teams: 7 days) without uninstalling or losing data. If a newer build exists, it is installed too."
                              : "Refresh App is unavailable: \(refreshDisabledReasons.joined(separator: "; ")).")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -1869,10 +1869,8 @@ struct SideloadingSettingsView: View {
                             .buttonStyle(.lunaLiquidGlass)
                         }
 
-                        requirement("Wi-Fi and Local Network permission", detail: "Allow Luna to access the local network when iOS asks. This is required to advertise the pairing host.")
-                        requirement("Developer Mode", detail: "Enable Developer Mode in Settings → Privacy & Security before pairing. On iOS 27+, select Pair with Luna in the Developer Mode section.")
-                        requirement("Loopback transport", detail: "Luna can now generate a WireGuard Loopback profile and run its own BoringTun responder. Authenticated RSD service discovery and installed-app inventory are implemented. Luna can install pre-signed IPAs over RSD on iOS 27+ and classic Lockdown on iOS 17–26; both paths still need physical-device validation. Apple Account authentication and signing are implemented; Refresh App re-signs and reinstalls Luna in place to extend signing expiry. Automatic (background) refresh is not implemented.")
-                        requirement("iOS 17–26 pairing file", detail: "Import a computer-created Lockdown pairing file. This legacy pairing route is separate from the iOS 27 on-device RemotePairing file.")
+                        requirement("Wi-Fi and Local Network permission", detail: "Allow Local Network access when iOS asks.")
+                        requirement("Developer Mode", detail: "Enable in Settings → Privacy & Security, then Pair with Pandora.")
                     }
                     .padding(.vertical, 6)
                 }
@@ -1909,7 +1907,7 @@ struct SideloadingSettingsView: View {
 
                         if let configURL = loopback.configURL {
                             ShareLink(item: configURL) {
-                                Label("Share Luna-Loopback.conf", systemImage: "square.and.arrow.up")
+                                Label("Share Pandora-Loopback.conf", systemImage: "square.and.arrow.up")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.lunaLiquidGlass)
@@ -1944,8 +1942,8 @@ struct SideloadingSettingsView: View {
                                 .foregroundStyle(.red)
                         }
 
-                        requirement("WireGuard import", detail: "Join Wi-Fi first (WireGuard Loopback does not work on cellular or in Airplane Mode). In WireGuard, delete any old Luna-Loopback tunnel, choose Add a tunnel → Create from file or archive, import the current Luna-Loopback.conf, and enable it. An existing standard Loopback/SideStore tunnel also works. Return to Luna; its responder starts automatically during sideloading and re-establishes the WireGuard session by itself, which can take a few seconds. If traffic still does not return, toggle the tunnel off/on in WireGuard, close other sideloading apps, allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network, then tap Test authenticated RSD connection.")
-                        requirement("LocalDevVPN alternative", detail: "If LocalDevVPN is already enabled, Luna detects its 10.7.1.1 utun interface and does not need its own WireGuard server. If both LocalDevVPN and WireGuard Loopback are on, Luna keeps its WireGuard responder running and tries each tunnel in turn, but turning one off is more reliable. If RemotePairing refuses on its usual port, Luna Bonjour-discovers the advertised port and checks neighbouring ports; a classic Lockdown record is only used as a fallback when the RemotePairing service is unavailable, never after an identity rejection.")
+                        requirement("WireGuard import", detail: "On Wi-Fi, import Pandora-Loopback.conf in WireGuard and enable it.")
+                        requirement("LocalDevVPN alternative", detail: "Or enable LocalDevVPN instead of WireGuard Loopback — not both.")
                     }
                     .padding(.vertical, 6)
                 }

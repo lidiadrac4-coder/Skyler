@@ -244,7 +244,7 @@ enum MangayomiMediaError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidData: return "The Mangayomi data is invalid or exceeds Luna's limits."
+        case .invalidData: return "The Mangayomi data is invalid or exceeds Pandora's limits."
         case .unavailable: return "This Mangayomi source needs to be installed or repaired."
         case .stale: return "The profile or source changed. Please try again."
         case .administrativeAccess: return "Source administration is unavailable in a kids profile."

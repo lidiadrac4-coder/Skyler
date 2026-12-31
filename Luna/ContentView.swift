@@ -449,9 +449,9 @@ struct ContentView: View {
             }
         } message: {
             if githubReleaseLatestVersion.isEmpty {
-                Text("A new Luna build is available. Update in Settings → Sideloading → Update Luna to install it in place and keep your data.")
+                Text("A new Pandora build is available. Update in Settings → Sideloading → Update Pandora to install it in place and keep your data.")
             } else {
-                Text("A new Luna build (\(githubReleaseLatestVersion)) is available. Update in Settings → Sideloading → Update Luna to install it in place and keep your data.")
+                Text("A new Pandora build (\(githubReleaseLatestVersion)) is available. Update in Settings → Sideloading → Update Pandora to install it in place and keep your data.")
             }
         }
         .alert("AniList Unavailable", isPresented: $showingAniListUnavailableAlert) {
@@ -860,9 +860,9 @@ struct ExperimentalContentView: View {
             }
         } message: {
             if githubReleaseLatestVersion.isEmpty {
-                Text("A new Luna build is available. Update in Settings → Sideloading → Update Luna to install it in place and keep your data.")
+                Text("A new Pandora build is available. Update in Settings → Sideloading → Update Pandora to install it in place and keep your data.")
             } else {
-                Text("A new Luna build (\(githubReleaseLatestVersion)) is available. Update in Settings → Sideloading → Update Luna to install it in place and keep your data.")
+                Text("A new Pandora build (\(githubReleaseLatestVersion)) is available. Update in Settings → Sideloading → Update Pandora to install it in place and keep your data.")
             }
         }
         .alert("AniList Unavailable", isPresented: $showingAniListUnavailableAlert) {

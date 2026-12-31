@@ -80,6 +80,23 @@ private enum IOSAVPlayerControlStyle {
         // Bare gold icon/caption on the real glass rail or orb
         // behind it — no flat filled circle, no double lining.
         configuration.baseBackgroundColor = .clear
+    } else {
+        configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.46)
+        configuration.cornerStyle = .capsule
+        if title != nil {
+            let font = serifFont(size: titlePointSize)
+            let color = labelColor
+            configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var outgoing = incoming
+                outgoing.font = font
+                outgoing.foregroundColor = color
+                return outgoing
+            }
+        }
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+            pointSize: pointSize,
+            weight: .semibold
+        )
         configuration.contentInsets = contentInsets
         return configuration
     }
@@ -290,7 +307,6 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private var mediaSelectionTask: Task<Void, Never>?
     private var mediaSelectionOperationGeneration = 0
     private var mediaControlsController: IOSAVPlayerMediaControlsController?
-    private var episodeBrowserHostingController: UIHostingController<AnyView>?
     private var isReplacingCurrentPlayback = false
     private var playbackReplacementGeneration = 0
     private var activeSourceSelectionID: UUID?
@@ -2169,10 +2185,6 @@ private extension NormalPlayer {
             self?.autoplayEndGeneration = nil
             self?.presentServicesSheet()
         }
-        controller.onEpisodeBrowser = { [weak self] in
-            self?.autoplayEndGeneration = nil
-            self?.toggleEpisodeBrowser()
-        }
         controller.onSelectionChanged = { [weak self, weak controller] externalSelected, allowEmbeddedFallback in
             guard let self else { return }
             self.embeddedSubtitlesAllowed = allowEmbeddedFallback
@@ -2214,9 +2226,6 @@ private extension NormalPlayer {
         controller.setServicesAvailable(
             PlayerServicesButtonSettings.isEnabled()
                 && configuredRequest.flatMap(PlayerServicesSelectionContext.init(request:)) != nil
-        )
-        controller.setEpisodeBrowserAvailable(
-            episodeBrowserButtonEnabled && makeEpisodeBrowserSeed() != nil
         )
         controller.setPictureInPictureAvailable(
             pictureInPictureController?.isPictureInPicturePossible == true
@@ -2794,180 +2803,6 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
         present(host, animated: true)
     }
 
-    private var episodeBrowserButtonEnabled: Bool {
-        if ProfileSettingsStore.active.object(forKey: "showEpisodeBrowserButton") == nil {
-            let legacy = ProfileSettingsStore.active.object(forKey: "showVLCEpisodeBrowserButton") == nil
-                ? true
-                : ProfileSettingsStore.active.bool(forKey: "showVLCEpisodeBrowserButton")
-            ProfileSettingsStore.active.set(legacy, forKey: "showEpisodeBrowserButton")
-        }
-        return ProfileSettingsStore.active.bool(forKey: "showEpisodeBrowserButton")
-    }
-
-    private func makeEpisodeBrowserSeed() -> PlayerEpisodeBrowserSeed? {
-        guard case .episode(
-            let showID,
-            let seasonNumber,
-            let episodeNumber,
-            let showTitle,
-            let showPosterURL,
-            let mediaIsAnime
-        ) = mediaInfo else { return nil }
-        let requestTitle = configuredRequest?.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedTitle = showTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = [resolvedTitle, requestTitle]
-            .compactMap { $0 }
-            .first(where: { !$0.isEmpty }) ?? "Show"
-        return PlayerEpisodeBrowserSeed(
-            showId: showID,
-            showTitle: title,
-            showPosterURL: showPosterURL ?? configuredRequest?.artworkURL?.absoluteString,
-            currentSeasonNumber: seasonNumber,
-            currentEpisodeNumber: episodeNumber,
-            isAnime: mediaIsAnime
-                || configuredRequest?.isAnime == true
-                || episodePlaybackContext?.hasAnimeMediaId == true,
-            imdbId: configuredRequest?.imdbID,
-            currentPlaybackContext: episodePlaybackContext,
-            mediaYear: configuredRequest?.mediaYear
-        )
-    }
-
-    private func toggleEpisodeBrowser() {
-        guard episodeBrowserButtonEnabled,
-              !isPictureInPictureActiveOrStarting,
-              presentedViewController == nil,
-              let seed = makeEpisodeBrowserSeed() else {
-            mediaControlsController?.showTemporarily()
-            return
-        }
-        if episodeBrowserHostingController != nil {
-            dismissEpisodeBrowser(animated: true)
-            return
-        }
-        mediaControlsController?.hideImmediately()
-        let drawer = PlayerEpisodeBrowserDrawer(
-            seed: seed,
-            onClose: { [weak self] in self?.dismissEpisodeBrowser(animated: true) },
-            onEpisodeSelected: { [weak self] item in self?.handleEpisodeBrowserSelection(item) }
-        )
-        let host = UIHostingController(rootView: AnyView(drawer.profileScopedAppStorage()))
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        host.view.backgroundColor = .clear
-        addChild(host)
-        view.addSubview(host.view)
-        PlayerViewController.hideScrollIndicators(in: host.view)
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: view.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-        ])
-        host.didMove(toParent: self)
-        episodeBrowserHostingController = host
-        view.bringSubviewToFront(host.view)
-    }
-
-    private func dismissEpisodeBrowser(animated: Bool) {
-        guard let host = episodeBrowserHostingController else { return }
-        episodeBrowserHostingController = nil
-        let remove = {
-            host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
-            host.removeFromParent()
-        }
-        guard animated else {
-            remove()
-            return
-        }
-        UIView.animate(withDuration: 0.2, animations: {
-            host.view.alpha = 0
-        }) { _ in remove() }
-    }
-
-    private func handleEpisodeBrowserSelection(_ item: PlayerEpisodeBrowserItem) {
-        guard !item.isCurrent, presentedViewController == nil else { return }
-        dismissEpisodeBrowser(animated: false)
-        if ProfileSettingsStore.active.bool(forKey: "preferDownloadedMedia"),
-           let resolved = downloadedEpisodeBrowserRequest(for: item) {
-            replacePlaybackFromEpisodeBrowser(with: resolved, item: item)
-            return
-        }
-
-        let selectionID = UUID()
-        beginSourceSelection(selectionID)
-        let sheet = ModulesSearchResultsSheet(
-            mediaTitle: item.mediaTitle,
-            seasonTitleOverride: item.seasonTitleOverride,
-            originalTitle: item.originalTitle,
-            isMovie: false,
-            isAnimeContent: item.isAnime,
-            selectedEpisode: item.episode,
-            tmdbId: item.showId,
-            mediaYear: item.mediaYear ?? configuredRequest?.mediaYear,
-            animeSeasonTitle: item.animeSeasonTitle,
-            posterPath: item.posterURL ?? item.showPosterURL,
-            originalAudioLanguage: item.originalAudioLanguage,
-            imdbId: item.imdbId,
-            originalTMDBSeasonNumber: item.originalTMDBSeasonNumber,
-            originalTMDBEpisodeNumber: item.originalTMDBEpisodeNumber,
-            specialTitleOnlySearch: item.playbackContext?.titleOnlySearch ?? false,
-            episodePlaybackContext: item.playbackContext,
-            autoModeOnly: AutoModeSettings.isEnabled(),
-            onResolvedPlaybackRequest: { [weak self] resolved in
-                guard let self, self.activeSourceSelectionID == selectionID else {
-                    Self.invalidateAbandonedSkyStreamPlayback(resolved)
-                    return
-                }
-                self.activeSourceSelectionID = nil
-                Logger.shared.log("NormalPlayer: received episode-browser replacement request", type: "Player")
-                self.replacePlaybackFromEpisodeBrowser(with: resolved, item: item)
-            },
-            onPlaybackSelectionCommitted: { [weak self] in
-                self?.fenceOutgoingPlayback(for: selectionID)
-            },
-            isAnimationGenre16: configuredRequest?.isAnimation ?? false
-        )
-        let host = UIHostingController(rootView: sheet.onDisappear { [weak self] in
-            self?.scheduleSourceSelectionCancellation(
-                selectionID,
-                restoresNextEpisodeControl: false
-            )
-        }.profileScopedAppStorage())
-        present(host, animated: true)
-    }
-
-    private func downloadedEpisodeBrowserRequest(
-        for item: PlayerEpisodeBrowserItem
-    ) -> PlayerResolvedPlaybackRequest? {
-        guard let downloadItem = item.downloadItem,
-              let fileURL = DownloadManager.shared.localFileURL(for: downloadItem) else { return nil }
-        return PlayerResolvedPlaybackRequest(
-            url: fileURL,
-            preset: PlayerPreset.presets.first
-                ?? PlayerPreset(id: .sdrRec709, title: "Default", summary: "", stream: nil, commands: []),
-            headers: [:],
-            subtitles: DownloadManager.shared.localSubtitleURL(for: downloadItem).map { [$0.absoluteString] },
-            subtitleNames: nil,
-            mediaInfo: .episode(
-                showId: item.showId,
-                seasonNumber: item.episode.seasonNumber,
-                episodeNumber: item.episode.episodeNumber,
-                showTitle: item.showTitle,
-                showPosterURL: item.showPosterURL,
-                isAnime: item.isAnime
-            ),
-            imdbId: item.imdbId,
-            isAnimeHint: downloadItem.isAnime || item.isAnime,
-            isAnimationContentHint: configuredRequest?.isAnimation,
-            originalTMDBSeasonNumber: item.originalTMDBSeasonNumber,
-            originalTMDBEpisodeNumber: item.originalTMDBEpisodeNumber,
-            episodePlaybackContext: item.playbackContext ?? downloadItem.episodePlaybackContext,
-            launchContext: nil,
-            mediaYear: item.mediaYear ?? configuredRequest?.mediaYear
-        )
-    }
-
     private static func invalidateAbandonedSkyStreamPlayback(
         _ request: PlayerResolvedPlaybackRequest
     ) {
@@ -2984,66 +2819,6 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
         guard request.launchContext?.sourceKind == .skyStream else { return }
         MPVHeaderProxy.shared.invalidateSession(for: request.url)
 #endif
-    }
-
-    private func replacePlaybackFromEpisodeBrowser(
-        with resolved: PlayerResolvedPlaybackRequest,
-        item: PlayerEpisodeBrowserItem
-    ) {
-        guard let existing = configuredRequest else {
-            Self.invalidateAbandonedSkyStreamPlayback(resolved)
-            return
-        }
-        let followingDownload = resolved.url.isFileURL
-            ? item.downloadItem.flatMap(nextCompletedDownloadedEpisode(after:))
-            : nil
-        let replacement = PlaybackRequest(
-            url: resolved.url,
-            preset: resolved.preset,
-            headers: resolved.headers ?? [:],
-            subtitles: resolved.subtitles ?? [],
-            subtitleNames: resolved.subtitleNames,
-            subtitleHeadersByURL: resolved.subtitleHeadersByURL,
-            externalAudioTracks: resolved.externalAudioTracks,
-            mediaSelectionIntent: mediaSelectionIntent,
-            mediaInfo: resolved.mediaInfo ?? .episode(
-                showId: item.showId,
-                seasonNumber: item.episode.seasonNumber,
-                episodeNumber: item.episode.episodeNumber,
-                showTitle: item.showTitle,
-                showPosterURL: item.showPosterURL,
-                isAnime: item.isAnime
-            ),
-            mediaYear: resolved.mediaYear ?? item.mediaYear ?? existing.mediaYear,
-            imdbID: resolved.imdbId ?? item.imdbId,
-            episodePlaybackContext: resolved.episodePlaybackContext ?? item.playbackContext,
-            launchContext: resolved.launchContext,
-            resumePosition: nil,
-            title: item.showTitle,
-            subtitle: item.displayTitle,
-            artworkURL: item.imageURL.flatMap(URL.init(string:)),
-            isAnime: resolved.isAnimeHint
-                || item.isAnime
-                || existing.isAnime
-                || (resolved.episodePlaybackContext ?? item.playbackContext)?.hasAnimeMediaId == true,
-            isAnimation: resolved.isAnimationContentHint ?? existing.isAnimation,
-            originalTMDBSeasonNumber: resolved.originalTMDBSeasonNumber
-                ?? (resolved.episodePlaybackContext ?? item.playbackContext)?.resolvedTMDBSeasonNumber
-                ?? item.originalTMDBSeasonNumber,
-            originalTMDBEpisodeNumber: resolved.originalTMDBEpisodeNumber
-                ?? (resolved.episodePlaybackContext ?? item.playbackContext)?.resolvedTMDBEpisodeNumber
-                ?? item.originalTMDBEpisodeNumber,
-            servicesOriginalTitle: item.originalTitle,
-            servicesOriginalAudioLanguage: item.originalAudioLanguage,
-            onRequestNextEpisode: existing.onRequestNextEpisode,
-            onRequestResolvedNextEpisode: existing.onRequestResolvedNextEpisode,
-            onPlaybackStartupFailure: nil,
-            localNextEpisodeFallback: PlaybackEpisodeCoordinate(
-                seasonNumber: followingDownload?.seasonNumber,
-                episodeNumber: followingDownload?.episodeNumber
-            )
-        )
-        replaceCurrentPlayback(with: replacement, reason: "episode-browser")
     }
 
     private func replacePlaybackFromNextEpisode(
@@ -3342,7 +3117,7 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
             if requiresExternalAudioMPV {
                 handoffReason = PlaybackExternalAudioTransport.mpvReason
             } else if requiresTypedMPVTransport {
-                handoffReason = "This provider uses Luna's typed MPV transport."
+                handoffReason = "This provider uses Pandora's typed MPV transport."
             } else if preferredEngine == .mpv {
                 handoffReason = "The saved playback engine preference is MPV."
             } else {
@@ -3363,7 +3138,6 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
         clearOutgoingPlaybackFence()
         playbackLoadGeneration &+= 1
         tearDownPlaybackItemObservers()
-        dismissEpisodeBrowser(animated: false)
 
         playbackDidStart = false
         playbackFailureHandled = false
@@ -3559,7 +3333,6 @@ private final class IOSAVPlayerMediaControlsController {
     var onPlaybackLockToggle: (() -> Void)?
     var onPictureInPicture: (() -> Void)?
     var onServices: (() -> Void)?
-    var onEpisodeBrowser: (() -> Void)?
     var hasSelectedSubtitle: Bool { selectedIndex != nil }
     var selectedExternalSubtitleLanguage: String? {
         guard let selectedIndex, candidates.indices.contains(selectedIndex) else { return nil }
@@ -3585,7 +3358,6 @@ private final class IOSAVPlayerMediaControlsController {
     private let airPlayRoutePickerContainer = UIView()
     private let airPlayRoutePickerView = AVRoutePickerView()
     private let servicesButton = UIButton(type: .system)
-    private let episodeBrowserButton = UIButton(type: .system)
     private let speedButton = UIButton(type: .system)
     private let performanceButton = UIButton(type: .system)
     private let performancePanel = UIVisualEffectView(effect: nil)
@@ -3624,6 +3396,7 @@ private final class IOSAVPlayerMediaControlsController {
     private var performanceFrameRate: Float = 0
     private var performanceNaturalSize: CGSize = .zero
     private var performanceHasDolbyVision: Bool?
+    private var performanceTrackLoadInFlight = false
     var performanceStreamName: String?
     private var lastCPUProcessTime: TimeInterval?
     private var lastCPUWallTime: TimeInterval?
@@ -3790,7 +3563,7 @@ private final class IOSAVPlayerMediaControlsController {
     func raiseControlIconsAboveGlass() {
         let buttons = [
             closeButton, playbackLockButton, pictureInPictureButton,
-            subtitleButton, servicesButton, episodeBrowserButton,
+            subtitleButton, servicesButton,
             speedButton, audioButton, performanceButton,
             rewindButton, playPauseButton, forwardButton
         ]
@@ -3876,11 +3649,6 @@ private final class IOSAVPlayerMediaControlsController {
         servicesButton.isEnabled = available
     }
 
-    func setEpisodeBrowserAvailable(_ available: Bool) {
-        episodeBrowserButton.isHidden = !available
-        episodeBrowserButton.isEnabled = available
-    }
-
     func hideImmediately() {
         visibilityWorkItem?.cancel()
         visibilityWorkItem = nil
@@ -3889,8 +3657,8 @@ private final class IOSAVPlayerMediaControlsController {
         topRail.isHidden = true
         transportContainer.isHidden = true
         controlRail.isHidden = true
-        // Episode drawer covers the surface; the overlay returns with
-        // the controls if its setting is still enabled.
+        // The overlay returns with the controls if its setting is
+        // still enabled.
         performanceOverlaySuppressed = true
         syncPerformanceOverlay()
     }
@@ -3979,18 +3747,6 @@ private final class IOSAVPlayerMediaControlsController {
         }
         servicesButton.accessibilityHint = "Opens Services for the current media"
         servicesButton.accessibilityIdentifier = "AVPlayer.Services"
-
-        configureChromeButton(
-            episodeBrowserButton,
-            imageName: "rectangle.stack",
-            label: "Episodes",
-            accessibilityLabel: "Browse episodes"
-        ) { [weak self] in
-            self?.onEpisodeBrowser?()
-        }
-        episodeBrowserButton.accessibilityHint = "Opens the episode browser for this show"
-        episodeBrowserButton.accessibilityIdentifier = "AVPlayer.EpisodeBrowser"
-        setEpisodeBrowserAvailable(false)
 
         configureChromeButton(
             performanceButton,
@@ -4084,6 +3840,13 @@ private final class IOSAVPlayerMediaControlsController {
         timelineSlider.setThumbImage(
             IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 42), for: .highlighted
         )
+    } else {
+        timelineSlider.setThumbImage(
+            UIImage(systemName: "circle.fill")?
+                .withConfiguration(UIImage.SymbolConfiguration(pointSize: 13, weight: .medium))
+                .withTintColor(IOSAVPlayerControlStyle.iconColor, renderingMode: .alwaysOriginal),
+            for: .normal
+        )
         timelineSlider.accessibilityLabel = "Playback position"
         timelineSlider.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -4122,6 +3885,8 @@ private final class IOSAVPlayerMediaControlsController {
         controlRail.effect = nil
         controlRail.layer.borderWidth = 0
         controlRail.layer.borderColor = nil
+    } else {
+        IOSAVPlayerControlStyle.applyGlass(to: controlRail, cornerRadius: 32)
 
         // Performance overlay: glass panel, top-left below the top bar.
         // Visible whenever its setting is on, controls shown or not.
@@ -4194,7 +3959,6 @@ private final class IOSAVPlayerMediaControlsController {
         let trackStack = UIStackView(arrangedSubviews: [
             subtitleButton,
             servicesButton,
-            episodeBrowserButton,
             speedButton,
             audioButton,
             performanceButton
@@ -4206,7 +3970,7 @@ private final class IOSAVPlayerMediaControlsController {
         trackStack.spacing = 6
         controlRail.contentView.addSubview(trackStack)
 
-        for button in [subtitleButton, servicesButton, episodeBrowserButton,
+        for button in [subtitleButton, servicesButton,
                        speedButton, audioButton, performanceButton] {
             let orb = UIVisualEffectView(effect: nil)
             IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 22)
@@ -4336,7 +4100,6 @@ private final class IOSAVPlayerMediaControlsController {
             trackStack.bottomAnchor.constraint(equalTo: controlRail.contentView.bottomAnchor, constant: -6),
             subtitleButton.heightAnchor.constraint(equalToConstant: 62),
             servicesButton.heightAnchor.constraint(equalToConstant: 62),
-            episodeBrowserButton.heightAnchor.constraint(equalToConstant: 62),
             speedButton.heightAnchor.constraint(equalToConstant: 62),
             audioButton.heightAnchor.constraint(equalToConstant: 62),
             performanceButton.heightAnchor.constraint(equalToConstant: 62),
@@ -4646,50 +4409,188 @@ private final class IOSAVPlayerMediaControlsController {
         performanceLabel.attributedText = performanceOverlayText()
     }
 
-    /// FPS and native size come from the video track; they are not
-    /// in the access log. Loaded once per item, off the main path.
+    /// FPS, native size and Dolby Vision come from the video
+    /// track; they are not in the access log.
+    ///
+    /// This must RETRY on every overlay refresh until real values
+    /// land: at the first refresh an HLS item often has no tracks
+    /// yet (or a track with nominalFrameRate 0 / no format
+    /// descriptions), and the old load-once-per-item version then
+    /// showed FPS/Dolby Vision as unknown for the whole stream.
+    /// Good values are never overwritten by a later zero/empty read.
     private func loadPerformanceTrackInfoIfNeeded() {
         guard let item = player?.currentItem,
-              performanceTrackItem !== item else { return }
-        performanceTrackItem = item
-        performanceFrameRate = 0
-        performanceNaturalSize = .zero
-        performanceHasDolbyVision = nil
+              !performanceTrackLoadInFlight else { return }
+        if performanceTrackItem === item,
+           performanceFrameRate > 0,
+           performanceHasDolbyVision != nil,
+           performanceNaturalSize.width > 0,
+           performanceNaturalSize.height > 0 {
+            return
+        }
+        if performanceTrackItem !== item {
+            performanceTrackItem = item
+            performanceFrameRate = 0
+            performanceNaturalSize = .zero
+            performanceHasDolbyVision = nil
+        }
+        // Synchronous scan first: once the item's tracks exist this
+        // usually resolves FPS/Dolby Vision immediately, without
+        // waiting for the async asset load below.
+        scanPerformanceItemTracks(item)
+        if performanceFrameRate > 0, performanceHasDolbyVision != nil,
+           performanceNaturalSize.width > 0 {
+            return
+        }
+        performanceTrackLoadInFlight = true
         Task { @MainActor [weak self, weak item] in
-            guard let self, let item,
-                  let track = item.tracks.first(where: {
-                      $0.assetTrack?.mediaType == .video
-                  })?.assetTrack else { return }
+            guard let self, let item else { return }
+            defer { self.performanceTrackLoadInFlight = false }
+            // Prefer the item's enabled video track; fall back to
+            // loading the asset's tracks (HLS variants may expose
+            // the video track there before item.tracks is populated).
+            var track = item.tracks.first(where: {
+                $0.isEnabled && $0.assetTrack?.mediaType == .video
+            })?.assetTrack ?? item.tracks.first(where: {
+                $0.assetTrack?.mediaType == .video
+            })?.assetTrack
+            if track == nil {
+                let assetTracks = try? await item.asset.load(.tracks)
+                track = assetTracks?.first(where: { $0.mediaType == .video && $0.isEnabled })
+                    ?? assetTracks?.first(where: { $0.mediaType == .video })
+            }
+            guard self.performanceTrackItem === item, let track else { return }
             let values = try? await track.load(
                 .nominalFrameRate,
                 .naturalSize,
                 .preferredTransform,
                 .formatDescriptions
             )
-            guard self.performanceTrackItem === item,
-                  let (frameRate, naturalSize, transform, formatDescriptions) = values else { return }
-            // Dolby Vision from the track's real format descriptions
-            // (dvhe/dvh1/dvav/dva1 fourCCs), never from stream labels.
-            self.performanceHasDolbyVision = formatDescriptions.contains { description in
-                let subtype = CMFormatDescriptionGetMediaSubType(description)
-                let fourCC = String(bytes: [
-                    UInt8((subtype >> 24) & 0xff), UInt8((subtype >> 16) & 0xff),
-                    UInt8((subtype >> 8) & 0xff), UInt8(subtype & 0xff)
-                ], encoding: .ascii)?.lowercased() ?? ""
-                return ["dvhe", "dvh1", "dvav", "dva1"].contains(fourCC)
+            guard self.performanceTrackItem === item else { return }
+            if let (frameRate, naturalSize, transform, formatDescriptions) = values {
+                if frameRate > 0 {
+                    self.performanceFrameRate = frameRate
+                }
+                let transformed = naturalSize.applying(transform)
+                let size = CGSize(
+                    width: abs(transformed.width),
+                    height: abs(transformed.height)
+                )
+                if size.width > 0, size.height > 0 {
+                    self.performanceNaturalSize = size
+                }
+                if !formatDescriptions.isEmpty {
+                    self.performanceHasDolbyVision =
+                        Self.formatDescriptionsIndicateDolbyVision(formatDescriptions)
+                }
             }
-            self.performanceFrameRate = frameRate
-            let transformed = naturalSize.applying(transform)
-            self.performanceNaturalSize = CGSize(
-                width: abs(transformed.width),
-                height: abs(transformed.height)
-            )
+            if self.performanceFrameRate <= 0 {
+                // nominalFrameRate is 0 for some HLS variants;
+                // minFrameDuration is the real per-frame duration.
+                let minDuration = track.minFrameDuration
+                if minDuration.isValid, minDuration.seconds > 0,
+                   minDuration.seconds.isFinite {
+                    self.performanceFrameRate = Float(1.0 / minDuration.seconds)
+                }
+            }
+            if self.performanceHasDolbyVision == nil,
+               !track.formatDescriptions.isEmpty {
+                self.performanceHasDolbyVision =
+                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
+            }
             if self.isPerformanceOverlayShown {
                 self.performanceLabel.attributedText = self.performanceOverlayText()
             }
         }
     }
 
+    /// Fill any still-unknown overlay values from the item's
+    /// current tracks (enabled video track first). Called on
+    /// every refresh, so values appear as soon as AVFoundation
+    /// exposes the track, and update on track/variant switches.
+    private func scanPerformanceItemTracks(_ item: AVPlayerItem) {
+        let videoTracks = item.tracks.compactMap { $0.assetTrack }
+            .filter { $0.mediaType == .video }
+        let ordered = videoTracks.filter(\.isEnabled) + videoTracks.filter { !$0.isEnabled }
+        for track in ordered {
+            if performanceFrameRate <= 0, track.nominalFrameRate > 0 {
+                performanceFrameRate = track.nominalFrameRate
+            }
+            if performanceFrameRate <= 0 {
+                let minDuration = track.minFrameDuration
+                if minDuration.isValid, minDuration.seconds > 0,
+                   minDuration.seconds.isFinite {
+                    performanceFrameRate = Float(1.0 / minDuration.seconds)
+                }
+            }
+            if performanceNaturalSize.width <= 0 || performanceNaturalSize.height <= 0 {
+                let transformed = track.naturalSize.applying(track.preferredTransform)
+                let size = CGSize(
+                    width: abs(transformed.width),
+                    height: abs(transformed.height)
+                )
+                if size.width > 0, size.height > 0 {
+                    performanceNaturalSize = size
+                }
+            }
+            if performanceHasDolbyVision == nil, !track.formatDescriptions.isEmpty {
+                performanceHasDolbyVision =
+                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
+            }
+            if performanceFrameRate > 0, performanceHasDolbyVision != nil,
+               performanceNaturalSize.width > 0 {
+                break
+            }
+        }
+    }
+
+    /// Dolby Vision from the track's real format descriptions:
+    /// dvhe/dvh1/dvav/dva1 fourCCs, or a dvcC/dvvC configuration
+    /// box in the description extensions (some streams keep an
+    /// hevc fourCC and carry Dolby Vision only in the config).
+    /// Never from stream labels.
+    private static func formatDescriptionsIndicateDolbyVision(
+        _ descriptions: [CMFormatDescription]
+    ) -> Bool {
+        for description in descriptions {
+            let subtype = CMFormatDescriptionGetMediaSubType(description)
+            let fourCC = String(bytes: [
+                UInt8((subtype >> 24) & 0xff), UInt8((subtype >> 16) & 0xff),
+                UInt8((subtype >> 8) & 0xff), UInt8(subtype & 0xff)
+            ], encoding: .ascii)?.lowercased() ?? ""
+            if ["dvhe", "dvh1", "dvav", "dva1"].contains(fourCC) {
+                return true
+            }
+            if let extensions = CMFormatDescriptionGetExtensions(description),
+               dictionaryIndicatesDolbyVision(extensions as NSDictionary) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func dictionaryIndicatesDolbyVision(_ dictionary: NSDictionary) -> Bool {
+        for (key, value) in dictionary {
+            let keyText = String(describing: key).lowercased()
+            if keyText == "dvcc" || keyText == "dvvc"
+                || keyText.contains("dolbyvision") || keyText.contains("dolby_vision") {
+                return true
+            }
+            if let nested = value as? NSDictionary,
+               dictionaryIndicatesDolbyVision(nested) {
+                return true
+            }
+            if let array = value as? NSArray {
+                for element in array {
+                    if let nested = element as? NSDictionary,
+                       dictionaryIndicatesDolbyVision(nested) {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
     private func performanceOverlayText() -> NSAttributedString {
         let item = player?.currentItem
 

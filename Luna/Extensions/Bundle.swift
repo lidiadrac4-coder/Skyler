@@ -284,14 +284,14 @@ enum GitHubReleaseChecker {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed:
-                return "No connection. Luna will check again later."
+                return "No connection. Pandora will check again later."
             case .timedOut:
-                return "The update check timed out. Luna will check again later."
+                return "The update check timed out. Pandora will check again later."
             default:
                 break
             }
         }
-        return "Could not check for updates right now. Luna will check again later."
+        return "Could not check for updates right now. Pandora will check again later."
     }
 
     static var shouldShowPendingUpdatePrompt: Bool {
