@@ -757,7 +757,7 @@ struct AlternativeUIView: View {
             }
 #else
             Slider(value: value, in: range, step: step)
-                .tint(accent)
+                .tint(KitsuneVisualTheme.kitsune.accent)
 #endif
         }
         .padding(.vertical, 2)

@@ -416,7 +416,6 @@ struct StarRatingView: View {
 #endif
     }
 
-    @ViewBuilder
     private func updateRating(_ value: Double) {
         guard canMutate else { return }
         let rating = Self.normalizedRating(value)
