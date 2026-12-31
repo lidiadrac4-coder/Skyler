@@ -9092,8 +9092,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         skipDataGeneration = generation
         let introDBSeason = originalTMDBSeasonNumber ?? seasonNumber
         let introDBEpisode = originalTMDBEpisodeNumber ?? episodeNumber
-        let introDBAppSeason = episodePlaybackContext?.isSpecial == introDBSeason
-        let introDBAppEpisode = episodePlaybackContext?.isSpecial == introDBEpisode
+        let introDBAppSeason = episodePlaybackContext?.isSpecial == true ? introDBSeason : seasonNumber
+        let introDBAppEpisode = episodePlaybackContext?.isSpecial == true ? introDBEpisode : episodeNumber
         let capturedIMDbID = imdbId
         let capturedAnimeProviderID = episodePlaybackContext?.anilistMediaId
         let skipAniListTraversal = PerformanceModeSettings.skipsAniListTraversalForAnimeDetails
