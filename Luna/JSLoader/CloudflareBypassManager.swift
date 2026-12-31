@@ -1648,7 +1648,7 @@ final class CloudflareBypassManager: ObservableObject {
         guard rawHeader.utf8.count <= maximumSharedCookieHeaderBytes else {
             reportSharedCookieLedgerOnce("header-bytes") {
             Logger.shared.log(
-                "Cloudflare clearance header refused by Luna bytes=\(rawHeader.utf8.count) cap=maximumSharedCookieHeaderBytes=\(maximumSharedCookieHeaderBytes); the whole solved session is discarded, so a re-challenge after this is Luna's cap, not the site's",
+                "Cloudflare clearance header refused by Pandora bytes=\(rawHeader.utf8.count) cap=maximumSharedCookieHeaderBytes=\(maximumSharedCookieHeaderBytes); the whole solved session is discarded, so a re-challenge after this is Pandora's cap, not the site's",
                 type: "Plugin"
             )
             }
@@ -1688,7 +1688,7 @@ final class CloudflareBypassManager: ObservableObject {
         if !dropped.isEmpty {
             reportSharedCookieLedgerOnce("dropped:\(dropped.sorted().joined(separator: ","))") {
             Logger.shared.log(
-                "Cloudflare clearance cookies dropped by Luna droppedNames=[\(dropped.sorted().joined(separator: ","))] kept=\(vetted.count) caps=\(maximumSharedCookieCount)/\(maximumSharedCookieNameBytes)B/\(maximumSharedCookieValueBytes)B; a re-challenge after this is Luna's cap, not the site's",
+                "Cloudflare clearance cookies dropped by Pandora droppedNames=[\(dropped.sorted().joined(separator: ","))] kept=\(vetted.count) caps=\(maximumSharedCookieCount)/\(maximumSharedCookieNameBytes)B/\(maximumSharedCookieValueBytes)B; a re-challenge after this is Pandora's cap, not the site's",
                 type: "Plugin"
             )
             }
@@ -1696,7 +1696,7 @@ final class CloudflareBypassManager: ObservableObject {
         if !malformed.isEmpty {
             reportSharedCookieLedgerOnce("unusable:\(malformed.sorted().joined(separator: ","))") {
             Logger.shared.log(
-                "Cloudflare clearance cookies skipped as unusable names=[\(malformed.sorted().joined(separator: ","))] kept=\(vetted.count); they were empty or carried control characters, so this is the site's header, not an Luna cap",
+                "Cloudflare clearance cookies skipped as unusable names=[\(malformed.sorted().joined(separator: ","))] kept=\(vetted.count); they were empty or carried control characters, so this is the site's header, not a Pandora cap",
                 type: "Plugin"
             )
             }
@@ -1704,7 +1704,7 @@ final class CloudflareBypassManager: ObservableObject {
         guard !vetted.isEmpty else {
             reportSharedCookieLedgerOnce("no-usable-cookies") {
             Logger.shared.log(
-                "Cloudflare clearance header produced no usable cookies after Luna vetting; the solved session is discarded",
+                "Cloudflare clearance header produced no usable cookies after Pandora vetting; the solved session is discarded",
                 type: "Plugin"
             )
             }
@@ -1761,19 +1761,19 @@ final class CloudflareBypassManager: ObservableObject {
         }
         if !droppedCookies.isEmpty {
             Logger.shared.log(
-                "Cloudflare solved-session cookies dropped by Luna droppedNames=[\(droppedCookies.sorted().joined(separator: ","))] kept=\(accepted.count) caps=\(maximumSharedCookieCount)/\(maximumSharedCookieNameBytes)B/\(maximumSharedCookieValueBytes)B/\(maximumSharedCookieHeaderBytes)B; a re-challenge after this is Luna's cap, not the site's",
+                "Cloudflare solved-session cookies dropped by Pandora droppedNames=[\(droppedCookies.sorted().joined(separator: ","))] kept=\(accepted.count) caps=\(maximumSharedCookieCount)/\(maximumSharedCookieNameBytes)B/\(maximumSharedCookieValueBytes)B/\(maximumSharedCookieHeaderBytes)B; a re-challenge after this is Pandora's cap, not the site's",
                 type: "Plugin"
             )
         }
         if !unusableCookies.isEmpty {
             Logger.shared.log(
-                "Cloudflare solved-session cookies skipped as unusable names=[\(unusableCookies.sorted().joined(separator: ","))] kept=\(accepted.count); they were empty or carried control characters, so this is the site's cookie jar, not an Luna cap",
+                "Cloudflare solved-session cookies skipped as unusable names=[\(unusableCookies.sorted().joined(separator: ","))] kept=\(accepted.count); they were empty or carried control characters, so this is the site's cookie jar, not a Pandora cap",
                 type: "Plugin"
             )
         }
         if !expiredCookies.isEmpty {
             Logger.shared.log(
-                "Cloudflare solved-session cookies skipped as expired names=[\(expiredCookies.sorted().joined(separator: ","))] kept=\(accepted.count); the site set them to expire, so this is not an Luna cap",
+                "Cloudflare solved-session cookies skipped as expired names=[\(expiredCookies.sorted().joined(separator: ","))] kept=\(accepted.count); the site set them to expire, so this is not a Pandora cap",
                 type: "Plugin"
             )
         }
@@ -1803,7 +1803,7 @@ reportSharedCookieLedgerOnce("not-applicable:\(normalizedHost):\(excluded)") {
                 Logger.shared.log(
                     "Cloudflare solved-session cookies excluded before vetting count=\(excluded);"
                         + " they were expired or scoped to a different host or path, so this is the"
-                        + " site's cookie jar, not an Luna cap",
+                        + " site's cookie jar, not a Pandora cap",
                     type: "Plugin"
                 )
             }

@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct GlassCardGroup<Content: View>: View {
-    @ObservedObject private var theme = LunaTheme.shared
+    // No LunaTheme observation: the card surface is constant
+    // Pandora glass, and observing the theme re-rendered every
+    // glass card (including the full-height Ratings & Notes
+    // card) on any theme publish for no visual change.
     let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -405,10 +408,15 @@ struct LunaEmptyState: View {
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
 
-            Text(message)
-                .font(.system(size: isTvOS ? 27 : 14))
-                .foregroundColor(.white.opacity(0.6))
-                .multilineTextAlignment(.center)
+            // No message view (and no stack spacing for it) when
+            // the caller passes an empty message, e.g. Logger's
+            // "No logs found" title-only empty state.
+            if !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(message)
+                    .font(.system(size: isTvOS ? 27 : 14))
+                    .foregroundColor(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+            }
 
             if let actionTitle, let action {
 #if os(tvOS)

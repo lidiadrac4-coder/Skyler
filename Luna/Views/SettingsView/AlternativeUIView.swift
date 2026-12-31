@@ -108,12 +108,6 @@ struct AlternativeUIView: View {
     @State private var customBackgroundError: String?
     @State private var isImportingCustomBackground = false
 #endif
-#if os(iOS)
-    @State private var currentAlternateIconName: String?
-    @State private var isChangingAppIcon = false
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var appIconError: String?
-#endif
 
     @ObservedObject private var theme = LunaTheme.shared
     @State private var mediaDetailElements = MediaDetailElement.orderedElements()
@@ -141,9 +135,6 @@ struct AlternativeUIView: View {
 #if !os(tvOS)
             customBackgroundSection
 #endif
-#if os(iOS)
-            appIconSection
-#endif
             performanceSection
             layoutAndDetailsSection
             resetSection
@@ -159,30 +150,7 @@ struct AlternativeUIView: View {
             KitsuneThemeAppearance.apply()
             AppPerformanceRuntimeContext.shared.setSurface("settings.appearance")
             reloadMediaDetailElements()
-#if os(iOS)
-            currentAlternateIconName = UIApplication.shared.alternateIconName
-#endif
         }
-#if os(iOS)
-        .onChangeComp(of: scenePhase) { _, phase in
-            // Returning from the iOS confirmation / Home Screen:
-            // always re-read what iOS actually applied.
-            if phase == .active, !isChangingAppIcon {
-                currentAlternateIconName = UIApplication.shared.alternateIconName
-            }
-        }
-        .alert(
-            "App Icon",
-            isPresented: Binding(
-                get: { appIconError != nil },
-                set: { if !$0 { appIconError = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) { appIconError = nil }
-        } message: {
-            Text(appIconError ?? "")
-        }
-#endif
 #if !os(tvOS)
         .fileImporter(
             isPresented: $showCustomBackgroundFileImporter,
@@ -222,190 +190,6 @@ struct AlternativeUIView: View {
         }
 #endif
     }
-
-#if os(iOS)
-    /// Bundled Home Screen icon choices. Pandora is Luna's
-    /// primary icon; the other five are alternate icons compiled into
-    /// the asset catalog, switched with `setAlternateIconName`.
-    private struct LunaAppIconChoice: Identifiable {
-        /// Alternate icon name, or nil for the primary icon.
-        let alternateName: String?
-        let title: String
-        /// Regular imageset preview. Alternate appiconsets are not
-        /// loadable with UIImage(named:) and actool does not reliably
-        /// emit loose PNGs for single-size alternate icons, which is
-        /// why previews showed the purple placeholder.
-        let previewName: String
-        var id: String { alternateName ?? "AppIcon" }
-    }
-
-    private static let appIconChoices: [LunaAppIconChoice] = [
-        LunaAppIconChoice(alternateName: nil, title: "Pandora", previewName: "AppIconPreviewPandora"),
-        LunaAppIconChoice(alternateName: "AppIconSleepingFox", title: "Sleeping Fox", previewName: "AppIconPreviewSleepingFox"),
-        LunaAppIconChoice(alternateName: "AppIconPagoda", title: "Pagoda", previewName: "AppIconPreviewPagoda"),
-        LunaAppIconChoice(alternateName: "AppIconGoldFox", title: "Gold Fox", previewName: "AppIconPreviewGoldFox"),
-        LunaAppIconChoice(alternateName: "AppIconBlueFox", title: "Blue Fox", previewName: "AppIconPreviewBlueFox"),
-        LunaAppIconChoice(alternateName: "AppIconSakuraFox", title: "Sakura Fox", previewName: "AppIconPreviewSakuraFox")
-    ]
-
-    private var appIconSection: some View {
-        Section {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 62), spacing: 14)],
-                spacing: 14
-            ) {
-                ForEach(Self.appIconChoices) { choice in
-                    appIconChoiceButton(choice)
-                }
-            }
-            .padding(.vertical, 6)
-            .accessibilityIdentifier("settings.appearance.appIcon.picker")
-        } header: {
-            Text("APP ICON")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .tracking(1.2)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-        }
-        .lunaSettingsCardRow()
-    }
-
-    private func appIconChoiceButton(_ choice: LunaAppIconChoice) -> some View {
-        let isSelected = currentAlternateIconName == choice.alternateName
-        return Button {
-            selectAppIcon(choice)
-        } label: {
-            VStack(spacing: 6) {
-                ZStack(alignment: .bottomTrailing) {
-                    appIconPreview(choice)
-                        .frame(width: 60, height: 60)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(
-                                    isSelected
-                                        ? KitsuneVisualTheme.kitsune.accent
-                                        : Color.white.opacity(0.18),
-                                    lineWidth: isSelected ? 2.4 : 0.8
-                                )
-                        )
-                        .shadow(
-                            color: isSelected
-                                ? KitsuneVisualTheme.kitsune.accent.opacity(0.45)
-                                : .clear,
-                            radius: 7
-                        )
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-                            .background(Circle().fill(Color.black.opacity(0.55)))
-                            .offset(x: 5, y: 5)
-                    }
-                }
-                Text(choice.title)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(isSelected
-                        ? KitsuneVisualTheme.kitsune.accent
-                        : KitsuneVisualTheme.kitsune.primaryText)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity)
-            .background(
-                LunaLiquidGlassSurface(
-                    shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
-                    tint: isSelected
-                        ? KitsuneVisualTheme.kitsune.accent.opacity(0.16)
-                        : Color.white.opacity(0.05),
-                    realGlass: true
-                )
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(isChangingAppIcon || !UIApplication.shared.supportsAlternateIcons)
-        .accessibilityIdentifier("settings.appearance.appIcon.\(choice.id)")
-        .accessibilityLabel("\(choice.title) app icon")
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-    }
-
-    @ViewBuilder
-    private func appIconPreview(_ choice: LunaAppIconChoice) -> some View {
-        if let image = UIImage(named: choice.previewName) ?? Self.bundledAppIconPreview(named: choice.id) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-        } else {
-            Image(systemName: "app.fill")
-                .font(.title)
-                .foregroundColor(accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.white.opacity(0.06))
-        }
-    }
-
-    /// Preview from the compiled asset catalog, falling back to the
-    /// icon files actool places in the app bundle.
-    private static func bundledAppIconPreview(named name: String) -> UIImage? {
-        if let image = UIImage(named: name) {
-            return image
-        }
-        for candidate in ["\(name)60x60@3x", "\(name)60x60@2x", "\(name)76x76@2x", name] {
-            if let path = Bundle.main.path(forResource: candidate, ofType: "png"),
-               let image = UIImage(contentsOfFile: path) {
-                return image
-            }
-        }
-        return nil
-    }
-
-    private func selectAppIcon(_ choice: LunaAppIconChoice) {
-        guard !isChangingAppIcon else { return }
-        guard UIApplication.shared.supportsAlternateIcons else {
-            appIconError = "This device does not support alternate app icons."
-            return
-        }
-        // Trust iOS, not cached state, before deciding it is a no-op.
-        currentAlternateIconName = UIApplication.shared.alternateIconName
-        guard currentAlternateIconName != choice.alternateName else { return }
-        isChangingAppIcon = true
-        UIApplication.shared.setAlternateIconName(choice.alternateName) { error in
-            DispatchQueue.main.async {
-                if let error {
-                    isChangingAppIcon = false
-                    currentAlternateIconName = UIApplication.shared.alternateIconName
-                    appIconError = "The app icon could not be changed. \(error.localizedDescription)"
-                    return
-                }
-                // alternateIconName can lag the completion handler
-                // (and cancelling the iOS confirmation completes
-                // without applying). Poll briefly, then state shows
-                // only what iOS actually applied.
-                verifyAppIconApplied(choice.alternateName, attempt: 0)
-            }
-        }
-    }
-
-    private func verifyAppIconApplied(_ expected: String?, attempt: Int) {
-        let actual = UIApplication.shared.alternateIconName
-        if actual == expected {
-            currentAlternateIconName = actual
-            isChangingAppIcon = false
-            return
-        }
-        guard attempt < 4 else {
-            currentAlternateIconName = actual
-            isChangingAppIcon = false
-            appIconError = "The app icon was not changed. Tap the icon again and confirm the iOS prompt."
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            verifyAppIconApplied(expected, attempt: attempt + 1)
-        }
-    }
-#endif
 
 #if !os(tvOS)
     /// Import a personal photo as the app-wide backdrop. The image is
@@ -555,7 +339,7 @@ struct AlternativeUIView: View {
         Section {
             toggleRow(
                 title: "App Performance Overlay",
-                description: "Show live CPU, RAM, thermal state, and background quality diagnostics throughout Luna. While visible, sparse samples and CPU spikes are added to Performance logs. Sampling and logging pause when the app is inactive or playback covers the interface.",
+                description: "Show live CPU, RAM, thermal state, and background quality diagnostics throughout Pandora. While visible, sparse samples and CPU spikes are added to Performance logs. Sampling and logging pause when the app is inactive or playback covers the interface.",
                 isOn: $appPerformanceOverlayEnabled
             )
             .id(AppearanceSettingsSearchTarget.appPerformanceOverlay.anchorID)

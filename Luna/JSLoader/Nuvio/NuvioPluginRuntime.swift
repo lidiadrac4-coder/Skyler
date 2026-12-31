@@ -228,7 +228,7 @@ enum NuvioPluginRuntime {
             if Task.isCancelled { throw CancellationError() }
             Logger.shared.log(
                 "Nuvio runtime refused provider=\(scraper.name): every execution permit has been burned by "
-                    + "plugins whose JavaScript never returned. Luna returns one permit "
+                    + "plugins whose JavaScript never returned. Pandora returns one permit "
                     + "\(Int(NuvioExecutionPermits.burnRecoveryInterval))s after the last burn, "
                     + "so this recovers without a relaunch.",
                 type: "Error"
@@ -365,11 +365,11 @@ enum NuvioPluginRuntime {
 
             guard rawJSON.utf8.count <= maximumResultJSONBytes else {
                 Logger.shared.log(
-                    "Nuvio provider result refused by Luna provider=\(scraper.name) bytes=\(rawJSON.utf8.count) cap=maximumResultJSONBytes=\(maximumResultJSONBytes); the whole result set is discarded, so an empty result here is an Luna limit, not a dead provider",
+                    "Nuvio provider result refused by Pandora provider=\(scraper.name) bytes=\(rawJSON.utf8.count) cap=maximumResultJSONBytes=\(maximumResultJSONBytes); the whole result set is discarded, so an empty result here is a Pandora limit, not a dead provider",
                     type: "Error"
                 )
                 box.fail(NuvioPluginError.runtimeLimitExceeded(
-                    "Luna refused this provider's result set because it was larger than Luna's own \(maximumResultJSONBytes)-byte limit."
+                    "Pandora refused this provider's result set because it was larger than Pandora's own \(maximumResultJSONBytes)-byte limit."
                 ))
                 return
             }
@@ -705,7 +705,7 @@ enum NuvioPluginRuntime {
                     "Nuvio plugin host did not resolve provider=\(scraperName)"
                         + " target=\(SkyStreamRemoteURLPolicy.redactedDescription(of: url))"
                         + " reason=\(error.localizedDescription);"
-                        + " the provider's own host is unreachable, this is not an Luna block",
+                        + " the provider's own host is unreachable, this is not a Pandora block",
                     type: "Plugin"
                 )
             } else {
@@ -791,7 +791,7 @@ enum NuvioPluginRuntime {
             Logger.shared.log(
                 "Nuvio plugin response arrived still gzip-compressed provider=\(scraperName)"
                     + " target=\(ServiceSandboxState.redactedURL(url.absoluteString))"
-                    + " bytes=\(responseData.count); Luna decoded it as UTF-8, so the plugin is"
+                    + " bytes=\(responseData.count); Pandora decoded it as UTF-8, so the plugin is"
                     + " parsing replacement characters and will find nothing",
                 type: "Plugin"
             )
@@ -799,10 +799,10 @@ enum NuvioPluginRuntime {
         if wasTruncated {
             tally?.recordTruncatedBody()
             Logger.shared.log(
-                "Nuvio plugin response truncated by Luna provider=\(scraperName)"
+                "Nuvio plugin response truncated by Pandora provider=\(scraperName)"
                     + " target=\(ServiceSandboxState.redactedURL(url.absoluteString))"
                     + " bytes=\(responseData.count) charCap=\(maxFetchBodyChars);"
-                    + " a provider that finds nothing after this was cut off by Luna, not by its source",
+                    + " a provider that finds nothing after this was cut off by Pandora, not by its source",
                 type: "Plugin"
             )
         }
@@ -847,7 +847,7 @@ enum NuvioPluginRuntime {
             }
             if value.count > maxHeaderValueCharacters {
                 Logger.shared.log(
-                    "Nuvio plugin truncated a request header provider=\(scraperName) name=\(name) chars=\(value.count) charCap=\(maxHeaderValueCharacters); the value is sent altered, so a 401 or 403 after this is Luna's header, not the source's",
+                    "Nuvio plugin truncated a request header provider=\(scraperName) name=\(name) chars=\(value.count) charCap=\(maxHeaderValueCharacters); the value is sent altered, so a 401 or 403 after this is Pandora's header, not the source's",
                     type: "Plugin"
                 )
             }
@@ -888,7 +888,7 @@ enum NuvioPluginRuntime {
                 let sacrificed = sacrificeableKeys(offset)
                 dropped += sacrificed.count
                 Logger.shared.log(
-                    "Nuvio plugin dropped request headers over the count cap provider=\(scraperName) droppedKeys=[\(sacrificed.joined(separator: ","))] cap=maxRequestHeaderCount=\(maxRequestHeaderCount); a 401 or 403 after this is Luna's header set, not the source's",
+                    "Nuvio plugin dropped request headers over the count cap provider=\(scraperName) droppedKeys=[\(sacrificed.joined(separator: ","))] cap=maxRequestHeaderCount=\(maxRequestHeaderCount); a 401 or 403 after this is Pandora's header set, not the source's",
                     type: "Plugin"
                 )
                 break
@@ -900,14 +900,14 @@ enum NuvioPluginRuntime {
             guard name.utf8.count <= 128 else {
                 dropped += 1
                 Logger.shared.log(
-                    "Nuvio plugin dropped an over-long request header name provider=\(scraperName) bytes=\(name.utf8.count) cap=128; this is an Luna cap",
+                    "Nuvio plugin dropped an over-long request header name provider=\(scraperName) bytes=\(name.utf8.count) cap=128; this is a Pandora cap",
                     type: "Plugin"
                 )
                 continue
             }
             guard nameIsValid, valueIsValid else {
                 Logger.shared.log(
-                    "Nuvio plugin dropped unsafe request header provider=\(scraperName) name=\(name); the header is malformed, so this is the provider's data, not an Luna cap",
+                    "Nuvio plugin dropped unsafe request header provider=\(scraperName) name=\(name); the header is malformed, so this is the provider's data, not a Pandora cap",
                     type: "Plugin"
                 )
                 continue
@@ -921,7 +921,7 @@ enum NuvioPluginRuntime {
                 let sacrificed = sacrificeableKeys(offset)
                 dropped += sacrificed.count
                 Logger.shared.log(
-                    "Nuvio plugin dropped request headers over the byte cap provider=\(scraperName) droppedKeys=[\(sacrificed.joined(separator: ","))] usedBytes=\(totalBytes) cap=maxRequestHeaderTotalBytes=\(maxRequestHeaderTotalBytes); a 401 or 403 after this is Luna's header set, not the source's",
+                    "Nuvio plugin dropped request headers over the byte cap provider=\(scraperName) droppedKeys=[\(sacrificed.joined(separator: ","))] usedBytes=\(totalBytes) cap=maxRequestHeaderTotalBytes=\(maxRequestHeaderTotalBytes); a 401 or 403 after this is Pandora's header set, not the source's",
                     type: "Plugin"
                 )
                 break
@@ -935,7 +935,7 @@ enum NuvioPluginRuntime {
                 signature: "\(scraperName)|\(hostManagedNames.joined(separator: ","))"
             ) {
                 Logger.shared.log(
-                    "Nuvio plugin removed host-managed request headers provider=\(scraperName) names=[\(hostManagedNames.joined(separator: ","))]; these are set by the transport and are not counted as an Luna refusal",
+                    "Nuvio plugin removed host-managed request headers provider=\(scraperName) names=[\(hostManagedNames.joined(separator: ","))]; these are set by the transport and are not counted as a Pandora refusal",
                     type: "Plugin"
                 )
             }
@@ -989,7 +989,7 @@ enum NuvioPluginRuntime {
         if unscannedRowCount > 0 {
             Logger.shared.log(
                 "Nuvio provider=\(scraper.name) returned \(array.count) result rows;"
-                    + " Luna scanned the first \(maximumScannedResultRows) and skipped"
+                    + " Pandora scanned the first \(maximumScannedResultRows) and skipped"
                     + " \(unscannedRowCount) without reading them",
                 type: "Plugin"
             )
@@ -1013,7 +1013,7 @@ enum NuvioPluginRuntime {
             if urlString != deliveredURL {
                 Logger.shared.log(
                     "Nuvio provider=\(scraper.name) delivered a stream URL with unencoded spaces"
-                        + " row=\(index); Luna percent-encoded them so the row stays playable,"
+                        + " row=\(index); Pandora percent-encoded them so the row stays playable,"
                         + " and a later failure on this row is still the provider's data",
                     type: "Plugin"
                 )
@@ -1024,8 +1024,8 @@ enum NuvioPluginRuntime {
                     "Nuvio provider=\(scraper.name) delivered a stream URL that is not a legal URI"
                         + " defect=\(defect) row=\(index)"
                         + " evidence=\(NuvioPluginSupport.urlDefectEvidence(urlString));"
-                        + " Luna passes it through unchanged, so a later playback failure on this row"
-                        + " is the provider's data, not Luna's URL handling",
+                        + " Pandora passes it through unchanged, so a later playback failure on this row"
+                        + " is the provider's data, not Pandora's URL handling",
                     type: "Plugin"
                 )
             }
@@ -1054,7 +1054,7 @@ enum NuvioPluginRuntime {
                 let untried = scannedRows.count - index - 1
                 if untried > 0 {
                     Logger.shared.log(
-                        "Nuvio provider=\(scraper.name) result rows stopped at \(maximumResultRows) cap=maximumResultRows untried=\(untried); Luna never examined those rows, so it cannot say whether they were playable",
+                        "Nuvio provider=\(scraper.name) result rows stopped at \(maximumResultRows) cap=maximumResultRows untried=\(untried); Pandora never examined those rows, so it cannot say whether they were playable",
                         type: "Plugin"
                     )
                 }
@@ -1168,7 +1168,7 @@ enum NuvioPluginRuntime {
         }
         if subtitles.refusedWhenFull > 0 {
             Logger.shared.log(
-                "Nuvio subtitle tracks dropped by Luna at cap=maximumTracksPerStream=\(NuvioSubtitleBoundary.maximumTracksPerStream) kept=\(subtitles.tracks.count) refused=\(subtitles.refusedWhenFull); a stream offering more tracks than this loses the remainder to Luna, not to the provider",
+                "Nuvio subtitle tracks dropped by Pandora at cap=maximumTracksPerStream=\(NuvioSubtitleBoundary.maximumTracksPerStream) kept=\(subtitles.tracks.count) refused=\(subtitles.refusedWhenFull); a stream offering more tracks than this loses the remainder to Pandora, not to the provider",
                 type: "Plugin"
             )
         }
@@ -3667,7 +3667,7 @@ private final class NuvioCheerioBridge {
         guard sourceBytes <= NuvioCheerioBridge.maximumDocumentSourceBytes else {
             tally?.recordLunaRefusal(.nodeBudget)
             throw NuvioPluginError.runtimeLimitExceeded(
-                "cheerio.load was given \(sourceBytes) bytes of HTML; Luna parses at most "
+                "cheerio.load was given \(sourceBytes) bytes of HTML; Pandora parses at most "
                     + "\(NuvioCheerioBridge.maximumDocumentSourceBytes) bytes in one document."
             )
         }
@@ -3793,7 +3793,7 @@ private final class NuvioCheerioBridge {
         }
         tally?.recordLunaRefusal(.nodeBudget)
         throw NuvioPluginError.runtimeLimitExceeded(
-            "This cheerio node is no longer available: Luna keeps at most "
+            "This cheerio node is no longer available: Pandora keeps at most "
                 + "\(NuvioCheerioBridge.maximumLiveDocuments) loaded documents and "
                 + "\(NuvioCheerioBridge.maximumLiveElements) selected nodes per run."
         )

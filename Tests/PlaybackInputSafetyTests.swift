@@ -282,7 +282,7 @@ final class PlaybackInputSafetyTests: XCTestCase {
     }
 
     func testAttachedSubtitleMissingAddonIdentityDoesNotBypassSourceSettings() throws {
-        let suite = "Luna.AttachedSubtitleMissingIdentity.\(UUID().uuidString)"
+        let suite = "Pandora.AttachedSubtitleMissingIdentity.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         for blocked in [false, true] {
@@ -295,7 +295,7 @@ final class PlaybackInputSafetyTests: XCTestCase {
     }
 
     func testAttachedSubtitleAdmissionRechecksSettingsAfterStaging() throws {
-        let suite = "Luna.AttachedSubtitleAdmissionTests.\(UUID().uuidString)"
+        let suite = "Pandora.AttachedSubtitleAdmissionTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let sourceID = "stremio:\(UUID().uuidString)"
@@ -837,7 +837,7 @@ final class PlaybackSubtitlePrefetchPolicyTests: XCTestCase {
 @MainActor
 final class PlayerSubtitleAppearanceTests: XCTestCase {
     private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
-        let name = "Luna.SubtitleAppearanceTests.\(UUID().uuidString)"
+        let name = "Pandora.SubtitleAppearanceTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         try body(defaults)
@@ -1394,7 +1394,7 @@ final class CastMediaPolicyTests: XCTestCase {
 
     func testCastPolicyRejectsHeadersTheDefaultReceiverCannotForward() throws {
         let url = try XCTUnwrap(URL(string: "https://media.example/video/movie.mp4"))
-        XCTAssertNil(CastMediaPolicy.rejectionReason(for: url, headers: ["User-Agent": "Luna"]))
+        XCTAssertNil(CastMediaPolicy.rejectionReason(for: url, headers: ["User-Agent": "Pandora"]))
         XCTAssertNil(CastMediaPolicy.rejectionReason(for: url, headers: ["Accept": "video/*"]))
         XCTAssertNotNil(CastMediaPolicy.rejectionReason(for: url, headers: ["Authorization": "Bearer token"]))
         XCTAssertNotNil(CastMediaPolicy.rejectionReason(for: url, headers: ["X-API-Key": "secret"]))
@@ -1413,7 +1413,7 @@ final class CastMediaPolicyTests: XCTestCase {
 
 final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     func testTrueHDAtmosAddsTrueHDAlongsideEAC3Passthrough() throws {
-        let suite = "Luna.TrueHDAtmos.\(UUID().uuidString)"
+        let suite = "Pandora.TrueHDAtmos.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "mpvDolbyAtmosEnabled")
@@ -1426,7 +1426,7 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     }
 
     func testTrueHDAtmosDisabledRetainsExistingEAC3AtmosPassthrough() throws {
-        let suite = "Luna.TrueHDAtmosDisabled.\(UUID().uuidString)"
+        let suite = "Pandora.TrueHDAtmosDisabled.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "mpvDolbyAtmosEnabled")
@@ -1437,7 +1437,7 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     }
 
     func testTrueHDAtmosCannotOverrideDisabledSurroundSound() throws {
-        let suite = "Luna.TrueHDAtmosStereo.\(UUID().uuidString)"
+        let suite = "Pandora.TrueHDAtmosStereo.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "mpvDolbyAtmosEnabled")
@@ -1450,7 +1450,7 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     }
 
     func testTrueHDAtmosCannotOverrideDisabledDolbyAtmos() throws {
-        let suite = "Luna.TrueHDAtmosWithoutAtmos.\(UUID().uuidString)"
+        let suite = "Pandora.TrueHDAtmosWithoutAtmos.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: "mpvDolbyAtmosEnabled")

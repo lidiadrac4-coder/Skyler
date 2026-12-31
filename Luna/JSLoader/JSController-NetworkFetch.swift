@@ -678,7 +678,7 @@ enum ServiceNetworkFetchInputBoundary {
         let number = value.toDouble()
         guard number.isFinite, !value.isBoolean, number > 0 else {
             Logger.shared.log(
-                "Service networkFetch option key=\(key) is not a usable number; Luna is using the default of \(defaultValue) instead of refusing the request",
+                "Service networkFetch option key=\(key) is not a usable number; Pandora is using the default of \(defaultValue) instead of refusing the request",
                 type: "Service"
             )
             return defaultValue
@@ -719,7 +719,7 @@ enum ServiceNetworkFetchInputBoundary {
             }
         }
         Logger.shared.log(
-            "Service networkFetch option key=\(key) is not a usable boolean; Luna is using the default of \(defaultValue) instead of refusing the request",
+            "Service networkFetch option key=\(key) is not a usable boolean; Pandora is using the default of \(defaultValue) instead of refusing the request",
             type: "Service"
         )
         return defaultValue
@@ -761,7 +761,7 @@ enum ServiceNetworkFetchInputBoundary {
                 return [single]
             }
             Logger.shared.log(
-                "Service networkFetch option key=\(key) is not a usable list; Luna is using an empty list instead of refusing the request",
+                "Service networkFetch option key=\(key) is not a usable list; Pandora is using an empty list instead of refusing the request",
                 type: "Service"
             )
             return []
@@ -771,7 +771,7 @@ enum ServiceNetworkFetchInputBoundary {
             count = exact
         } else {
             Logger.shared.log(
-                "Service networkFetch option key=\(key) exceeded cap=maximumSelectorCount=\(maximumSelectorCount) or was unreadable; Luna is using the entries it could read instead of refusing the request",
+                "Service networkFetch option key=\(key) exceeded cap=maximumSelectorCount=\(maximumSelectorCount) or was unreadable; Pandora is using the entries it could read instead of refusing the request",
                 type: "Service"
             )
             count = (try? reader.arrayLength(of: value, maximumCount: Int(UInt32.max))).map {
@@ -809,19 +809,19 @@ enum ServiceNetworkFetchInputBoundary {
         }
         if skipped > 0 {
             Logger.shared.log(
-                "Service networkFetch option key=\(key) skipped \(skipped) unusable entries; Luna is using the rest instead of refusing the request",
+                "Service networkFetch option key=\(key) skipped \(skipped) unusable entries; Pandora is using the rest instead of refusing the request",
                 type: "Service"
             )
         }
         if refusedByEntryCap > 0 {
             Logger.shared.log(
-                "Service networkFetch option key=\(key) refused \(refusedByEntryCap) entries at cap=maximumSelectorBytes=\(maximumSelectorBytes); those entries were past Luna's per-entry limit, not unusable module data",
+                "Service networkFetch option key=\(key) refused \(refusedByEntryCap) entries at cap=maximumSelectorBytes=\(maximumSelectorBytes); those entries were past Pandora's per-entry limit, not unusable module data",
                 type: "Plugin"
             )
         }
         if refusedByBudget > 0 || droppedByBudget > 0 {
             Logger.shared.log(
-                "Service networkFetch option key=\(key) stopped at cap=maximumSelectorTotalBytes=\(maximumSelectorTotalBytes) kept=\(strings.count) refused=\(refusedByBudget) untried=\(droppedByBudget); the refused entry crossed Luna's budget and the untried ones were never examined",
+                "Service networkFetch option key=\(key) stopped at cap=maximumSelectorTotalBytes=\(maximumSelectorTotalBytes) kept=\(strings.count) refused=\(refusedByBudget) untried=\(droppedByBudget); the refused entry crossed Pandora's budget and the untried ones were never examined",
                 type: "Plugin"
             )
         }
@@ -2260,7 +2260,7 @@ class NetworkFetchMonitor: NSObject, ObservableObject {
                     } else {
                         self.cutoffUrl = nil
                         Logger.shared.log(
-                            "Service browser cutoff matched a URL over cap=maximumRequestURLBytes=\(ServiceBrowserOutputBoundary.maximumRequestURLBytes); Luna reports the match without the URL rather than handing back a stub",
+                            "Service browser cutoff matched a URL over cap=maximumRequestURLBytes=\(ServiceBrowserOutputBoundary.maximumRequestURLBytes); Pandora reports the match without the URL rather than handing back a stub",
                             type: "Plugin"
                         )
                     }

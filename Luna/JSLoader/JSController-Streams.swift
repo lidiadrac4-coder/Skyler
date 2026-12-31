@@ -69,7 +69,7 @@ extension JSController {
         }
         guard data.count <= maximumStreamResultBytes else {
             Logger.shared.log(
-                "Service stream result refused by Luna bytes=\(data.count) cap=maximumStreamResultBytes=\(maximumStreamResultBytes); the whole stream list is discarded, so an empty result here is an Luna limit, not a dead source",
+                "Service stream result refused by Pandora bytes=\(data.count) cap=maximumStreamResultBytes=\(maximumStreamResultBytes); the whole stream list is discarded, so an empty result here is a Pandora limit, not a dead source",
                 type: "Plugin"
             )
             throw ServiceStreamResultBoundaryError.invalidPayload
@@ -87,7 +87,7 @@ extension JSController {
             )
         } catch {
             Logger.shared.log(
-                "Service stream envelope refused by Luna bytes=\(data.count) caps=depth12/tokens400000/values20000/string1MiB; the whole stream list is discarded, so an empty result here is an Luna limit, not a dead source",
+                "Service stream envelope refused by Pandora bytes=\(data.count) caps=depth12/tokens400000/values20000/string1MiB; the whole stream list is discarded, so an empty result here is a Pandora limit, not a dead source",
                 type: "Plugin"
             )
             throw error
@@ -393,7 +393,7 @@ extension JSController {
         }
         if !droppedKeys.isEmpty {
             Logger.shared.log(
-                "Service stream headers dropped by Luna droppedKeys=[\(droppedKeys.sorted().joined(separator: ","))] kept=\(bounded.count) caps=64/128B/8KiB/32KiB; a 401 or 403 on playback after this is Luna's header set, not the source's",
+                "Service stream headers dropped by Pandora droppedKeys=[\(droppedKeys.sorted().joined(separator: ","))] kept=\(bounded.count) caps=64/128B/8KiB/32KiB; a 401 or 403 on playback after this is Pandora's header set, not the source's",
                 type: "Plugin"
             )
         }
@@ -470,19 +470,19 @@ extension JSController {
         let untried = raw - kept - rejected
         if untried > 0 {
             Logger.shared.log(
-                "Service \(label) rows cut by Luna raw=\(raw) kept=\(kept) untried=\(untried) cap=\(limit); Luna stopped at its own cap and never examined those rows",
+                "Service \(label) rows cut by Pandora raw=\(raw) kept=\(kept) untried=\(untried) cap=\(limit); Pandora stopped at its own cap and never examined those rows",
                 type: "Plugin"
             )
         }
         if refusedByValueCap > 0 {
             Logger.shared.log(
-                "Service \(label) rows refused by Luna's value cap raw=\(raw) kept=\(kept) refused=\(refusedByValueCap); those values were past Luna's per-value byte cap, not unusable source data",
+                "Service \(label) rows refused by Pandora's value cap raw=\(raw) kept=\(kept) refused=\(refusedByValueCap); those values were past Pandora's per-value byte cap, not unusable source data",
                 type: "Plugin"
             )
         }
         if rejected > 0 {
             Logger.shared.log(
-                "Service \(label) rows unusable raw=\(raw) kept=\(kept) rejected=\(rejected); Luna could not read a usable value out of those rows",
+                "Service \(label) rows unusable raw=\(raw) kept=\(kept) rejected=\(rejected); Pandora could not read a usable value out of those rows",
                 type: "Plugin"
             )
         }
@@ -500,7 +500,7 @@ extension JSController {
                 signature: "\(field)|\(maximumBytes)"
             ) {
                 Logger.shared.log(
-                    "Service stream value dropped by Luna field=\(field) cap=\(maximumBytes); the field is absent from the stream Luna built, not from the source's result",
+                    "Service stream value dropped by Pandora field=\(field) cap=\(maximumBytes); the field is absent from the stream Pandora built, not from the source's result",
                     type: "Plugin"
                 )
             }
@@ -599,7 +599,7 @@ extension JSController {
                     maximumBytes: Self.maximumStreamResultBytes
                 ) else {
                     Logger.shared.log(
-                        "Service stream payload refused by Luna before parsing cap=maximumStreamResultBytes=\(Self.maximumStreamResultBytes); the result was oversized or not a string, so an empty stream list here is not a dead source",
+                        "Service stream payload refused by Pandora before parsing cap=maximumStreamResultBytes=\(Self.maximumStreamResultBytes); the result was oversized or not a string, so an empty stream list here is not a dead source",
                         type: "Plugin"
                     )
                     finish(emptyResult, "invalid-data")

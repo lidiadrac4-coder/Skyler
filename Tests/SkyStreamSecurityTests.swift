@@ -351,7 +351,7 @@ final class NuvioBoundaryHardeningTests: XCTestCase {
         XCTAssertEqual(
             batch.droppedByBatchBudget,
             0,
-            "no Luna cap engaged, so nothing may be attributed to one"
+            "no Pandora cap engaged, so nothing may be attributed to one"
         )
     }
 
@@ -425,7 +425,7 @@ final class NuvioBoundaryHardeningTests: XCTestCase {
         XCTAssertGreaterThan(
             batch.droppedByBatchBudget,
             0,
-            "tracks cut by Luna's own budget must be counted so they can be attributed to Luna"
+            "tracks cut by Pandora's own budget must be counted so they can be attributed to Pandora"
         )
     }
 
@@ -622,7 +622,7 @@ final class NuvioBoundaryHardeningTests: XCTestCase {
 
     func testProtectedDownloadPlanUsesDirectOSManagedTransport() throws {
         let remote = try XCTUnwrap(URL(string: "https://media.example/movie.mp4?token=secret"))
-        let headers = ["Authorization": "Bearer secret", "User-Agent": "Luna"]
+        let headers = ["Authorization": "Bearer secret", "User-Agent": "Pandora"]
         let plan = NuvioDownloadTransportPlan.directBackgroundAttempt(
             authoritativeURL: remote,
             authoritativeHeaders: headers
@@ -660,7 +660,7 @@ final class NuvioBoundaryHardeningTests: XCTestCase {
             "Authorization": "Bearer secret",
             "Cookie": "session=secret",
             "X-Api-Key": "secret-key",
-            "User-Agent": "Luna",
+            "User-Agent": "Pandora",
             "Accept-Language": "en-US",
             "Referer": "https://provider.example/watch?id=42&token=secret",
             "Origin": "https://provider.example/watch"
@@ -683,7 +683,7 @@ final class NuvioBoundaryHardeningTests: XCTestCase {
         XCTAssertNil(crossOriginHeaders["Authorization"])
         XCTAssertNil(crossOriginHeaders["Cookie"])
         XCTAssertNil(crossOriginHeaders["X-Api-Key"])
-        XCTAssertEqual(crossOriginHeaders["User-Agent"], "Luna")
+        XCTAssertEqual(crossOriginHeaders["User-Agent"], "Pandora")
         XCTAssertEqual(crossOriginHeaders["Accept-Language"], "en-US")
         XCTAssertEqual(crossOriginHeaders["Referer"], "https://provider.example/watch")
         XCTAssertEqual(crossOriginHeaders["Origin"], "https://provider.example")
@@ -2047,13 +2047,13 @@ final class FetchDelegateRedirectHeaderScopingTests: XCTestCase {
         for error in unreachable {
             XCTAssertTrue(
                 NuvioPluginSupport.isUnreachableHostError(error),
-                "A host that will not resolve is the provider's dead endpoint, not an Luna policy block"
+                "A host that will not resolve is the provider's dead endpoint, not a Pandora policy block"
             )
         }
         for error in lunaEnforced {
             XCTAssertFalse(
                 NuvioPluginSupport.isUnreachableHostError(error),
-                "\(error) is a rule Luna chose to enforce and must stay attributed to Luna"
+                "\(error) is a rule Pandora chose to enforce and must stay attributed to Pandora"
             )
         }
     }
@@ -2080,7 +2080,7 @@ final class FetchDelegateRedirectHeaderScopingTests: XCTestCase {
         let destination = try XCTUnwrap(URL(string: "https://cdn.example/next"))
         var request = URLRequest(url: destination)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Luna", forHTTPHeaderField: "User-Agent")
+        request.setValue("Pandora", forHTTPHeaderField: "User-Agent")
         request.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
         request.setValue("session=secret", forHTTPHeaderField: "Cookie")
         request.setValue("private", forHTTPHeaderField: "X-API-Key")
@@ -2092,7 +2092,7 @@ final class FetchDelegateRedirectHeaderScopingTests: XCTestCase {
         )
 
         XCTAssertEqual(scoped.value(forHTTPHeaderField: "Accept"), "application/json")
-        XCTAssertEqual(scoped.value(forHTTPHeaderField: "User-Agent"), "Luna")
+        XCTAssertEqual(scoped.value(forHTTPHeaderField: "User-Agent"), "Pandora")
         XCTAssertNil(scoped.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(scoped.value(forHTTPHeaderField: "Cookie"))
         XCTAssertNil(scoped.value(forHTTPHeaderField: "X-API-Key"))
@@ -2727,7 +2727,7 @@ final class SkyStreamRepositoryEnvelopeSecurityTests: XCTestCase {
             "packageName": "fixture.catalog-budget",
             "name": "Catalog Budget Fixture",
             "version": 1,
-            "authors": ["Luna Tests"],
+            "authors": ["Pandora Tests"],
             "baseUrl": "https://fixture.example",
             "languages": ["en"],
             "categories": ["movie"],
@@ -7283,7 +7283,7 @@ final class SkyStreamPackageValidatorTests: XCTestCase {
             "packageName": packageName,
             "name": "Fixture Plugin",
             "version": version,
-            "authors": ["Luna Tests"],
+            "authors": ["Pandora Tests"],
             "baseUrl": "https://fixture.example",
             "languages": ["en"],
             "categories": ["movie"]

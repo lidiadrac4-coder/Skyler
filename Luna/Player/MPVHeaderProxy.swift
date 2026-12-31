@@ -1803,7 +1803,7 @@ private final class MPVHeaderProxyCore {
     ) {
         let suffix = detail.isEmpty ? "" : " \(detail)"
         Logger.shared.log(
-            "[MPVProxyTrace] stage=refused-by-luna status=\(statusCode) reason=\(reason) subsystem=\(subsystem ?? "unresolved")\(suffix); \(logPrefix) refused this request before contacting the source, so whatever failed here is Luna, not the source",
+            "[MPVProxyTrace] stage=refused-by-luna status=\(statusCode) reason=\(reason) subsystem=\(subsystem ?? "unresolved")\(suffix); \(logPrefix) refused this request before contacting the source, so whatever failed here is Pandora, not the source",
             type: "PlaybackTrace"
         )
         sendSimpleResponse(connection, statusCode: statusCode, body: body)
@@ -5902,7 +5902,7 @@ private final class MPVHeaderProxyCore {
 
         private func logLunaRefusal(_ reason: String, phase: String) {
             Logger.shared.log(
-                "[MPVProxyTrace \(traceID)] stage=refused-by-luna phase=\(phase) req=\(requestSequence) reason=\(reason) session=\(String(sessionId.prefix(8))) target=\(logTarget()); Luna's own proxy refused this request, so a playback failure here is an Luna bound, not a dead source",
+                "[MPVProxyTrace \(traceID)] stage=refused-by-luna phase=\(phase) req=\(requestSequence) reason=\(reason) session=\(String(sessionId.prefix(8))) target=\(logTarget()); Pandora's own proxy refused this request, so a playback failure here is a Pandora bound, not a dead source",
                 type: "PlaybackTrace"
             )
         }

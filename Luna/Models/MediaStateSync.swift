@@ -556,7 +556,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             }
 
             localArchiveUnavailableDetail =
-                "Existing media state became unavailable. Luna will not replace it automatically."
+                "Existing media state became unavailable. Pandora will not replace it automatically."
         case .unavailable(let detail):
             localArchiveUnavailableDetail = detail
         }
@@ -4385,7 +4385,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             return .missing
         } catch {
             return .unavailable(
-                "Existing media state could not be inspected. Luna will retry without replacing it."
+                "Existing media state could not be inspected. Pandora will retry without replacing it."
             )
         }
 
@@ -4396,13 +4396,13 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             )
             guard let value = decodeArchive(data) else {
                 return .unavailable(
-                    "Existing media state is invalid or incompatible. Luna will not overwrite it."
+                    "Existing media state is invalid or incompatible. Pandora will not overwrite it."
                 )
             }
             return .loaded(value)
         } catch {
             return .unavailable(
-                "Existing media state is protected or temporarily unreadable. Luna will retry when data becomes available."
+                "Existing media state is protected or temporarily unreadable. Pandora will retry when data becomes available."
             )
         }
     }

@@ -122,12 +122,12 @@ extension JSController {
         if let envelope = error as? SkyStreamJSONEnvelopeError {
             switch envelope {
             case .excessiveDepth, .excessiveTokens, .excessiveContainerValues, .excessiveTokenBytes:
-                return "the payload failed Luna's own bounds, so this empty result is Luna's doing"
+                return "the payload failed Pandora's own bounds, so this empty result is Pandora's doing"
             case .empty, .malformedStructure:
-                return "the source returned an empty or malformed payload, so this is the source's data, not an Luna cap"
+                return "the source returned an empty or malformed payload, so this is the source's data, not a Pandora cap"
             }
         }
-        return "the source's payload could not be read as a list of objects, so this is the source's data, not an Luna cap"
+        return "the source's payload could not be read as a list of objects, so this is the source's data, not a Pandora cap"
     }
 
     static func logEpisodeRowReduction(
@@ -144,13 +144,13 @@ extension JSController {
             - bounded.episodes.count
         if untried + bounded.lunaRejectedRowCount > 0 {
             Logger.shared.log(
-                "Service episode rows cut by Luna raw=\(bounded.rawCount) kept=\(bounded.episodes.count) untried=\(untried) rejected=\(bounded.lunaRejectedRowCount) caps=maximumEpisodeLinks=\(maximumEpisodeLinks)/href=\(maximumEpisodeHrefBytes)B/episodeNumber=\(maximumEpisodeNumberMagnitude); those rows were lost to Luna's own bounds, not withheld by the source",
+                "Service episode rows cut by Pandora raw=\(bounded.rawCount) kept=\(bounded.episodes.count) untried=\(untried) rejected=\(bounded.lunaRejectedRowCount) caps=maximumEpisodeLinks=\(maximumEpisodeLinks)/href=\(maximumEpisodeHrefBytes)B/episodeNumber=\(maximumEpisodeNumberMagnitude); those rows were lost to Pandora's own bounds, not withheld by the source",
                 type: "Plugin"
             )
         }
         if bounded.unreadableRowCount > 0 {
             Logger.shared.log(
-                "Service episode rows unreadable raw=\(bounded.rawCount) kept=\(bounded.episodes.count) unreadable=\(bounded.unreadableRowCount); those rows carried no usable href, so this is the source's data, not an Luna cap",
+                "Service episode rows unreadable raw=\(bounded.rawCount) kept=\(bounded.episodes.count) unreadable=\(bounded.unreadableRowCount); those rows carried no usable href, so this is the source's data, not a Pandora cap",
                 type: "Plugin"
             )
         }
@@ -162,7 +162,7 @@ extension JSController {
         }
         guard data.count <= maximumDetailResultBytes else {
             Logger.shared.log(
-                "Service detail result refused by Luna bytes=\(data.count) cap=maximumDetailResultBytes=\(maximumDetailResultBytes); the whole detail payload is discarded, so an empty episode list here is an Luna limit, not a dead source",
+                "Service detail result refused by Pandora bytes=\(data.count) cap=maximumDetailResultBytes=\(maximumDetailResultBytes); the whole detail payload is discarded, so an empty episode list here is a Pandora limit, not a dead source",
                 type: "Plugin"
             )
             throw ServiceDetailResultBoundaryError.invalidPayload
@@ -180,7 +180,7 @@ extension JSController {
             )
         } catch {
             Logger.shared.log(
-                "Service detail envelope refused by Luna bytes=\(data.count) caps=depth12/tokens400000/values20000/string1MiB; the whole detail payload is discarded, so an empty episode list here is an Luna limit, not a dead source",
+                "Service detail envelope refused by Pandora bytes=\(data.count) caps=depth12/tokens400000/values20000/string1MiB; the whole detail payload is discarded, so an empty episode list here is a Pandora limit, not a dead source",
                 type: "Plugin"
             )
             throw error
@@ -337,7 +337,7 @@ extension JSController {
                         items = bounded.items
                         if bounded.rawCount > bounded.items.count {
                             Logger.shared.log(
-                                "Service detail items reduced by Luna raw=\(bounded.rawCount) kept=\(bounded.items.count); the missing rows were dropped by Luna, not withheld by the source",
+                                "Service detail items reduced by Pandora raw=\(bounded.rawCount) kept=\(bounded.items.count); the missing rows were dropped by Pandora, not withheld by the source",
                                 type: "Plugin"
                             )
                         }
@@ -350,7 +350,7 @@ extension JSController {
                     }
                 } else {
                     Logger.shared.log(
-                        "Service detail payload refused by Luna before parsing cap=maximumDetailResultBytes=\(Self.maximumDetailResultBytes); the result was oversized or not a string, so an empty detail here is not a dead source",
+                        "Service detail payload refused by Pandora before parsing cap=maximumDetailResultBytes=\(Self.maximumDetailResultBytes); the result was oversized or not a string, so an empty detail here is not a dead source",
                         type: "Plugin"
                     )
                 }
@@ -374,7 +374,7 @@ extension JSController {
                     }
                 } else {
                     Logger.shared.log(
-                        "Service episode payload refused by Luna before parsing cap=maximumDetailResultBytes=\(Self.maximumDetailResultBytes); the result was oversized or not a string, so an empty episode list here is not a dead source",
+                        "Service episode payload refused by Pandora before parsing cap=maximumDetailResultBytes=\(Self.maximumDetailResultBytes); the result was oversized or not a string, so an empty episode list here is not a dead source",
                         type: "Plugin"
                     )
                 }
@@ -498,7 +498,7 @@ extension JSController {
                 } else {
                     episodes = []
                     Logger.shared.log(
-                        "Service episode payload refused by Luna before parsing cap=maximumDetailResultBytes=\(Self.maximumDetailResultBytes); the result was oversized or not a string, so an empty episode list here is not a dead source",
+                        "Service episode payload refused by Pandora before parsing cap=maximumDetailResultBytes=\(Self.maximumDetailResultBytes); the result was oversized or not a string, so an empty episode list here is not a dead source",
                         type: "Plugin"
                     )
                 }

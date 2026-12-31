@@ -116,10 +116,6 @@ final class PlayerSettingsStore: ObservableObject {
         didSet { profileStore.set(showNextEpisodeButton, forKey: "showNextEpisodeButton") }
     }
 
-    @Published var showEpisodeBrowserButton: Bool {
-        didSet { profileStore.set(showEpisodeBrowserButton, forKey: "showEpisodeBrowserButton") }
-    }
-
     @Published var showPlayerServicesButton: Bool {
         didSet { profileStore.set(showPlayerServicesButton, forKey: PlayerServicesButtonSettings.key) }
     }
@@ -321,10 +317,6 @@ final class PlayerSettingsStore: ObservableObject {
     func migrateLegacyKeysIfNeeded() {
         let store = profileStore
 
-        if store.object(forKey: "showEpisodeBrowserButton") == nil {
-            store.set(store.object(forKey: "showVLCEpisodeBrowserButton") as? Bool ?? true, forKey: "showEpisodeBrowserButton")
-        }
-
         _ = Self.migratedBool(store: store, genericKey: "playerBrightnessGestureEnabled", legacyKey: "vlcBrightnessGestureEnabled", defaultValue: false)
         _ = Self.migratedBool(store: store, genericKey: "playerVolumeGestureEnabled", legacyKey: "vlcVolumeGestureEnabled", defaultValue: false)
 
@@ -405,7 +397,6 @@ final class PlayerSettingsStore: ObservableObject {
             self.showNextEpisodeButton = store.bool(forKey: "showNextEpisodeButton")
         }
 
-        self.showEpisodeBrowserButton = Self.resolvedBool(store: store, genericKey: "showEpisodeBrowserButton", legacyKey: "showVLCEpisodeBrowserButton", defaultValue: true)
         self.showPlayerServicesButton = PlayerServicesButtonSettings.isEnabled(defaults: store)
 
         self.showNextEpisodePosterButton = store.bool(forKey: "showNextEpisodePosterButton")
@@ -534,7 +525,6 @@ enum PlayerSettingsSearchTarget: String, Hashable {
     case skip85sFallback
     case alwaysShowSkip85s
     case nextEpisode
-    case episodeBrowserButton
     case showNextEpisodeButton
     case useEpisodePoster
     case skipFillerEpisodes
@@ -717,7 +707,6 @@ enum PlayerSettingsSearchTarget: String, Hashable {
              .alwaysShowSkip85s:
             return "skip"
         case .nextEpisode,
-             .episodeBrowserButton,
              .showNextEpisodeButton,
              .useEpisodePoster,
              .skipFillerEpisodes,
@@ -917,7 +906,7 @@ struct PlayerSettingsView: View {
 #if os(macOS)
                         GlassDetailRow(title: "Media Player") {
                             Picker("", selection: $macExternalPlayer) {
-                                Text("Luna").tag("")
+                                Text("Pandora").tag("")
                                 ForEach(MacExternalPlayerRegistry.shared.installedApplications) { application in
                                     Text(application.name).tag(application.id)
                                 }
@@ -1903,11 +1892,6 @@ private struct PlayerNextEpisodeGroup: View {
                 title: "Autoplay Next Episode",
                 binding: $store.autoplayNextEpisodeEnabled
             )
-#if !os(tvOS)
-            GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Episode Browser Button", binding: $store.showEpisodeBrowserButton)
-                .id(PlayerSettingsSearchTarget.episodeBrowserButton.anchorID)
-#endif
             GlassDivider(leadingInset: 16)
             settingsToggleRow(title: "Show Next Episode Button", binding: $store.showNextEpisodeButton)
                 .id(PlayerSettingsSearchTarget.showNextEpisodeButton.anchorID)
@@ -2477,7 +2461,7 @@ private struct MPVPlayerSettingsPage: View {
         }
 #if os(macOS)
         if UserDefaults.standard.string(forKey: MacExternalPlayerRegistry.selectedBundleIdentifierKey).map(\.isEmpty) == false {
-            return "Set external playback to Luna to use advanced features."
+            return "Set external playback to Pandora to use advanced features."
         }
 #else
         if store.externalPlayer != .none {

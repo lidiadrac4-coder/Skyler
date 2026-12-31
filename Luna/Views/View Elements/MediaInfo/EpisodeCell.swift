@@ -191,7 +191,9 @@ struct EpisodeCell: View {
                     }
                 }
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    // Same gold lining as Stills/Trailers cards
+                    // (accent 0.55, 1pt), at the still's own radius.
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .stroke(
                             KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 1
                         )
@@ -232,11 +234,19 @@ struct EpisodeCell: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(12)
-            .applyLiquidGlassBackground(
-                cornerRadius: 26,
-                fallbackFill: Color.clear,
+            // Real liquid glass (iOS 26 glassEffect, material
+            // fallback below that), clear/uncoloured with the
+            // surface's own gold lining — same approach as the
+            // Settings first-page cards. The previous
+            // applyLiquidGlassBackground(realGlass: false) was the
+            // blur-free flat look. Non-interactive: this is a
+            // scrolling card, not a morphing control.
+            .lunaLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                tint: Color.clear,
                 fallbackMaterial: .ultraThinMaterial,
-                realGlass: false
+                interactive: false,
+                realGlass: true
             )
             .contentShape(Rectangle())
         }
@@ -276,7 +286,7 @@ struct EpisodeCell: View {
                         .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: horizontalCellWidth, height: horizontalImageHeight)))
                         .placeholder {
                             Rectangle()
-                                .fill(Color.gray.opacity(0.3))
+                                .fill(Color.white.opacity(0.08))
                                 .overlay(
                                     Image(systemName: "tv")
                                         .font(.title2)
@@ -287,6 +297,11 @@ struct EpisodeCell: View {
                         .aspectRatio(16/9, contentMode: .fill)
                         .frame(width: horizontalCellWidth, height: horizontalImageHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            // Same gold lining as Stills/Trailers.
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 1)
+                        )
 
                     if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
                         VStack {
@@ -351,13 +366,15 @@ struct EpisodeCell: View {
                         }
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
-                        .applyLiquidGlassBackground(
-                            cornerRadius: 16,
-                            fallbackFill: Color.clear,
+                        // Clear real liquid glass + gold lining,
+                        // matching the episode card; no tint fill.
+                        .lunaLiquidGlass(
+                            in: Capsule(style: .continuous),
+                            tint: Color.clear,
                             fallbackMaterial: .ultraThinMaterial,
-                            realGlass: false
+                            interactive: false,
+                            realGlass: true
                         )
-                        .clipShape(Capsule())
                     }
 
                     if !displayEpisodeTitle.isEmpty {
@@ -376,11 +393,14 @@ struct EpisodeCell: View {
             }
             .frame(width: horizontalCellWidth, height: horizontalCellHeight, alignment: .topLeading)
             .padding(10)
-            .applyLiquidGlassBackground(
-                cornerRadius: 26,
-                fallbackFill: Color.clear,
+            // Real liquid glass, clear/uncoloured, gold lining
+            // (see iPad grid layout); material fallback pre-iOS 26.
+            .lunaLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                tint: Color.clear,
                 fallbackMaterial: .ultraThinMaterial,
-                realGlass: false
+                interactive: false,
+                realGlass: true
             )
             .contentShape(Rectangle())
         }
@@ -427,7 +447,7 @@ struct EpisodeCell: View {
                         .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: isTvOS ? 300 : 120 * iPadScaleSmall, height: isTvOS ? 170 : 68 * iPadScaleSmall)))
                         .placeholder {
                             Rectangle()
-                                .fill(Color.gray.opacity(0.3))
+                                .fill(Color.white.opacity(0.08))
                                 .overlay(
                                     Image(systemName: "tv")
                                         .font(.title2)
@@ -438,6 +458,11 @@ struct EpisodeCell: View {
                         .aspectRatio(16/9, contentMode: .fill)
                         .frame(width: isTvOS ? 300 : 120 * iPadScaleSmall, height: isTvOS ? 170 : 68 * iPadScaleSmall)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            // Same gold lining as Stills/Trailers.
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 1)
+                        )
 
                     if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
                         VStack {
@@ -502,13 +527,15 @@ struct EpisodeCell: View {
                         }
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
-                        .applyLiquidGlassBackground(
-                            cornerRadius: 16,
-                            fallbackFill: Color.clear,
+                        // Clear real liquid glass + gold lining,
+                        // matching the episode card; no tint fill.
+                        .lunaLiquidGlass(
+                            in: Capsule(style: .continuous),
+                            tint: Color.clear,
                             fallbackMaterial: .ultraThinMaterial,
-                            realGlass: false
+                            interactive: false,
+                            realGlass: true
                         )
-                        .clipShape(Capsule())
                     }
 
                     if !displayEpisodeTitle.isEmpty {
@@ -534,14 +561,16 @@ struct EpisodeCell: View {
                 }
             }
             .padding(isTvOS ? 20 : 12)
-            .applyLiquidGlassBackground(
-                cornerRadius: 26,
-                // No glassTint: applyLiquidGlassBackground draws it as an
-                // overlay over the whole cell, which darkened artwork
-                // and text. Tint lives in the glass itself only.
-                fallbackFill: Color.clear,
+            // Real liquid glass, clear/uncoloured: no tint fill
+            // over artwork or text, background stays visible
+            // through the glass, gold lining is the surface's own
+            // (see iPad grid layout); material fallback pre-iOS 26.
+            .lunaLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                tint: Color.clear,
                 fallbackMaterial: .ultraThinMaterial,
-                realGlass: false
+                interactive: false,
+                realGlass: true
             )
             .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
         }

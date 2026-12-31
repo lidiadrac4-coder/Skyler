@@ -72,7 +72,7 @@ final class SideloadingPairingLiveActivity {
             guard let activity else { return }
             let state = ContentState(
                 stage: .code(code),
-                title: "Luna pairing code",
+                title: "Pandora pairing code",
                 detail: "Type this code into the prompt in iOS Settings."
             )
             if #available(iOS 16.2, *) {
@@ -90,7 +90,7 @@ final class SideloadingPairingLiveActivity {
             let state = ContentState(
                 stage: .refused,
                 title: "That code didn't match",
-                detail: "Tap Pair with Luna again in Settings to request a new code."
+                detail: "Tap Pair with Pandora again in Settings to request a new code."
             )
             if #available(iOS 16.2, *) {
                 let content = Self.content(state)
@@ -114,7 +114,7 @@ final class SideloadingPairingLiveActivity {
                 let state = ContentState(
                     stage: .paired,
                     title: "Paired",
-                    detail: "Tap to return to Luna."
+                    detail: "Tap to return to Pandora."
                 )
                 if #available(iOS 16.2, *) {
                     let content = Self.content(state)
@@ -176,7 +176,7 @@ final class SideloadingPairingLiveActivity {
         ContentState(
             stage: .waiting,
             title: "Pair in Settings",
-            detail: "Privacy & Security → Developer Mode → Pair with Luna."
+            detail: "Privacy & Security → Developer Mode → Pair with Pandora."
         )
     }
 }

@@ -114,7 +114,7 @@ extension MediaStateSyncTransport {
             }
         }
         guard !Task.isCancelled else { return }
-        let message = "The remote copy changed repeatedly while Luna was syncing."
+        let message = "The remote copy changed repeatedly while Pandora was syncing."
         Logger.shared.log(
             "MediaStateSync: \(providerDisplayName) abandoned (\(reason)); the remote copy moved under every write",
             type: "CloudSync"
@@ -193,7 +193,7 @@ extension MediaStateSyncTransport {
                     "MediaStateSync: \(providerDisplayName) deferred (\(reason)); the archive refused the merge",
                     type: "CloudSync"
                 )
-                return .failed("Luna could not safely apply the downloaded media state.")
+                return .failed("Pandora could not safely apply the downloaded media state.")
             }
             guard MediaStatePlaybackLeaseLifecyclePolicy.automaticSynchronizationAuthorityIsCurrent(
                 starting: startingPlaybackLease,
@@ -208,7 +208,7 @@ extension MediaStateSyncTransport {
                         type: "Error"
                     )
                     return .failed(
-                        "Luna recovered usable remote media state, but did not overwrite an incomplete remote copy."
+                        "Pandora recovered usable remote media state, but did not overwrite an incomplete remote copy."
                     )
                 }
                 guard !Task.isCancelled,
@@ -627,7 +627,7 @@ private enum MediaStateRemoteBundleError: LocalizedError {
         case .invalid(let reason):
             return "The remote media-state bundle is invalid (\(reason))."
         case .unpublishable(let reason):
-            return "Luna did not upload this device's state because it exceeds the limits every device applies when reading synced data (\(reason))."
+            return "Pandora did not upload this device's state because it exceeds the limits every device applies when reading synced data (\(reason))."
         }
     }
 }

@@ -533,7 +533,7 @@ struct SkyStreamManagerView: View {
                 performInstall(pendingInstall, policy: .normal)
             }
         } message: {
-            Text("This package runs third-party JavaScript and has not completed Luna compatibility testing. Luna will still isolate its storage, filter network access, verify package integrity, and reject non-VOD output.")
+            Text("This package runs third-party JavaScript and has not completed Pandora compatibility testing. Pandora will still isolate its storage, filter network access, verify package integrity, and reject non-VOD output.")
         }
         .alert("Confirm Code Replacement", isPresented: $showReplacementWarning) {
             Button("Cancel", role: .cancel) { pendingReplacement = nil }
@@ -890,7 +890,7 @@ private struct SkyStreamRepositoryDetailView: View {
                 install(installRequest, policy: .normal)
             }
         } message: {
-            Text("This third-party package has not completed Luna compatibility testing. Install only if you trust its source.")
+            Text("This third-party package has not completed Pandora compatibility testing. Install only if you trust its source.")
         }
         .alert("Confirm Code Replacement", isPresented: $showReplacementWarning) {
             Button("Cancel", role: .cancel) { replacementRequest = nil }

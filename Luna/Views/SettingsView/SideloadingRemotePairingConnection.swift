@@ -570,7 +570,7 @@ final class SideloadingRemotePairingConnection: ObservableObject {
                         server.markRouteVerified(transport: .wireGuard, legacy: legacy)
                         return (SideloadingTransportAttempt(
                             kind: .wireGuard,
-                            label: legacy ? "WireGuard Loopback (old Luna profile)" : "WireGuard Loopback",
+                            label: legacy ? "WireGuard Loopback (old Pandora profile)" : "WireGuard Loopback",
                             bindAddress: bindAddress,
                             legacyIdentity: legacy
                         ), nil)
@@ -604,7 +604,7 @@ final class SideloadingRemotePairingConnection: ObservableObject {
         case 1:
             return "traffic to 10.7.0.1 did not return to this iPhone"
         case 2:
-            return "Luna could not run the Loopback route test"
+            return "Pandora could not run the Loopback route test"
         case 3:
             return "the tunnel interface address could not be bound (the tunnel may have dropped)"
         default:
@@ -1041,12 +1041,12 @@ private enum RSDConnectionError: LocalizedError {
     func withRecoveryGuidance() -> RSDConnectionError {
         if isAuthFailure {
             return .core(
-                "luna-auth: \(displayMessage) Recovery: this iPhone did not accept Luna's saved pairing identity, so no fallback was attempted. In Sideloading, forget the on-device pairing file, create it again and finish pairing in iOS Settings (Developer Mode → Pair with Luna), then retry. Do not delete the classic Lockdown record unless you also re-import it."
+                "luna-auth: \(displayMessage) Recovery: this iPhone did not accept Pandora's saved pairing identity, so no fallback was attempted. In Sideloading, forget the on-device pairing file, create it again and finish pairing in iOS Settings (Developer Mode → Pair with Pandora), then retry. Do not delete the classic Lockdown record unless you also re-import it."
             )
         }
         if case .core = self {
             return .core(
-                "luna-handshake: \(displayMessage) Recovery: keep this iPhone unlocked on Wi-Fi with Developer Mode on, toggle the Loopback tunnel off/on (WireGuard or LocalDevVPN — if both are on, turn one off), close other sideloading apps, return to Luna and retry."
+                "luna-handshake: \(displayMessage) Recovery: keep this iPhone unlocked on Wi-Fi with Developer Mode on, toggle the Loopback tunnel off/on (WireGuard or LocalDevVPN — if both are on, turn one off), close other sideloading apps, return to Pandora and retry."
             )
         }
         return self
@@ -1055,17 +1055,17 @@ private enum RSDConnectionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .loopbackRequired:
-            return "Enable the Luna WireGuard Loopback tunnel or LocalDevVPN before testing the native device connection. Join Wi-Fi first (Loopback does not work on cellular or in Airplane Mode), then return to Luna and retry."
+            return "Enable the Pandora WireGuard Loopback tunnel or LocalDevVPN before testing the native device connection. Join Wi-Fi first (Loopback does not work on cellular or in Airplane Mode), then return to Pandora and retry."
         case .pairingFileMissing:
             return "Import a classic Lockdown pairing file or create an on-device RemotePairing file first."
         case .pairingNotCompleted:
-            return "Pairing was not completed, so Luna is not paired in iOS Settings. Create the on-device pairing file again and finish pairing in iOS Settings (Developer Mode → Pair with Luna), or import a classic Lockdown pairing file."
+            return "Pairing was not completed, so Pandora is not paired in iOS Settings. Create the on-device pairing file again and finish pairing in iOS Settings (Developer Mode → Pair with Pandora), or import a classic Lockdown pairing file."
         case .routeVerificationFailed(let summary, let failures):
             let detail = failures.isEmpty ? "" : " Tried: \(failures.joined(separator: "; "))."
-            return "The Loopback tunnel is enabled (\(summary)), but traffic to 10.7.0.1 did not return to this iPhone on any tunnel Luna tried.\(detail) Recovery: 1) Join Wi-Fi (WireGuard Loopback does not work on cellular or in Airplane Mode) and allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network. 2) If both WireGuard Loopback and LocalDevVPN are on, turn one off — Luna tries both, but iOS routing with both up is unreliable. 3) In WireGuard, turn the Loopback tunnel off and on again; if it is an old Luna-Loopback tunnel, delete it and re-import the current profile from Luna\u{2019}s Loopback VPN section (an existing standard Loopback/SideStore tunnel also works). For LocalDevVPN, open it and confirm its tunnel is connected. 4) Close other sideloading apps that may answer Loopback, return to Luna, then retry."
+            return "The Loopback tunnel is enabled (\(summary)), but traffic to 10.7.0.1 did not return to this iPhone on any tunnel Pandora tried.\(detail) Recovery: 1) Join Wi-Fi (WireGuard Loopback does not work on cellular or in Airplane Mode) and allow Pandora under Settings \u{2192} Privacy & Security \u{2192} Local Network. 2) If both WireGuard Loopback and LocalDevVPN are on, turn one off — Pandora tries both, but iOS routing with both up is unreliable. 3) In WireGuard, turn the Loopback tunnel off and on again; if it is an old Pandora-Loopback tunnel, delete it and re-import the current profile from Pandora\u{2019}s Loopback VPN section (an existing standard Loopback tunnel also works). For LocalDevVPN, open it and confirm its tunnel is connected. 4) Close other sideloading apps that may answer Loopback, return to Pandora, then retry."
         case .serviceUnavailable(let operationName, let summary, let failures):
             let detail = failures.isEmpty ? "" : " Tried: \(failures.joined(separator: "; "))."
-            return "The Loopback route to this iPhone works (\(summary)), but the RemotePairing service did not answer for the \(operationName), so nothing was authenticated or installed.\(detail) Recovery: 1) Keep this iPhone unlocked, on Wi-Fi, with Developer Mode on (Settings \u{2192} Privacy & Security \u{2192} Developer Mode); RemotePairing does not run without it. 2) Toggle the Loopback tunnel off/on, and if both WireGuard Loopback and LocalDevVPN are on, turn one off and retry. 3) Allow Luna under Settings \u{2192} Privacy & Security \u{2192} Local Network so it can Bonjour-discover the current RemotePairing port. 4) If it still refuses, restart this iPhone, re-enable one Loopback tunnel, then tap Test authenticated RSD connection before Refresh/Update."
+            return "The Loopback route to this iPhone works (\(summary)), but the RemotePairing service did not answer for the \(operationName), so nothing was authenticated or installed.\(detail) Recovery: 1) Keep this iPhone unlocked, on Wi-Fi, with Developer Mode on (Settings \u{2192} Privacy & Security \u{2192} Developer Mode); RemotePairing does not run without it. 2) Toggle the Loopback tunnel off/on, and if both WireGuard Loopback and LocalDevVPN are on, turn one off and retry. 3) Allow Pandora under Settings \u{2192} Privacy & Security \u{2192} Local Network so it can Bonjour-discover the current RemotePairing port. 4) If it still refuses, restart this iPhone, re-enable one Loopback tunnel, then tap Test authenticated RSD connection before Refresh/Update."
         case .invalidResponse:
             return "The device returned an invalid RSD service list."
         case .core:

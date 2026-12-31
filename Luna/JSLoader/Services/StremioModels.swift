@@ -770,16 +770,16 @@ enum StremioAddonOutcome: Equatable {
             return "No results found"
         case .unplayableOnly(let count):
             return count == 1
-                ? "1 result, but it is a torrent link Luna cannot play"
-                : "\(count) results, but they are torrent links Luna cannot play"
+                ? "1 result, but it is a torrent link Pandora cannot play"
+                : "\(count) results, but they are torrent links Pandora cannot play"
         case .externalOnly(let count):
             return count == 1
-                ? "1 result has no web stream Luna can play"
-                : "\(count) results have no web stream Luna can play"
+                ? "1 result has no web stream Pandora can play"
+                : "\(count) results have no web stream Pandora can play"
         case .addonError:
             return "Addon error"
         case .appFailure(let reason):
-            return "Luna cut this addon's run short (\(reason))"
+            return "Pandora cut this addon's run short (\(reason))"
         }
     }
 
@@ -788,17 +788,17 @@ enum StremioAddonOutcome: Equatable {
         case .results, .noResults:
             return nil
         case .unplayableOnly:
-            return "Luna plays direct links only."
+            return "Pandora plays direct links only."
         case .externalOnly:
-            return "The addon did not provide a direct web destination that Luna can resolve as media."
+            return "The addon did not provide a direct web destination that Pandora can resolve as media."
         case .addonError(let message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? "This addon did not return a usable response." : trimmed
         case .appFailure(let reason):
             let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty
-                ? "Luna stopped this addon's run before it finished. This is Luna, not the addon."
-                : "\(trimmed). This is Luna, not the addon."
+                ? "Pandora stopped this addon's run before it finished. This is Pandora, not the addon."
+                : "\(trimmed). This is Pandora, not the addon."
         }
     }
 
@@ -870,7 +870,7 @@ struct StremioStreamResponse: Codable {
             let truncated = !unreadableRow && !unkeyedContainer.isAtEnd
             if undecodable > 0 || duplicates > 0 || truncated || unreadableRow {
                 Logger.shared.log(
-                    "Stremio stream rows reduced inspected=\(inspected) kept=\(decoded.count) undecodable=\(undecodable) duplicates=\(duplicates) truncated=\(truncated) unreadableTail=\(unreadableRow) cap=streamsPerResponse=\(StremioDecodingLimits.streamsPerResponse); undecodable, duplicate and unreadable rows are the addon's data, truncation is Luna's cap",
+                    "Stremio stream rows reduced inspected=\(inspected) kept=\(decoded.count) undecodable=\(undecodable) duplicates=\(duplicates) truncated=\(truncated) unreadableTail=\(unreadableRow) cap=streamsPerResponse=\(StremioDecodingLimits.streamsPerResponse); undecodable, duplicate and unreadable rows are the addon's data, truncation is Pandora's cap",
                     type: "Stremio"
                 )
             }
@@ -1254,13 +1254,13 @@ struct StremioProxyHeaders: Codable, Hashable {
         let discarded = overBudget + beyondCount
         if !discarded.isEmpty {
             Logger.shared.log(
-                "Stremio proxyHeaders dropped keys=[\(discarded.sorted().joined(separator: ","))] kept=\(bounded.count) cap=64/128B/16KiB; a 403 on playback after this is Luna's header set, not the addon's",
+                "Stremio proxyHeaders dropped keys=[\(discarded.sorted().joined(separator: ","))] kept=\(bounded.count) cap=64/128B/16KiB; a 403 on playback after this is Pandora's header set, not the addon's",
                 type: "Stremio"
             )
         }
         if !unrepresentable.isEmpty {
             Logger.shared.log(
-                "Stremio proxyHeaders skipped unreadable keys=[\(unrepresentable.sorted().joined(separator: ","))] kept=\(bounded.count); those values were not a header string, number or boolean, so this is the addon's data, not an Luna cap",
+                "Stremio proxyHeaders skipped unreadable keys=[\(unrepresentable.sorted().joined(separator: ","))] kept=\(bounded.count); those values were not a header string, number or boolean, so this is the addon's data, not a Pandora cap",
                 type: "Stremio"
             )
         }
@@ -1498,7 +1498,7 @@ enum StremioFieldTruncationLedger {
                     + " kept=\(reduction.kept) undecodable=\(reduction.undecodable)"
                     + " truncated=\(reduction.truncated) unreadableTail=\(reduction.unreadableTail)"
                     + " cap=\(reduction.cap); undecodable and unreadable rows are the addon's data,"
-                    + " truncation is Luna's cap",
+                    + " truncation is Pandora's cap",
                 type: "Stremio"
             )
         }
@@ -1506,35 +1506,35 @@ enum StremioFieldTruncationLedger {
         if extras.proxy > 0 {
             Logger.shared.log(
                 "Stremio stream proxyHeaders failed to decode context=\(context) streams=\(extras.proxy);"
-                    + " the addon supplied a shape Luna could not read, so those streams lost every"
-                    + " proxy header — this is the addon's data, not an Luna cap",
+                    + " the addon supplied a shape Pandora could not read, so those streams lost every"
+                    + " proxy header — this is the addon's data, not a Pandora cap",
                 type: "Stremio"
             )
         }
         if extras.identity > 0 {
             Logger.shared.log(
-                "Stremio identity fields refused by Luna context=\(context) rows=\(extras.identity)"
+                "Stremio identity fields refused by Pandora context=\(context) rows=\(extras.identity)"
                     + " largestBytes=\(extras.identityBytes) cap=\(extras.identityCap); truncating an id"
-                    + " would merge two distinct objects, so Luna discards the value rather than"
+                    + " would merge two distinct objects, so Pandora discards the value rather than"
                     + " shortening it; for a manifest or catalog id that throw discards the whole"
-                    + " object, not just a row — this is Luna's bound, not the addon withholding it",
+                    + " object, not just a row — this is Pandora's bound, not the addon withholding it",
                 type: "Stremio"
             )
         }
         let nulled = tally.nulledSnapshot()
         if nulled.count > 0 {
             Logger.shared.log(
-                "Stremio optional fields nulled by Luna context=\(context) fields=\(nulled.count)"
+                "Stremio optional fields nulled by Pandora context=\(context) fields=\(nulled.count)"
                     + " largestBytes=\(nulled.largestBytes) cap=\(nulled.cap); the addon supplied"
-                    + " those values and Luna's per-field bound removed them, so a stream that"
-                    + " looks unplayable after this may be missing a URL Luna dropped",
+                    + " those values and Pandora's per-field bound removed them, so a stream that"
+                    + " looks unplayable after this may be missing a URL Pandora dropped",
                 type: "Stremio"
             )
         }
         let snapshot = tally.snapshot()
         guard snapshot.count > 0 else { return }
         Logger.shared.log(
-            "Stremio fields truncated by Luna context=\(context) rows=\(snapshot.count)"
+            "Stremio fields truncated by Pandora context=\(context) rows=\(snapshot.count)"
                 + " largestBytes=\(snapshot.largestBytes) cap=\(snapshot.cap); the rows are kept"
                 + " rather than discarding the whole object",
             type: "Stremio"

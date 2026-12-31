@@ -187,7 +187,7 @@ struct LoggerView: View {
                     LunaEmptyState(
                         icon: "doc.text",
                         title: "No logs found",
-                        message: "Logs will appear here as the app records activity."
+                        message: ""
                     )
                     .padding(.top, 32)
                 } else {

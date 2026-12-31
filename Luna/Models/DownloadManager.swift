@@ -534,7 +534,7 @@ private final class NuvioBoundedSubtitleFetch: NSObject, URLSessionDataDelegate,
             case .rejectedContentType:
                 return "The subtitle server returned unsupported content."
             case .responseTooLarge:
-                return "The subtitle exceeded Luna's 5 MB safety limit."
+                return "The subtitle exceeded Pandora's 5 MB safety limit."
             }
         }
     }
@@ -2532,7 +2532,7 @@ final class DownloadManager: NSObject, ObservableObject {
     private func updateMacDownloadActivity() {
         let active = downloads.contains { $0.status == .downloading }
         if active, macDownloadActivity == nil {
-            macDownloadActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Finishing Luna downloads")
+            macDownloadActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Finishing Pandora downloads")
         } else if !active, let activity = macDownloadActivity {
             macDownloadActivity = nil
             ProcessInfo.processInfo.endActivity(activity)
@@ -3683,7 +3683,7 @@ final class DownloadManager: NSObject, ObservableObject {
                     capture.record(url)
                 }
             ) else {
-                return .invalid(reason: "Luna could not create a protected provider validation route.")
+                return .invalid(reason: "Pandora could not create a protected provider validation route.")
             }
             challengeCapture = capture
             validationProxyURL = proxyURL
@@ -3825,7 +3825,7 @@ final class DownloadManager: NSObject, ObservableObject {
             serviceBaseURL = ""
         case .dash:
             return .invalid(
-                reason: "Static DASH downloads need an MPD-aware segment packager and muxer; Luna cannot safely concatenate DASH representations."
+                reason: "Static DASH downloads need an MPD-aware segment packager and muxer; Pandora cannot safely concatenate DASH representations."
             )
         }
 
@@ -6765,7 +6765,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 originalURL: url,
                 effectiveHeaders: effectiveHeaders
             ) else {
-                markFailed(id: item.id, error: "Luna could not create a protected provider download route.")
+                markFailed(id: item.id, error: "Pandora could not create a protected provider download route.")
                 return
             }
             transportPlan = protected.plan

@@ -135,7 +135,6 @@ struct AppHubUpdateNoticeView: View {
                         }
 
                         LunaStaggeredReveal(index: 3, enabled: staggerEnabled) {
-                            GlassSectionFooter("Drag the handle to move it up or down. Nothing else changed — your library, history and sources are where you left them.")
                         }
                     }
                     .padding(.top, 28)
