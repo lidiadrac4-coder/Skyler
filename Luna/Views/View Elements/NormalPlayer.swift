@@ -4528,7 +4528,10 @@ private final class IOSAVPlayerMediaControlsController {
         _ descriptions: [Any]
     ) -> Bool {
         for description in descriptions {
-            guard let description = description as? CMFormatDescription else { continue }
+            // AVFoundation only puts CMFormatDescriptions in this
+            // array; a conditional cast to a CoreFoundation type is
+            // a compile error (always succeeds), so cast directly.
+            let description = description as! CMFormatDescription
             let subtype = CMFormatDescriptionGetMediaSubType(description)
             let fourCC = String(bytes: [
                 UInt8((subtype >> 24) & 0xff), UInt8((subtype >> 16) & 0xff),
