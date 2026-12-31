@@ -596,20 +596,18 @@ struct ProfilesSettingsView: View {
         ScrollView {
             VStack(spacing: 22) {
                 LunaScrollingPageHeading("Profiles")
+                // One subject, one unified card: profile rows and the
+                // Add Profile row together (user, 2026-12-31).
                 GlassSection {
                     VStack(spacing: 0) {
                         ForEach(Array(profileManager.profiles.enumerated()), id: \.element.id) { index, profile in
                             profileRow(profile)
-                            if index < profileManager.profiles.count - 1 {
+                            if index < profileManager.profiles.count - 1 || isAdministrable {
                                 GlassDivider()
                             }
                         }
-                    }
-                }
 
-                if isAdministrable {
-                GlassSection {
-                    VStack(spacing: 0) {
+                        if isAdministrable {
                         Button {
                             isCreatingProfile = true
                         } label: {
@@ -630,9 +628,11 @@ struct ProfilesSettingsView: View {
 #endif
                         .disabled(profileManager.profiles.count >= ProfileManager.maximumProfiles)
                         .opacity(profileManager.profiles.count >= ProfileManager.maximumProfiles ? 0.4 : 1)
+                        }
                     }
                 }
-                } else {
+
+                if !isAdministrable {
                     Text("This is a kids profile, so it cannot add, edit, or remove profiles. Switch to a grown-up profile to make those changes.")
                         .font(.caption)
                         .foregroundColor(.white.opacity(0.55))
@@ -703,6 +703,7 @@ struct ProfilesSettingsView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Profiles")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         .sheet(item: $editingProfile) { profile in
@@ -1054,6 +1055,7 @@ struct ProfileEditorView: View {
             }
             .padding(.bottom, 32)
         }
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .onAppear(perform: loadInitialState)
         .sheet(isPresented: $isSettingPIN) {

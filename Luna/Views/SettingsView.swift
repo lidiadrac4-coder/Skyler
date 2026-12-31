@@ -2051,6 +2051,7 @@ private struct NotificationSettingsView: View {
             }
         }
         .lunaPageTitle("Notifications")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         .alert(item: $notice) { notice in
@@ -2395,6 +2396,7 @@ private struct NotificationHistorySettingsView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Notification Center")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         .toolbar {
@@ -2599,6 +2601,7 @@ private struct NotificationFollowingSettingsView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Following")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         .alert(item: $notice) { notificationSettingsAlert($0) }
@@ -2959,6 +2962,8 @@ private struct TVDiagnosticsView: View {
                 Text("Privacy")
             }
         }
+        .lunaExperimentalSettingsRows()
+        .lunaHideScrollIndicators()
         .lunaPageTitle("Diagnostics")
         .accessibilityIdentifier("tv.settings.diagnostics.screen")
         .lunaDarkToolbar()
@@ -3106,6 +3111,8 @@ struct TVDataSettingsView: View {
                 Text("This removes temporary artwork, metadata, and player files. Your local library is not changed.")
             }
         }
+        .lunaExperimentalSettingsRows()
+        .lunaHideScrollIndicators()
         .lunaPageTitle("Cloud Sync & Cache")
         .accessibilityIdentifier("tv.settings.data.screen")
         .lunaDarkToolbar()
@@ -3299,6 +3306,7 @@ struct LegalNoticeView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Legal & Source")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -3386,6 +3394,7 @@ private struct LunaLicenseAndSourceView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("License & Source")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -3429,6 +3438,7 @@ private struct LegalPrivacyAndTermsView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Privacy & Terms")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -3640,6 +3650,7 @@ private struct OpenSourceLicensesView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("License Documents")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -3734,6 +3745,7 @@ private struct OpenSourceLicenseGroupView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle(group.title)
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -3769,6 +3781,7 @@ private struct OpenSourceLicenseDocumentView: View {
 #endif
         }
         .lunaPageTitle(document.title)
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -3965,6 +3978,7 @@ private struct ThirdPartyAcknowledgementsView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Third-Party Notices")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -4018,6 +4032,7 @@ private struct ThirdPartyAcknowledgementCategoryView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle(title)
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -4239,6 +4254,7 @@ struct ExperimentalCloudSyncView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Cloud Sync")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         .alert(
@@ -4911,12 +4927,7 @@ private struct AnimeFiltersSettingsView: View {
                         .accessibilityIdentifier("settings.contentFilters.hideYaoi")
                         .padding(.horizontal, 18)
                         .padding(.vertical, 14)
-                    }
-                }
-                GlassSectionFooter("Excludes titles whose available metadata identifies them as Hentai, Yuri or Yaoi.")
-                    .padding(.horizontal, 14)
-                GlassSection(header: "Specials & OVAs") {
-                    VStack(spacing: 0) {
+                        GlassDivider(leadingInset: 18)
                         Toggle("Exclude anime Specials and OVAs", isOn: $hideAnimeSpecialsAndOVAs)
                         .onChange(of: hideAnimeSpecialsAndOVAs) { _ in filtersDidChange() }
                         .accessibilityIdentifier("settings.contentFilters.hideAnimeSpecialsOVAs")
@@ -4924,7 +4935,7 @@ private struct AnimeFiltersSettingsView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                GlassSectionFooter("Hides anime catalog entries identified as SPECIAL or OVA by AniList, and removes the separate Specials & OVAs section from anime detail pages. Regular TV episodes remain available.")
+                GlassSectionFooter("Excludes titles whose available metadata identifies them as Hentai, Yuri or Yaoi. Hides anime catalog entries identified as SPECIAL or OVA by AniList, and removes the separate Specials & OVAs section from anime detail pages. Regular TV episodes remain available.")
                     .padding(.horizontal, 14)
             }
             .padding(.vertical, 16)

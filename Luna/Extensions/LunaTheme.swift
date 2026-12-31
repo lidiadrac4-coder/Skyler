@@ -668,30 +668,59 @@ extension View {
             .modifier(LunaNavigationBarTintModifier())
     }
 
+    /// Deeper/deepest Settings pages: every subject-related group of
+    /// rows is ONE unified section card, matching the first Settings
+    /// page (which uses GlassSection cards and is not touched by
+    /// this modifier). Inset-grouped gives each List section its own
+    /// card with rounded outer corners and spacing between subjects;
+    /// the row background is a continuous square glass surface with
+    /// no vertical gap, so rows inside a section read as one card
+    /// divided by hairlines instead of separate pills per row
+    /// (user, 2026-12-31). Gold lining runs down both sides of the
+    /// card; per-row top/bottom strokes would re-split the card.
     @ViewBuilder
     func lunaExperimentalSettingsRows() -> some View {
         #if os(iOS)
         self
-                // Plain style: inset-grouped draws an opaque black
-                // section card over the glass row backgrounds
-                // (screenshots: Extra Source / Age Filters).
-                .listStyle(.plain)
+                .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
-                .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
                 .listRowSeparator(.visible)
                 .listRowSeparatorTint(KitsuneVisualTheme.kitsune.border.opacity(0.28))
                 .listRowBackground(
-                    // One glass layer with its single gold lining;
-                    // no second stroke overlay (silver+gold double
-                    // lining in Extra Source Settings).
                     LunaLiquidGlassSurface(
-                        shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
+                        shape: Rectangle(),
                         tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.30),
+                        showsLining: false,
                         realGlass: true
                     )
-                        .padding(.vertical, 4)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
+                            .frame(width: 0.9)
+                    }
+                    .overlay(alignment: .trailing) {
+                        Rectangle()
+                            .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
+                            .frame(width: 0.9)
+                    }
                 )
+        #else
+        self
+        #endif
+    }
+
+    /// Page-heading row inside a unified-sections List: the heading
+    /// is not a subject section, so it must not get the section
+    /// card background or insets.
+    @ViewBuilder
+    func lunaSettingsHeadingRow() -> some View {
+        #if os(iOS)
+        self
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+            .listRowSeparator(.hidden)
         #else
         self
         #endif

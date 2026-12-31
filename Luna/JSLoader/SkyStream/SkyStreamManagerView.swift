@@ -411,6 +411,7 @@ struct SkyStreamManagerView: View {
         SkyStreamNavigationContainer {
             List {
                 LunaScrollingPageHeading("SkyStream Plugins")
+                    .lunaSettingsHeadingRow()
                 if let notice = manager.lastNoticeMessage {
                     Section {
                         HStack(alignment: .top, spacing: 10) {
@@ -454,7 +455,6 @@ struct SkyStreamManagerView: View {
                     GlassSectionFooter("Enter a user-supplied HTTPS repo.json, plugin-list JSON, or .sky package URL. Luna does not include or recommend a repository.")
                         .listRowBackground(Color.clear)
                 }
-                .listRowBackground(Color.clear)
 
                 if !manager.installedPlugins.isEmpty {
                     Section("Installed Plugins") {
@@ -490,7 +490,6 @@ struct SkyStreamManagerView: View {
                     Button("Done") { dismiss() }
                         .accessibilityIdentifier("tv.skyStream.done")
                 }
-                .lunaExperimentalSettingsRows()
 #endif
             }
             .lunaPageTitle("SkyStream Plugins")
@@ -806,6 +805,7 @@ private struct SkyStreamRepositoryDetailView: View {
     var body: some View {
         List {
             LunaScrollingPageHeading(repository?.name ?? "Repository")
+                .lunaSettingsHeadingRow()
             if let repository {
                 Section {
                     ForEach(filteredPlugins) { entry in
@@ -839,8 +839,10 @@ private struct SkyStreamRepositoryDetailView: View {
                     Text("Removing a repository keeps installed plugins and their settings, but freezes their update provenance.")
                 }
             } else {
-                Text("Repository unavailable")
-                    .foregroundStyle(.secondary)
+                Section {
+                    Text("Repository unavailable")
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .lunaPageTitle(repository?.name ?? "Repository")
@@ -1130,6 +1132,7 @@ struct SkyStreamPluginSettingsView: View {
     var body: some View {
         Form {
             LunaScrollingPageHeading(plugin?.manifest.name ?? "SkyStream Plugin")
+                .lunaSettingsHeadingRow()
             if let plugin {
                 Section("Plugin") {
                     valueRow("Name", plugin.manifest.name)

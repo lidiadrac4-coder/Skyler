@@ -852,6 +852,7 @@ private struct MPVPlayerSkinSettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .lunaPageTitle("Player Skin")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         .onAppear {
@@ -1419,6 +1420,7 @@ struct PlayerSettingsView: View {
             }
         }
         .lunaPageTitle("Media Player")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }
@@ -2435,6 +2437,7 @@ private struct MPVPlayerSettingsPage: View {
             }
         }
         .lunaPageTitle("MPV Player")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }

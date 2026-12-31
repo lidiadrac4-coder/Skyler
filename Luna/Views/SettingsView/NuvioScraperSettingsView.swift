@@ -46,6 +46,7 @@ struct NuvioScraperSettingsView: View {
                 .padding(.bottom, 32)
                 .background(LunaScrollTracker())
             }
+            .lunaHideScrollIndicators()
 #endif
         }
         .lunaPageTitle(scraper.name)
@@ -70,7 +71,6 @@ struct NuvioScraperSettingsView: View {
                 ))
                 .disabled(!canAdminister || manager.scraper(withID: scraper.id)?.manifestEnabled != true)
             }
-            .lunaExperimentalSettingsRows()
             if isLoading {
                 Section { ProgressView("Reading provider settings…") }
             } else if let loadError {
@@ -88,11 +88,11 @@ struct NuvioScraperSettingsView: View {
                     } header: {
                         if let title = group.title { Text(title) }
                     }
-                    .lunaExperimentalSettingsRows()
                     .disabled(!canAdminister)
                 }
             }
         }
+        .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
         .accessibilityIdentifier("tv.nuvio.providerSettings")
     }

@@ -142,6 +142,10 @@ struct MainTabCustomizationView: View {
     var body: some View {
         List {
             LunaScrollingPageHeading("Main Sections")
+                .lunaSettingsHeadingRow()
+            // One subject, one unified section card: the tab rows and
+            // the Hide Downloads toggle together (user, 2026-12-31).
+            // onMove stays on the ForEach, so reordering is unchanged.
             Section {
                 ForEach(configuration.orderedSections) { section in
                     HStack(spacing: 12) {
@@ -157,25 +161,21 @@ struct MainTabCustomizationView: View {
                         .labelsHidden()
                     }
                     .accessibilityIdentifier("settings.tabs.\\(section.rawValue)")
-                    .lunaExperimentalSettingsRows()
                 }
                 .onMove(perform: configuration.move)
-            } footer: {
-                Text("Choose which main sections appear in the tab bar. Drag the handles to change their order. At least one section must remain visible.")
-            }
 
-            Section {
                 Toggle("Hide Downloads Tab When Empty", isOn: $hideDownloadsTabWhenEmpty)
                     .tint(theme.effectiveAccentColor)
-                    .lunaExperimentalSettingsRows()
                     .accessibilityIdentifier("settings.tabs.hideDownloadsWhenEmpty")
                     .onChange(of: hideDownloadsTabWhenEmpty) { _ in
                         configuration.reload()
                     }
             } footer: {
-                Text("Automatically hide Downloads from the tab bar when there are no active or completed downloads.")
+                Text("Choose which main sections appear in the tab bar. Drag the handles to change their order. At least one section must remain visible. Automatically hide Downloads from the tab bar when there are no active or completed downloads.")
             }
         }
+        .lunaExperimentalSettingsRows()
+        .lunaHideScrollIndicators()
         .lunaPageTitle("Main Sections")
         // Plain List painted its opaque system background over the
         // Kitsune backdrop; hide it and put the backdrop behind.

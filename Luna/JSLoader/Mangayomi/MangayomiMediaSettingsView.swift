@@ -11,9 +11,12 @@ struct MangayomiMediaSettingsView: View {
         NavigationView {
             List {
                 LunaScrollingPageHeading("Mangayomi Media")
+                    .lunaSettingsHeadingRow()
                 if !manager.storeIsReadable {
-                    Text("Saved Mangayomi settings could not be read. They have been preserved.")
-                        .foregroundColor(.orange)
+                    Section {
+                        Text("Saved Mangayomi settings could not be read. They have been preserved.")
+                            .foregroundColor(.orange)
+                    }
                 }
                 Section {
                     TextField("Anime repository URL", text: $repositoryURL)
@@ -26,7 +29,6 @@ struct MangayomiMediaSettingsView: View {
                 } footer: {
                     Text("Add a Mangayomi anime index, then install the sources you want to use. Source setup is included in backups; automatic cloud sync is not available yet.")
                 }
-                .lunaExperimentalSettingsRows()
                 Section("Repositories") {
                     ForEach(manager.state.repositories) { repository in
                         NavigationLink {
@@ -46,7 +48,6 @@ struct MangayomiMediaSettingsView: View {
                         }
                     }
                 }
-                .lunaExperimentalSettingsRows()
                 Section("Installed Sources") {
                     ForEach(manager.state.installed) { source in
                         NavigationLink {
@@ -60,9 +61,11 @@ struct MangayomiMediaSettingsView: View {
                         }
                     }
                 }
-                .lunaExperimentalSettingsRows()
-                if let failure { Text(failure).foregroundColor(.orange) }
+                if let failure {
+                    Section { Text(failure).foregroundColor(.orange) }
+                }
             }
+            .lunaExperimentalSettingsRows()
             .lunaSettingsStyle()
             .lunaPageTitle("Mangayomi Media")
             .toolbar {
@@ -102,6 +105,7 @@ private struct MangayomiMediaRepositoryView: View {
     var body: some View {
         List {
             LunaScrollingPageHeading("Anime Sources")
+                .lunaSettingsHeadingRow()
             Section {
                 TextField("Search sources", text: $query)
                 Picker("Language", selection: $language) {
@@ -117,7 +121,6 @@ private struct MangayomiMediaRepositoryView: View {
                     }
                 }
             }
-            .lunaExperimentalSettingsRows()
             Section {
                 ForEach(sources.filter { source in
                     (language == "all" || source.language == language)
@@ -147,9 +150,11 @@ private struct MangayomiMediaRepositoryView: View {
                     }
                 }
             }
-            .lunaExperimentalSettingsRows()
-            if let failure { Text(failure).foregroundColor(.orange) }
+            if let failure {
+                Section { Text(failure).foregroundColor(.orange) }
+            }
         }
+        .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
         .lunaPageTitle("Anime Sources")
         .preferredColorScheme(.dark)
@@ -169,6 +174,7 @@ struct MangayomiMediaSourceView: View {
     var body: some View {
         List {
             LunaScrollingPageHeading(source?.name ?? "Source")
+                .lunaSettingsHeadingRow()
             if let source {
                 Section {
                     Toggle("Enabled", isOn: Binding(get: { self.source?.enabled ?? false }, set: { value in
@@ -183,24 +189,24 @@ struct MangayomiMediaSourceView: View {
                     }
                     .disabled(busy)
                 }
-                .lunaExperimentalSettingsRows()
                 if !schema.isEmpty {
                     Section("Source Preferences") {
                         ForEach(schema.indices, id: \.self) { index in
                             preferenceRow(schema[index])
                         }
                     }
-                    .lunaExperimentalSettingsRows()
                 }
                 Section {
                     Button("Remove Source", role: .destructive) {
                         do { try manager.remove(id: sourceID); dismiss() } catch { failure = error.localizedDescription }
                     }
                 }
-                .lunaExperimentalSettingsRows()
             }
-            if let failure { Text(failure).foregroundColor(.orange) }
+            if let failure {
+                Section { Text(failure).foregroundColor(.orange) }
+            }
         }
+        .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
         .lunaPageTitle(source?.name ?? "Source")
         .preferredColorScheme(.dark)

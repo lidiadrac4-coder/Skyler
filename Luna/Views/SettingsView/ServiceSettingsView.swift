@@ -39,7 +39,6 @@ struct ServiceSettingsView: View {
                 }
             }
             .lunaPageTitle("\(service.metadata.sourceName)")
-            .lunaExperimentalSettingsRows()
             .lunaSettingsStyle()
 #if os(tvOS)
             .lunaDarkToolbar()
@@ -132,6 +131,7 @@ struct ServiceSettingsView: View {
     private var settingsList: some View {
         List {
             LunaScrollingPageHeading("\(service.metadata.sourceName)")
+                .lunaSettingsHeadingRow()
             Section {
                 serviceHeaderView
             }
@@ -173,6 +173,7 @@ struct ServiceSettingsView: View {
             }
 #endif
         }
+        .lunaExperimentalSettingsRows()
     }
 
     @ViewBuilder

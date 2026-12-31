@@ -333,6 +333,7 @@ struct StorageView: View {
             .background(LunaScrollTracker())
         }
         .lunaPageTitle("Storage")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         .toolbar {
@@ -607,6 +608,7 @@ struct DownloadsSettingsView: View {
             .padding(.bottom, 32)
         }
         .lunaPageTitle("Downloads")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
     }

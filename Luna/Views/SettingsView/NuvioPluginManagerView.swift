@@ -42,6 +42,7 @@ struct NuvioPluginManagerView: View {
                     .padding(.bottom, 32)
                     .background(LunaScrollTracker())
                 }
+                .lunaHideScrollIndicators()
 #endif
             }
             .lunaPageTitle("Nuvio Plugins")
@@ -113,7 +114,6 @@ struct NuvioPluginManagerView: View {
                     }
                     .disabled(!canAdminister)
                 }
-                .lunaExperimentalSettingsRows()
             } else {
                 Section("Add Repository") {
                     TextField("Manifest URL", text: $repositoryURL)
@@ -124,7 +124,6 @@ struct NuvioPluginManagerView: View {
                         .disabled(!canAdminister || isInstalling || repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("tv.nuvio.installRepository")
                 }
-                .lunaExperimentalSettingsRows()
             }
             if let progress = manager.installProgress {
                 Section("Installation") {
@@ -134,7 +133,6 @@ struct NuvioPluginManagerView: View {
                         Text("\(progress.completed) of \(progress.total)")
                     }
                 }
-                .lunaExperimentalSettingsRows()
             }
             Section("Installed Repositories") {
                 if manager.repositories.isEmpty {
@@ -151,13 +149,12 @@ struct NuvioPluginManagerView: View {
                     }
                 }
             }
-            .lunaExperimentalSettingsRows()
             Section {
                 Button("Done") { presentationMode.wrappedValue.dismiss() }
                     .accessibilityIdentifier("tv.nuvio.done")
             }
-            .lunaExperimentalSettingsRows()
         }
+        .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
         .accessibilityIdentifier("tv.nuvio.manager")
     }
@@ -502,6 +499,7 @@ struct NuvioRepositoryDetailView: View {
                 .padding(.bottom, 32)
                 .background(LunaScrollTracker())
             }
+            .lunaHideScrollIndicators()
 #endif
         }
         .lunaPageTitle(repository?.displayName ?? "Repository")
@@ -578,7 +576,6 @@ struct NuvioRepositoryDetailView: View {
                     }
                     .disabled(!canAdminister)
                 }
-                .lunaExperimentalSettingsRows()
             }
             Section("Providers") {
                 ForEach(scrapers) { scraper in
@@ -596,8 +593,8 @@ struct NuvioRepositoryDetailView: View {
                     Text(searchText.isEmpty ? "No providers are ready yet. Retry the failed downloads above." : "No providers match your search.")
                 }
             }
-            .lunaExperimentalSettingsRows()
         }
+        .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
         .accessibilityIdentifier("tv.nuvio.repository")
     }

@@ -799,6 +799,7 @@ struct ServicesView: View {
             let autoModeItems = orderedAutoModeListItems(from: unifiedItems)
             List {
                 LunaScrollingPageHeading("Auto Mode")
+                    .lunaSettingsHeadingRow()
                 Section {
                     Toggle("Auto Mode", isOn: administrableBinding($servicesAutoModeEnabled))
                         .id(ServicesSettingsSearchTarget.autoMode.anchorID)
@@ -818,7 +819,6 @@ struct ServicesView: View {
                 } footer: {
                     Text("Auto-Select Episodes also applies when choosing a source manually.")
                 }
-                .lunaExperimentalSettingsRows()
 
                 Section {
                     Toggle("Auto Quality", isOn: autoModeQualityEnabledBinding)
@@ -844,7 +844,6 @@ struct ServicesView: View {
                 } footer: {
                     Text("Turn Auto Quality off when you want to choose stream quality yourself. Error Intelligence skips sources that are known to be unavailable.")
                 }
-                .lunaExperimentalSettingsRows()
                 .disabled(!servicesAutoModeEnabled)
 
                 Section {
@@ -909,9 +908,9 @@ struct ServicesView: View {
                     Text("Auto Mode checks included, enabled sources from top to bottom. Drag to set priority. Include All and Exclude All also update installed sources that are currently disabled on this device, without changing sources that exist only on another platform.")
 #endif
                 }
-                .lunaExperimentalSettingsRows()
                 .disabled(!servicesAutoModeEnabled)
             }
+            .lunaExperimentalSettingsRows()
             .disabled(!isAdministrable)
             .lunaPageTitle("Auto Mode")
             .lunaSettingsStyle()
@@ -945,6 +944,7 @@ struct ServicesView: View {
             let unifiedItemsSnapshot = unifiedItems
             List {
             LunaScrollingPageHeading("Services")
+                .lunaSettingsHeadingRow()
 #if os(tvOS)
             Section("Manage Sources") {
                 if isAdministrable {
@@ -983,19 +983,16 @@ struct ServicesView: View {
                 }
                 .disabled(!isAdministrable)
             }
-            .lunaExperimentalSettingsRows()
 #endif
 
+            // One unified card for the general source settings
+            // (auto-update, Auto Mode, Extra Source Settings);
+            // the installed Sources list below is its own subject.
             Section {
                 Toggle("Auto-Update Sources", isOn: $autoUpdateEnabled)
                     .id(ServicesSettingsSearchTarget.autoUpdateServices.anchorID)
-            } footer: {
-                Text("Automatically check for source updates when the app is opened.")
-            }
-            .lunaExperimentalSettingsRows()
-            .background(LunaScrollTracker())
+                    .background(LunaScrollTracker())
 
-            Section {
                 NavigationLink(isActive: $showAutoModeSettings) {
                     autoModeSettingsView
                 } label: {
@@ -1006,12 +1003,7 @@ struct ServicesView: View {
                             .foregroundColor(.secondary)
                     }
                 }
-            } footer: {
-                Text("Choose how Luna automatically selects sources, episodes, and stream quality.")
-            }
-            .lunaExperimentalSettingsRows()
 
-            Section {
                 NavigationLink(isActive: $showExtraServiceSettings) {
                     ExtraServiceSettingsView(
                         initialSearchTarget: initialSearchTarget,
@@ -1020,13 +1012,13 @@ struct ServicesView: View {
                 } label: {
                     Label("Extra Source Settings", systemImage: "slider.horizontal.3")
                 }
+                .disabled(!isAdministrable)
             } footer: {
-                Text(isAdministrable
-                     ? "Configure the stream list layout, language, quality, and source rules."
-                     : "The stream list layout, language, quality, and source rules. These are shared by everyone on this device, so a kids profile cannot change them. Switch to a grown-up profile to make those changes.")
+                Text("Automatically check for source updates when the app is opened. Choose how Luna automatically selects sources, episodes, and stream quality. "
+                     + (isAdministrable
+                        ? "Configure the stream list layout, language, quality, and source rules."
+                        : "The stream list layout, language, quality, and source rules. These are shared by everyone on this device, so a kids profile cannot change them. Switch to a grown-up profile to make those changes."))
             }
-            .lunaExperimentalSettingsRows()
-            .disabled(!isAdministrable)
 
             Section(header: unifiedSectionHeader) {
                 if !hasAnyInstalledSources {
@@ -1149,8 +1141,8 @@ struct ServicesView: View {
 #endif
                 }
             }
-            .lunaExperimentalSettingsRows()
             }
+            .lunaExperimentalSettingsRows()
             .onAppear {
                 focusInitialSearchTarget(using: scrollProxy)
             }
@@ -1205,7 +1197,6 @@ struct ServicesView: View {
                     EmptyView()
                 }
             }
-            .lunaExperimentalSettingsRows()
             if isAdministrable {
                 Section("Source Order") {
                     Button("Move Up") { moveUnifiedItem(withID: item.id, direction: -1) }
@@ -1213,9 +1204,9 @@ struct ServicesView: View {
                     Button("Move Down") { moveUnifiedItem(withID: item.id, direction: 1) }
                         .disabled(index >= count - 1)
                 }
-                .lunaExperimentalSettingsRows()
             }
         }
+        .lunaExperimentalSettingsRows()
         .lunaPageTitle(item.displayName)
         .lunaSettingsStyle()
         .lunaDarkToolbar()
@@ -2045,6 +2036,7 @@ private struct AddServiceInputModifier: ViewModifier {
                     ProviderNavigationContainer {
                         Form {
                             LunaScrollingPageHeading("Add Service")
+                                .lunaSettingsHeadingRow()
                             Section {
                                 TextField("JSON URL", text: $downloadURL)
                                     .providerUncapitalizedInput()
@@ -2433,6 +2425,7 @@ private struct AddStremioAddonInputModifier: ViewModifier {
                     ProviderNavigationContainer {
                         Form {
                             LunaScrollingPageHeading("Add Stremio Addon")
+                                .lunaSettingsHeadingRow()
                             Section {
                                 TextField("Addon URL", text: $addonURL)
                                     .providerUncapitalizedInput()
@@ -2497,6 +2490,7 @@ private struct ReconfigureStremioAddonModifier: ViewModifier {
                     ProviderNavigationContainer {
                         Form {
                             LunaScrollingPageHeading("Reconfigure Addon")
+                                .lunaSettingsHeadingRow()
                             Section {
                                 TextField("New Addon URL", text: $addonURL)
                                     .providerUncapitalizedInput()

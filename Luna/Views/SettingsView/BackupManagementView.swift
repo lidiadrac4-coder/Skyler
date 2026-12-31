@@ -159,6 +159,7 @@ struct BackupManagementView: View {
             .background(LunaScrollTracker())
         }
         .lunaPageTitle("Backup & Import")
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
         #if !os(tvOS)

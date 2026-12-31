@@ -205,6 +205,7 @@ struct LoggerView: View {
             .background(LunaScrollTracker())
         }
         .lunaPageTitle(NSLocalizedString("Logs", comment: ""))
+        .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
 #if !os(tvOS)

@@ -2496,10 +2496,18 @@ struct BrowseMediaView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     LunaScrollingPageHeading("Filters", horizontalPadding: 0)
-                    filterChipsGrid
+                    // One unified subject card, matching filterPanel
+                    // and the Settings pages (user, 2026-12-31).
+                    GlassSection(header: "\(mediaType.rawValue) Filters") {
+                        filterChipsGrid
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 14)
+                    }
+                    .padding(.horizontal, -14)
                 }
                 .padding()
             }
+            .lunaHideScrollIndicators()
             .lunaNoScrollEdgeBlur()
             .lunaPageTitle("Filters")
             .toolbar {

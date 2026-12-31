@@ -137,21 +137,20 @@ struct AlternativeUIView: View {
     var body: some View {
         List {
             LunaScrollingPageHeading("Appearance")
+                .lunaSettingsHeadingRow()
 #if !os(tvOS)
             customBackgroundSection
-                .lunaExperimentalSettingsRows()
 #endif
 #if os(iOS)
             appIconSection
-                .lunaExperimentalSettingsRows()
 #endif
             performanceSection
-                .lunaExperimentalSettingsRows()
             layoutAndDetailsSection
-                .lunaExperimentalSettingsRows()
             resetSection
-                .lunaExperimentalSettingsRows()
         }
+        // Each subject section is one unified card, like the first
+        // Settings page (user, 2026-12-31).
+        .lunaExperimentalSettingsRows()
         .lunaPageTitle("Appearance")
         .accessibilityIdentifier("tv.settings.appearance.screen")
         .lunaSettingsStyle()
@@ -225,8 +224,8 @@ struct AlternativeUIView: View {
     }
 
 #if os(iOS)
-    /// Bundled Home Screen icon choices. The sleeping fox is Luna's
-    /// primary icon; the other four are alternate icons compiled into
+    /// Bundled Home Screen icon choices. Pandora is Luna's
+    /// primary icon; the other five are alternate icons compiled into
     /// the asset catalog, switched with `setAlternateIconName`.
     private struct LunaAppIconChoice: Identifiable {
         /// Alternate icon name, or nil for the primary icon.
@@ -241,7 +240,8 @@ struct AlternativeUIView: View {
     }
 
     private static let appIconChoices: [LunaAppIconChoice] = [
-        LunaAppIconChoice(alternateName: nil, title: "Sleeping Fox", previewName: "AppIconPreviewSleepingFox"),
+        LunaAppIconChoice(alternateName: nil, title: "Pandora", previewName: "AppIconPreviewPandora"),
+        LunaAppIconChoice(alternateName: "AppIconSleepingFox", title: "Sleeping Fox", previewName: "AppIconPreviewSleepingFox"),
         LunaAppIconChoice(alternateName: "AppIconPagoda", title: "Pagoda", previewName: "AppIconPreviewPagoda"),
         LunaAppIconChoice(alternateName: "AppIconGoldFox", title: "Gold Fox", previewName: "AppIconPreviewGoldFox"),
         LunaAppIconChoice(alternateName: "AppIconBlueFox", title: "Blue Fox", previewName: "AppIconPreviewBlueFox"),
@@ -267,7 +267,7 @@ struct AlternativeUIView: View {
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         } footer: {
             Text(UIApplication.shared.supportsAlternateIcons
-                ? "Sleeping Fox is Luna's main icon. Tap another design to use it on your Home Screen; iOS will ask you to confirm."
+                ? "Pandora is Luna's main icon. Tap another design to use it on your Home Screen; iOS will ask you to confirm."
                 : "This device does not support alternate app icons.")
                 .font(.caption)
                 .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
@@ -579,7 +579,6 @@ struct AlternativeUIView: View {
             NavigationLink {
                 AppearanceSettingsSubpage(title: "Detail Pages", sectionKey: "details", initialSearchTarget: initialSearchTarget) {
                     detailPagesSection
-                        .lunaExperimentalSettingsRows()
                 }
             } label: {
                 appearanceCategoryLabel(
@@ -592,7 +591,6 @@ struct AlternativeUIView: View {
             NavigationLink {
                 AppearanceSettingsSubpage(title: "Library", sectionKey: "library", initialSearchTarget: initialSearchTarget) {
                     librarySection
-                        .lunaExperimentalSettingsRows()
                 }
             } label: {
                 appearanceCategoryLabel(
@@ -605,7 +603,6 @@ struct AlternativeUIView: View {
             NavigationLink {
                 AppearanceSettingsSubpage(title: "Media Detail Layout", sectionKey: "mediaDetailLayout", initialSearchTarget: initialSearchTarget) {
                     mediaDetailSection
-                        .lunaExperimentalSettingsRows()
                 }
             } label: {
                 appearanceCategoryLabel(
@@ -1148,8 +1145,12 @@ private struct AppearanceSettingsSubpage<Content: View>: View {
         ScrollViewReader { scrollProxy in
             List {
                 LunaScrollingPageHeading(title)
+                    .lunaSettingsHeadingRow()
                 content
             }
+            // One unified card per subject section, like the first
+            // Settings page (user, 2026-12-31).
+            .lunaExperimentalSettingsRows()
             .onAppear {
                 AppPerformanceRuntimeContext.shared.setSurface("settings.\(sectionKey)")
                 guard let initialSearchTarget,
