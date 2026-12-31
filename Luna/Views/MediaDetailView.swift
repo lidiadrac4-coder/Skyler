@@ -3894,12 +3894,6 @@ struct MediaDetailContentView: View {
         case .ratingNotes:
             detailUtilityActionsSection
                 .offset(y: CGFloat(usesLandscapeDetailComposition ? landscapeRatingNotesOffset : portraitRatingNotesOffset))
-        } else if !visibleMediaDetailElements.contains(.actions) {
-            HStack {
-                ratingNotesActionButton(diameter: 50, showsLabel: true, cornerRadius: nil)
-                Spacer()
-            }
-            .padding(.horizontal)
         case .episodes:
             episodesSection
                 .id(Self.notificationEpisodesAnchor)
@@ -4309,8 +4303,6 @@ struct MediaDetailContentView: View {
             .background {
                 RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
                     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KitsuneVisualTheme.kitsune.card.opacity(0.55)))
-            } else {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08))
             }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(

@@ -401,8 +401,6 @@ struct StarRatingView: View {
             .foregroundColor(.white)
             .background {
                 LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: Color.clear, realGlass: false)
-            } else {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.2))
             }
 #else
         TextEditor(text: noteBinding)
@@ -412,8 +410,6 @@ struct StarRatingView: View {
             .foregroundColor(.white)
             .background {
                 LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: Color.clear, realGlass: false)
-            } else {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.2))
             }
             .lunaHideScrollBackground()
             .modifier(RatingNotesEditorScrollStabiliser())
