@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       app_name:
-        description: "Display name for this unsigned build. Empty uses IOS_APP_NAME repo variable, then Luna."
+        description: "Display name for this unsigned build. Empty uses IOS_APP_NAME repo variable, then Pandora."
         required: false
         default: ""
       bundle_identifier:
@@ -118,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          APP_NAME="${INPUT_APP_NAME:-Luna}"
+          APP_NAME="${INPUT_APP_NAME:-Pandora}"
           BUNDLE_IDENTIFIER="${INPUT_BUNDLE_IDENTIFIER:-${VARIABLE_BUNDLE_IDENTIFIER:-app.Eclipse.Soupy}}"
           DEVELOPMENT_TEAM="${VARIABLE_DEVELOPMENT_TEAM:-ANMK3Y568U}"
           # One canonical version for this build, used identically as
@@ -586,8 +586,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Stable public asset for installing Luna before Luna is already present.
-      - name: Publish latest unsigned IPA for siboot
+      # Stable public asset for the in-app updater and first install.
+      - name: Publish latest unsigned IPA release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -610,7 +610,7 @@ jobs:
           NOTES="Version: $SIDESTORE_MARKETING_VERSION
           Commit: $GITHUB_SHA
           SHA256: $IPA_SHA256
-          Latest successful unsigned iOS IPA. Install through official siboot in a-Shell mini; siboot signs the IPA locally with your Apple Account. Luna's in-app update checker reads the Version line above."
+          Latest successful unsigned iOS IPA. Pandora refreshes and updates in-app over WireGuard Loopback or LocalDevVPN with a free Apple account. The in-app update checker reads the Version line above."
           # Upload assets BEFORE stamping the new Version into the
           # notes: the in-app checker prompts from the notes, so the
           # version must never advertise an IPA that is not there yet
@@ -621,7 +621,7 @@ jobs:
             gh release upload "$TAG" "$PUBLISH_IPA" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY" --clobber
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luna — Latest Sideload Build" --notes "Publishing the latest unsigned Luna IPA. Assets are uploaded before the version is stamped here." --draft
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pandora — Latest Build" --notes "Publishing the latest unsigned Pandora IPA. Assets are uploaded before the version is stamped here." --draft
             gh release upload "$TAG" "$PUBLISH_IPA" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY" --clobber
           fi
           # Verify both exact asset names are on the release before the
@@ -634,6 +634,6 @@ jobs:
               exit 1
             fi
           done
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES" --draft=false --prerelease=false --latest=true
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Pandora — Latest Build" --notes "$NOTES" --draft=false --latest
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET_NAME"
           cat "$CHECKSUM_PATH"
