@@ -5942,11 +5942,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         speedButton.setImage(nil, for: .normal)
         speedButton.setTitle(text, for: .normal)
         speedButton.accessibilityLabel = "Playback speed, \(text)"
-    } else {
-        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        speedButton.setImage(UIImage(systemName: "hare.fill", withConfiguration: cfg), for: .normal)
-        speedButton.setTitle(nil, for: .normal)
-        speedButton.accessibilityLabel = "Playback speed"
     }
 
     /// Performance gauge reflects the overlay on/off setting:
@@ -5958,9 +5953,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         performanceOverlayButton.tintColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.55)
         performanceOverlayButton.backgroundColor = .clear
         performanceCaptionLabel.textColor = enabled ? kitsuneGold : kitsuneCream.withAlphaComponent(0.9)
-    } else {
-        performanceOverlayButton.tintColor = enabled ? .systemGreen : .white
-        performanceOverlayButton.backgroundColor = .clear
         performanceOverlayButton.accessibilityValue = enabled ? "On" : "Off"
     }
 
@@ -6514,18 +6506,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private func configureSeekButtons() {
         let seconds = Int(playerSeekSeconds.rounded())
-        let cfg = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
-        let backwardImage = UIImage(systemName: "gobackward.\(seconds)", withConfiguration: cfg)
-            ?? UIImage(systemName: "gobackward", withConfiguration: cfg)
-            ?? UIImage(systemName: "backward.fill", withConfiguration: cfg)
-        let forwardImage = UIImage(systemName: "goforward.\(seconds)", withConfiguration: cfg)
-            ?? UIImage(systemName: "goforward", withConfiguration: cfg)
-            ?? UIImage(systemName: "forward.fill", withConfiguration: cfg)
         skipBackwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: false), for: .normal)
         skipForwardButton.setImage(sakuraSkipImage(seconds: seconds, forward: true), for: .normal)
-    } else {
-        skipBackwardButton.setImage(backwardImage, for: .normal)
-        skipForwardButton.setImage(forwardImage, for: .normal)
         skipBackwardButton.accessibilityLabel = "Seek Back \(seconds) Seconds"
         skipForwardButton.accessibilityLabel = "Seek Forward \(seconds) Seconds"
     }
