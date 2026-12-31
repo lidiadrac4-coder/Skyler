@@ -110,7 +110,7 @@ enum AppHubMetrics {
 
     // Glass is translucent, so the handle needs more presence than
     // the old solid white capsule to stay visible over artwork.
-    static let restingOpacity: Double = 0.9
+    static let restingOpacity: Double = 1.0
     static let idleDelay: UInt64 = 4_000_000_000
     static let expandedIdleDelay: UInt64 = 24_000_000_000
 }
@@ -598,7 +598,9 @@ private struct AppHubHandleView: View {
     @State private var beganNotified = false
 
     private var displayedCenterY: CGFloat {
-        heldCenterY ?? baseCenterY
+        // Clamp even the held value: rotating mid-drag otherwise
+        // leaves the handle below the landscape screen.
+        clamped(heldCenterY ?? baseCenterY)
     }
 
     private func clamped(_ y: CGFloat) -> CGFloat {

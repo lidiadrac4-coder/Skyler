@@ -91,7 +91,7 @@ class Logger: @unchecked Sendable {
     }()
     private let maxLogEntries = 1000
     private let maxLogFileBytes = 1_000_000
-    private let noisyTypes: Set<String> = ["AniList", "Tracker", "Progress", "Stream", "General", "Info", "TMDB", "MPV", "Matching", "Performance"]
+    private let noisyTypes: Set<String> = ["AniList", "Tracker", "Progress", "Stream", "General", "Info", "TMDB", "MPV", "Matching", "Performance", "PlaybackTrace", "PiPTrace", "PlaybackBreadcrumb"]
     private let noisyWindowDuration: TimeInterval = 20
     private let noisyTypeBurstLimit = 30
     private let repeatDedupWindow: TimeInterval = 2
@@ -149,7 +149,7 @@ class Logger: @unchecked Sendable {
         logFileURL = documentsURL.appendingPathComponent("player-logs.txt")
         sessionMarkerURL = documentsURL.appendingPathComponent("app-session.marker")
         ensureLogFileExists()
-        logs = loadLogsFromDisk()
+        logs = Self.isEnabled ? loadLogsFromDisk() : []
         detectPreviousUncleanShutdown()
         markSessionRunning()
         installLifecycleHooks()

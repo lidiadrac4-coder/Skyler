@@ -3687,11 +3687,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         // Synchronous persisted breadcrumb: survives a hard crash/close so the
         // last playback stage reached is visible on next launch. Details are
         // the already-redacted summaries (host/ext only, no full URLs).
-        Logger.shared.breadcrumb("[PlaybackTrace \(playbackTraceID)] owner=appPlayer load=\(playbackLoadGeneration) stage=\(stage)\(suffix)")
-        Logger.shared.log(
-            "[PlaybackTrace \(playbackTraceID)] owner=appPlayer load=\(playbackLoadGeneration) stage=\(stage) total=\(String(format: "%.2f", total))s loadTime=\(String(format: "%.2f", load))s delta=\(String(format: "%.2f", delta))s\(suffix)",
-            type: "PlaybackTrace"
-        )
+        // One entry per stage, not two: the synchronous breadcrumb
+        // already persists it; the duplicate PlaybackTrace log was
+        // half the dump volume. Timings ride in the breadcrumb.
+        Logger.shared.breadcrumb("[PlaybackTrace \(playbackTraceID)] owner=appPlayer load=\(playbackLoadGeneration) stage=\(stage) total=\(String(format: "%.2f", total))s loadTime=\(String(format: "%.2f", load))s delta=\(String(format: "%.2f", delta))s\(suffix)")
     }
 
     private func logVLCUI(_ message: String, type: String = "Player") {
@@ -4377,6 +4376,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         isInSizeTransition = true
         sizeTransitionGeneration += 1
         let generation = sizeTransitionGeneration
+        // Rotation's presentation reconfiguration can look like
+        // inline disappearance to AVKit; never auto-start PiP
+        // across it. Re-armed by the configure path after settle.
+        pipController?.setCanStartPictureInPictureAutomaticallyFromInline(false)
         let intentWasPlaying = rendererPlaybackIntentIsPlaying
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
@@ -4404,6 +4407,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                     self.rendererRenderingLayoutDidChange()
                     self.updatePiPButtonVisibility()
                 }
+                self.configureMPVAppExitPictureInPictureAutomation(reason: "size-transition-settled")
                 let deferred = self.deferredUntilSizeTransitionEnds
                 self.deferredUntilSizeTransitionEnds = []
                 deferred.forEach { $0() }
@@ -4469,6 +4473,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #endif
 
     deinit {
+        // Last-resort coverage release: any dismissal path that
+        // bypassed viewDidDisappear must not leave the settings
+        // gear hidden until relaunch.
+        NotificationCenter.default.post(
+            name: .playerInterfaceCoverageDidChange,
+            object: nil,
+            userInfo: PlayerInterfaceCoverageNotification.userInfo(
+                covered: false,
+                playerIdentifier: playerInterfaceCoverageIdentifier,
+                sceneSessionIdentifier: nil
+            )
+        )
         Logger.shared.breadcrumb("PlayerVC deinit entry")
         isClosing = true
         skipDataTask?.cancel()
@@ -5421,6 +5437,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             deferUntilSizeTransitionEnds { [weak self] in
                 self?.dismissAfterPlaybackFailure(report)
             }
+            return
+        }
+        // Revalidate after any deferral: a transient failure
+        // verdict reached during rotation must not close a player
+        // that has since started playing.
+        if playbackDidStart, isRunning, !isClosing {
+            Logger.shared.breadcrumb("PlayerVC dismissAfterPlaybackFailure dropped: playback is running")
             return
         }
         // Mark the close explicitly before dismissing so PiP warmups

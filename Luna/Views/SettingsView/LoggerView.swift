@@ -129,7 +129,12 @@ struct LoggerView: View {
                         Toggle("", isOn: $isLoggerEnabled)
                             .labelsHidden()
                             .onChange(of: isLoggerEnabled) { enabled in
-                                if !enabled { loggerManager.discardVisibleLogs() }
+                                if !enabled {
+                                    loggerManager.discardVisibleLogs()
+                                    // Old entries must not resurrect on
+                                    // re-enable/export: clear memory+disk.
+                                    Task { await Logger.shared.clearLogsAsync() }
+                                }
                             }
                     }
 

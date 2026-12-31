@@ -867,6 +867,15 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     }
 
     deinit {
+        NotificationCenter.default.post(
+            name: .playerInterfaceCoverageDidChange,
+            object: nil,
+            userInfo: PlayerInterfaceCoverageNotification.userInfo(
+                covered: false,
+                playerIdentifier: playerInterfaceCoverageIdentifier,
+                sceneSessionIdentifier: nil
+            )
+        )
         Logger.shared.breadcrumb("NormalPlayer deinit entry playbackDidStart=\(playbackDidStart)")
         // PlaybackCoordinator is @MainActor; deinit is nonisolated. Never trap
         // on assumeIsolated if the last release happens off the main thread.
@@ -950,6 +959,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         isInSizeTransition = true
         sizeTransitionGeneration += 1
         let generation = sizeTransitionGeneration
+        pictureInPictureController?.canStartPictureInPictureAutomaticallyFromInline = false
         let wasPlaying = player?.timeControlStatus == .playing
             || (player?.rate ?? 0) > 0
         coordinator.animate(alongsideTransition: { [weak self] _ in
@@ -975,6 +985,8 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
                         player.pause()
                     }
                 }
+                self.pictureInPictureController?.canStartPictureInPictureAutomaticallyFromInline =
+                    ProfileSettingsStore.active.bool(forKey: "mpvAppExitPictureInPictureEnabled")
                 let deferred = self.deferredUntilSizeTransitionEnds
                 self.deferredUntilSizeTransitionEnds = []
                 deferred.forEach { $0() }
@@ -1138,7 +1150,10 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         _ pictureInPictureController: AVPictureInPictureController
     ) {
         isPictureInPictureActiveOrStarting = true
-        if UIApplication.shared.applicationState == .active,
+        // Never dismiss for a PiP start that rotation triggered:
+        // only a real backgrounding/explicit PiP while settled.
+        if !isInSizeTransition,
+           UIApplication.shared.applicationState == .active,
            presentingViewController != nil {
             dismiss(animated: true)
         }
@@ -1676,6 +1691,10 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
             deferUntilSizeTransitionEnds { [weak self] in
                 self?.dismissAndReportPlaybackFailure(report)
             }
+            return
+        }
+        if playbackDidStart, !hasFinalizedPlaybackSession {
+            Logger.shared.breadcrumb("NormalPlayer dismissAndReportPlaybackFailure dropped: playback started")
             return
         }
         let callback = onPlaybackStartupFailure

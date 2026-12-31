@@ -342,6 +342,11 @@ private let lunaGLBGRA = GLenum(0x80E1)
 /// playback, user 2026-12-31). GL_RGBA8 is the sized equivalent
 /// of the RGBA8888 drawable.
 private let lunaGLRGBA8 = Int32(0x8058)
+/// GL_RGBA8 is invalid on the GLES2 fallback context; keep the
+/// unsized format there.
+private func lunaMPVFBOInternalFormat(for context: EAGLContext) -> Int32 {
+    context.api == .openGLES3 ? lunaGLRGBA8 : Int32(GL_RGBA)
+}
 private let lunaMPVPiPOpenGLFlipY: Int32 = 0
 
 private let lunaMPVGetOpenGLProcAddress: MPVOpenGLGetProcAddress = { _, name in
@@ -588,7 +593,7 @@ private final class MPVPiPBridge {
             buffer,
             nil,
             GLenum(GL_TEXTURE_2D),
-            GLint(GL_RGBA),
+            GLint(lunaMPVFBOInternalFormat(for: glContext)),
             GLsizei(width),
             GLsizei(height),
             lunaGLBGRA,
@@ -641,7 +646,7 @@ private final class MPVPiPBridge {
             fbo: Int32(framebuffer),
             w: Int32(width),
             h: Int32(height),
-            internal_format: lunaGLRGBA8
+            internal_format: lunaMPVFBOInternalFormat(for: glContext)
         )
         var flipY = lunaMPVPiPOpenGLFlipY
         let renderResult = render(&fbo, &flipY)
@@ -1133,7 +1138,9 @@ final class MPVNativeRenderer: PlayerRenderer {
         mpv = handle
 
         setOption(name: "terminal", value: "no")
-        setOption(name: "msg-level", value: "all=warn,cplayer=v,ffmpeg=v,demux=v,stream=v")
+        // Verbose mpv logging only when the user logger is on;
+        // error level stays (failure detection parses log lines).
+        setOption(name: "msg-level", value: Logger.isEnabled ? "all=warn,cplayer=v,ffmpeg=v,demux=v,stream=v" : "all=error")
         setOption(name: "keep-open", value: "yes")
         setOption(name: "idle", value: "yes")
         setOption(name: "vo", value: "libmpv")
@@ -1171,7 +1178,7 @@ final class MPVNativeRenderer: PlayerRenderer {
 
         isRunning = true
         currentMode = .openGL
-        mpv_request_log_messages(handle, "v")
+        mpv_request_log_messages(handle, Logger.isEnabled ? "v" : "error")
         do {
             try createOpenGLRenderContext()
             observeProperties()
@@ -1788,7 +1795,7 @@ final class MPVNativeRenderer: PlayerRenderer {
                 fbo: Int32(framebuffer),
                 w: Int32(glView.drawableWidth),
                 h: Int32(glView.drawableHeight),
-                internal_format: lunaGLRGBA8
+                internal_format: lunaMPVFBOInternalFormat(for: glContext)
             )
             var flipY: Int32 = 1
             _ = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
