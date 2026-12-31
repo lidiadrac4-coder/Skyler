@@ -706,8 +706,8 @@ enum AutoModeMediaTargetToken {
             value(context?.resolvedTMDBSeasonNumber),
             value(context?.resolvedTMDBEpisodeNumber),
             value(context?.animeAbsoluteEpisodeNumber),
-            context?.isSpecial == "special",
-            context?.titleOnlySearch == "title-only"
+            context?.isSpecial == true ? "special" : "regular",
+            context?.titleOnlySearch == true ? "title-only" : "episode-search"
         ].joined(separator: ":")
     }
 }
@@ -2008,7 +2008,8 @@ struct ModulesSearchResultsSheet: View {
                     index: offset,
                     item: item,
                     stremioStreams: visibleStremioStreams(for: addon),
-                    stremioFailureOutcome: outcome?.explainsAnEmptyList == outcome
+                    stremioFailureOutcome: !ServicesStreamAppearanceSettings.hidesAddonMessages()
+                        && outcome?.explainsAnEmptyList == true ? outcome : nil
                 )
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
             case .skyStream(let provider):
@@ -2025,7 +2026,8 @@ struct ModulesSearchResultsSheet: View {
                     item: item,
                     nuvioOptions: visibleNuvioOptions(for: scraper),
                     nuvioIsSearching: nuvioSearchingSourceIds.contains(scraper.id),
-                    nuvioFailureOutcome: outcome?.isFailure == outcome
+                    nuvioFailureOutcome: !ServicesStreamAppearanceSettings.hidesAddonMessages()
+                        && outcome?.isFailure == true ? outcome : nil
                 )
 #endif
             }
@@ -7532,6 +7534,42 @@ struct ModulesSearchResultsSheet: View {
         .listRowBackground(Color.clear)
         .lunaHideListRowSeparator()
         .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+    }
+
+    private func nuvioOutcomeSymbol(_ outcome: NuvioProviderOutcome) -> String {
+        switch outcome {
+        case .results:
+            return "checkmark.circle"
+        case .noResults:
+            return "exclamationmark.triangle"
+        case .unplayableOnly:
+            return "link.circle"
+        case .unsupportedMediaType, .notEnabled, .unresolvedCoordinate:
+            return "minus.circle"
+        case .sourceUnreachable:
+            return "bolt.horizontal.circle"
+        case .needsSetup:
+            return "gearshape"
+        case .providerError:
+            return "exclamationmark.triangle.fill"
+        case .timedOut:
+            return "clock"
+        case .appFailure:
+            return "exclamationmark.octagon.fill"
+        }
+    }
+
+    private func nuvioOutcomeTint(_ outcome: NuvioProviderOutcome) -> Color {
+        switch outcome.blame {
+        case .none:
+            if case .noResults = outcome { return .orange }
+            if case .needsSetup = outcome { return .accentColor }
+            return .gray
+        case .provider:
+            return .orange
+        case .luna:
+            return .red
+        }
     }
 
     @MainActor
