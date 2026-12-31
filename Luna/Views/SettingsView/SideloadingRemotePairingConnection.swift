@@ -349,8 +349,8 @@ final class SideloadingRemotePairingConnection: ObservableObject {
     /// identity rejection or a started operation never downgrades.
     private func performWithFallbacks<T>(
         operationName: String,
-        remote: (@escaping (SideloadingEndpoint) async throws -> T)?,
-        classic: (@escaping (SideloadingEndpoint) async throws -> T)?,
+        remote: ((SideloadingEndpoint) async throws -> T)?,
+        classic: ((SideloadingEndpoint) async throws -> T)?,
         peerAltIRK: Data?,
         progress: @escaping (String) -> Void
     ) async throws -> SideloadingFallbackResult<T> {
