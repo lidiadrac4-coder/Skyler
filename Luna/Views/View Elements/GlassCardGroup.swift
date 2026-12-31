@@ -96,11 +96,57 @@ struct GlassSettingsRow<Trailing: View>: View {
             settingsIcon
 
             Text(title)
-                // Bookmarks / Collections headings use the Pandora
-                // serif, matching the page title above them.
-                .font(KitsuneVisualTheme.kitsune.headingFont(size: 26))
-                .foregroundStyle(
-                    LinearGradient(
+                .font(theme.usesKitsuneTheme
+                    ? KitsuneVisualTheme.kitsune.itemTitleFont
+                    : .body)
+                .foregroundColor(theme.usesKitsuneTheme
+                    ? KitsuneVisualTheme.kitsune.primaryText
+                    : (isTvOS ? Color.primary : .white))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+
+            Spacer()
+            trailing
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, isTvOS ? 14 : 13)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var settingsIcon: some View {
+        if theme.usesKitsuneTheme {
+            KitsuneSettingsIcon(icon: icon)
+        } else {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(iconColor)
+                .frame(width: 32, height: 32)
+                .background(
+                    LunaLiquidGlassSurface(
+                        shape: RoundedRectangle(cornerRadius: 8, style: .continuous),
+                        tint: Color.white.opacity(0.10),
+                        realGlass: true
+                    )
+                )
+        }
+    }
+}
+
+struct LunaSectionHeader: View {
+    let title: String
+    var count: Int? = nil
+    var showsChevron: Bool = false
+    @ObservedObject private var theme = LunaTheme.shared
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(theme.usesKitsuneTheme
+                    ? KitsuneVisualTheme.kitsune.headingFont(size: 26)
+                    : LunaType.sectionHeader)
+                .foregroundStyle(theme.usesKitsuneTheme
+                    ? LinearGradient(
                         colors: [
                             KitsuneVisualTheme.kitsune.primaryText,
                             KitsuneVisualTheme.kitsune.accent
@@ -108,8 +154,13 @@ struct GlassSettingsRow<Trailing: View>: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
+                    : LinearGradient(colors: [.white, .white], startPoint: .top, endPoint: .bottom))
+                .shadow(
+                    color: theme.usesKitsuneTheme ? Color.black.opacity(0.7) : .clear,
+                    radius: 4,
+                    x: 0,
+                    y: 1
                 )
-                .shadow(color: Color.black.opacity(0.7), radius: 4, x: 0, y: 1)
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
 
@@ -119,7 +170,13 @@ struct GlassSettingsRow<Trailing: View>: View {
                     .foregroundColor(.white.opacity(0.6))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(LunaLiquidGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.08), realGlass: true))
+                    .background(
+                        LunaLiquidGlassSurface(
+                            shape: Capsule(),
+                            tint: Color.white.opacity(0.08),
+                            realGlass: true
+                        )
+                    )
             }
 
             Spacer(minLength: 0)
