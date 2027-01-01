@@ -106,6 +106,7 @@ struct AlternativeUIView: View {
             Section {
 #if !os(tvOS)
                 appearanceGroupHeader("Custom Background")
+                    .lunaSettingsCardRow(position: .first)
                 customBackgroundRows
 #endif
                 appearanceGroupHeader("Performance")
@@ -363,6 +364,9 @@ struct AlternativeUIView: View {
             )
             .padding(.vertical, 6)
             .id(AppearanceSettingsSearchTarget.libraryBookmarks.anchorID)
+            // Lone row: gold lining surrounds the whole card,
+            // not a floating pill (repeat 2027-01-01 22:01).
+            .lunaSettingsCardRow(position: .single)
 
 #if os(tvOS)
             settingRow(
@@ -395,6 +399,7 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                 }
             }
+            .lunaSettingsCardRow(position: .last)
     }
 
     /// Gold serif subject heading as a row inside the unified
@@ -410,6 +415,13 @@ struct AlternativeUIView: View {
 
     private var mediaDetailSection: some View {
         Section {
+            // Group heading as a row INSIDE the card (like
+            // Appearance): a List section header here collapsed
+            // the subpage top layout, title overlapping the
+            // status bar and back orb over this heading
+            // (repeat 2027-01-01 21:59 screenshot).
+            appearanceGroupHeader("Media Detail Page")
+                .lunaSettingsCardRow(position: .first)
 #if os(tvOS)
             ForEach(Array(tvMediaDetailElements.enumerated()), id: \.element.id) { index, element in
                 HStack(spacing: 18) {
@@ -477,10 +489,7 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                 }
             }
-        } header: {
-            Text("Media Detail Page")
-                .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+            .lunaSettingsCardRow(position: .last)
         }
         .lunaSettingsCardRow()
         // No editMode on the Section: it collapsed the subpage's
@@ -710,7 +719,11 @@ private struct AppearanceSettingsSubpage<Content: View>: View {
         ScrollViewReader { scrollProxy in
             List {
                 LunaScrollingPageHeading(title)
-                    .padding(.top, 12)
+                    // Clear of the status bar + back orb row:
+                    // with the section header gone this matches
+                    // Library; 12pt let Media Detail Layout's
+                    // title overlap the time (repeat 2027-01-01).
+                    .padding(.top, 28)
                     .lunaSettingsHeadingRow()
                 content
             }

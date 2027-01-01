@@ -275,10 +275,15 @@ struct LunaLiquidGlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let destructive = configuration.role == .destructive
+        // Prominent must stay translucent Pandora glass with gold
+        // text + gold lining, like LunaPandoraGlassButtonStyle:
+        // gold tint at 0.50 rendered as flat beige/cream opaque
+        // buttons (Sideloading Sign in / Create certificate,
+        // repeat 2027-01-01 22:02).
         let tint: Color = destructive
             ? Color.red.opacity(0.32)
             : prominent
-                ? KitsuneVisualTheme.kitsune.accent.opacity(0.50)
+                ? Color(red: 0.10, green: 0.10, blue: 0.30).opacity(0.46)
                 : Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38)
         // Prominent = cream text on 50%-opacity gold glass was
         // effectively invisible (SkyStream/Nuvio/Mangayomi "Done",
@@ -290,7 +295,7 @@ struct LunaLiquidGlassButtonStyle: ButtonStyle {
         let foreground: Color = destructive
             ? Color.red.opacity(0.95)
             : prominent
-                ? Color(red: 0.05, green: 0.05, blue: 0.13)
+                ? KitsuneVisualTheme.kitsune.accent
                 : KitsuneVisualTheme.kitsune.primaryText
         return configuration.label
             // Toolbar Done buttons truncated to "D..." inside the

@@ -181,10 +181,14 @@ struct MainTabCustomizationView: View {
                         .fixedSize(horizontal: true, vertical: false)
                     }
                     .accessibilityIdentifier("settings.tabs.\\(section.rawValue)")
+                    // Gold lining surrounds the whole section:
+                    // first row draws the top edge + corner arcs.
+                    .lunaSettingsCardRow(position: section == configuration.orderedSections.first ? .first : .middle)
                 }
                 .onMove(perform: configuration.move)
 
                 Toggle("Hide Downloads Tab When Empty", isOn: $hideDownloadsTabWhenEmpty)
+                    .lunaSettingsCardRow(position: .last)
                     .tint(theme.effectiveAccentColor)
                     .accessibilityIdentifier("settings.tabs.hideDownloadsWhenEmpty")
                     .onChange(of: hideDownloadsTabWhenEmpty) { _ in

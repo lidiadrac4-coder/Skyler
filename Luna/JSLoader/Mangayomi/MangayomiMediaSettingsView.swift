@@ -21,12 +21,14 @@ struct MangayomiMediaSettingsView: View {
                 }
                 Section {
                     TextField("Anime repository URL", text: $repositoryURL)
+                        .lunaSettingsCardRow(position: .first)
                         .accessibilityIdentifier("mangayomi.repositoryURL")
                     Button(busy ? "Loading…" : "Add Repository") {
                         run { try await manager.addRepository(repositoryURL); repositoryURL = "" }
                     }
                     .buttonStyle(.lunaPandoraSilverGlassProminent)
                     .fixedSize(horizontal: true, vertical: false)
+                    .lunaSettingsCardRow(position: .last)
                     .disabled(busy || repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("mangayomi.addRepository")
                 }
@@ -44,6 +46,7 @@ struct MangayomiMediaSettingsView: View {
                                     .font(.caption).foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                             }
                         }
+                        .lunaSettingsCardRow(position: manager.state.repositories.count == 1 ? .single : repository.url == manager.state.repositories.first?.url ? .first : repository.url == manager.state.repositories.last?.url ? .last : .middle)
                     }
                     .onDelete { offsets in
                         let repositories = offsets.compactMap { manager.state.repositories.indices.contains($0) ? manager.state.repositories[$0] : nil }
@@ -66,6 +69,7 @@ struct MangayomiMediaSettingsView: View {
                                     .font(.caption).foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                             }
                         }
+                        .lunaSettingsCardRow(position: manager.state.installed.count == 1 ? .single : source.id == manager.state.installed.first?.id ? .first : source.id == manager.state.installed.last?.id ? .last : .middle)
                     }
                 }
                 .lunaSettingsCardRow()

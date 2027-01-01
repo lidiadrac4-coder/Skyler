@@ -306,7 +306,7 @@ enum LunaGlassLining {
         }
     }
 
-    var lineWidth: CGFloat { 0.7 }
+    var lineWidth: CGFloat { self == .gold ? 0.9 : 0.7 }
 
     /// Faint inner ring of the round settings icon discs.
     var innerRingColor: Color {
@@ -335,13 +335,16 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Opt a deeper/deepest Settings page (and everything pushed or
-    /// presented from it) into silver-lined Pandora glass. Cards,
-    /// section rows, icon discs, dividers and footers read the
-    /// lining from the environment; headings and icon glyphs stay
-    /// Pandora gold serif.
+    /// Deeper/deepest Settings pages carry the same gold lining
+    /// as the first Settings page and the Anime Filters section
+    /// (user, 2027-01-01 22:01: shown pages had no golden lining
+    /// surrounding their sections, only faint silver side lines;
+    /// the Anime Filters section is perfect). Silver lining is
+    /// kept for posters/Downloads thumbnails only, which draw
+    /// their own gradient and never read this environment value.
+    /// Name kept so existing call sites stay untouched.
     func lunaSilverSettingsLining() -> some View {
-        environment(\.lunaGlassLining, .silver)
+        environment(\.lunaGlassLining, .gold)
     }
 
     /// Real liquid glass with a chosen lining. Gold delegates to
@@ -356,7 +359,7 @@ extension View {
         tint: Color,
         interactive: Bool = false,
         realGlass: Bool = false,
-        lining: LunaGlassLining = .silver,
+        lining: LunaGlassLining = .gold,
         showsLining: Bool = true,
         fallbackSheen: Bool = true
     ) -> some View {
@@ -392,10 +395,10 @@ extension View {
                         .glassEffect(.regular.tint(tint), in: shape)
                 }
             } else {
-                lunaSilverGlassFallback(in: shape, tint: tint, showsLining: showsLining, fallbackSheen: fallbackSheen)
+                lunaSilverGlassFallback(in: shape, tint: tint, lining: lining, showsLining: showsLining, fallbackSheen: fallbackSheen)
             }
 #else
-            lunaSilverGlassFallback(in: shape, tint: tint, showsLining: showsLining, fallbackSheen: fallbackSheen)
+            lunaSilverGlassFallback(in: shape, tint: tint, lining: lining, showsLining: showsLining, fallbackSheen: fallbackSheen)
 #endif
         } else {
             background {
@@ -428,6 +431,7 @@ extension View {
     private func lunaSilverGlassFallback<S: InsettableShape>(
         in shape: S,
         tint: Color,
+        lining: LunaGlassLining,
         showsLining: Bool,
         fallbackSheen: Bool
     ) -> some View {
@@ -452,7 +456,7 @@ extension View {
                 }
                 .overlay {
                     if showsLining {
-                        shape.strokeBorder(LunaGlassLining.silver.gradient, lineWidth: LunaGlassLining.silver.lineWidth)
+                        shape.strokeBorder(lining.gradient, lineWidth: lining.lineWidth)
                     }
                 }
         }
@@ -463,7 +467,7 @@ extension View {
     func lunaPandoraGlassBackground(
         cornerRadius: CGFloat,
         tint: Color = Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
-        lining: LunaGlassLining = .silver,
+        lining: LunaGlassLining = .gold,
         realGlass: Bool = true
     ) -> some View {
         lunaPandoraGlass(
@@ -480,7 +484,7 @@ extension View {
 struct LunaPandoraGlassSurface<S: InsettableShape>: View {
     let shape: S
     var tint: Color
-    var lining: LunaGlassLining = .silver
+    var lining: LunaGlassLining = .gold
     var showsLining: Bool = true
     var interactive: Bool = false
     var realGlass: Bool = false
@@ -521,7 +525,7 @@ struct LunaSettingsSectionHeader: View {
 /// Settings text field with a chosen lining (silver on deeper
 /// pages): translucent indigo real glass, cream text.
 struct LunaPandoraGlassTextFieldStyle: TextFieldStyle {
-    var lining: LunaGlassLining = .silver
+    var lining: LunaGlassLining = .gold
 
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
@@ -551,7 +555,7 @@ struct LunaPandoraGlassTextFieldStyle: TextFieldStyle {
 /// lining is what turns silver on deeper Settings pages.
 struct LunaPandoraGlassButtonStyle: ButtonStyle {
     var prominent: Bool = false
-    var lining: LunaGlassLining = .silver
+    var lining: LunaGlassLining = .gold
 
     func makeBody(configuration: Configuration) -> some View {
         let destructive = configuration.role == .destructive
@@ -593,10 +597,10 @@ struct LunaPandoraGlassButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == LunaPandoraGlassButtonStyle {
     static var lunaPandoraSilverGlass: LunaPandoraGlassButtonStyle {
-        LunaPandoraGlassButtonStyle(lining: .silver)
+        LunaPandoraGlassButtonStyle(lining: .gold)
     }
     static var lunaPandoraSilverGlassProminent: LunaPandoraGlassButtonStyle {
-        LunaPandoraGlassButtonStyle(prominent: true, lining: .silver)
+        LunaPandoraGlassButtonStyle(prominent: true, lining: .gold)
     }
 }
 
@@ -1021,7 +1025,7 @@ extension View {
             .lunaHideScrollIndicators()
             .labelStyle(.lunaPandora)
             .kitsuneToggleStyleIfNeeded()
-            .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .silver))
+            .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .gold))
             .lunaNoScrollEdgeBlur()
             .lunaHideScrollBackground()
             .lunaGradientBackground()
@@ -1081,7 +1085,7 @@ extension View {
     /// the first page and adjacent rows meet with no banding.
     /// Rows are divided by hairline separators only.
     @ViewBuilder
-    func lunaSettingsCardRow() -> some View {
+    func lunaSettingsCardRow(position: LunaSettingsCardPosition = .middle) -> some View {
         #if os(iOS)
         self
             // Zero vertical insets: top/bottom 1pt left backdrop
@@ -1093,7 +1097,7 @@ extension View {
             // perimeter and the internal row dividers. Hide the system
             // separator so it cannot double the hand-drawn glass lining.
             .listRowSeparator(.hidden)
-            .listRowBackground(LunaSettingsCardRowBackground())
+            .listRowBackground(LunaSettingsCardRowBackground(position: position))
         #else
         self
         #endif
@@ -1149,20 +1153,74 @@ extension View {
 /// line between every pair of rows and re-split the card, so
 /// the card's top/bottom edges are defined by the glass edge
 /// itself, divided inside only by hairline separators.
+/// Where a row sits inside its unified List section card, so the
+/// gold lining can surround the whole section (top edge + corner
+/// arcs on the first row, bottom edge + arcs on the last) instead
+/// of running down the sides only. listRowBackground cannot know
+/// a row's position by itself, so call sites pass it; the default
+/// .middle keeps the continuous side lining for sections whose
+/// rows have not been annotated yet.
+enum LunaSettingsCardPosition {
+    case first
+    case middle
+    case last
+    case single
+
+    var drawsTopEdge: Bool { self == .first || self == .single }
+    var drawsBottomEdge: Bool { self == .last || self == .single }
+}
+
+/// Gold outline for one row of a unified section card: continuous
+/// side lines on every row, top/bottom edges with corner arcs
+/// (radius matching GlassCardGroup's 24pt card) only where the
+/// row opens/closes the section, so the lining surrounds the
+/// whole section exactly like the Anime Filters GlassSection
+/// card (user, 2027-01-01 22:01).
+struct LunaSettingsCardOutline: Shape {
+    let position: LunaSettingsCardPosition
+    var cornerRadius: CGFloat = 24
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let r = min(cornerRadius, rect.height / 2, rect.width / 2)
+        // Left side, stopping short of the corner arcs.
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + (position.drawsTopEdge ? r : 0)))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - (position.drawsBottomEdge ? r : 0)))
+        // Right side.
+        path.move(to: CGPoint(x: rect.maxX, y: rect.minY + (position.drawsTopEdge ? r : 0)))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - (position.drawsBottomEdge ? r : 0)))
+        if position.drawsTopEdge {
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY + r))
+            path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r),
+                        radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+            path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+            path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.minY + r),
+                        radius: r, startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
+        }
+        if position.drawsBottomEdge {
+            path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+            path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.maxY - r),
+                        radius: r, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+            path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+            path.addArc(center: CGPoint(x: rect.minX + r, y: rect.maxY - r),
+                        radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        }
+        return path
+    }
+}
+
 struct LunaSettingsCardRowBackground: View {
-    /// Silver on deeper/deepest Settings pages (opted in via
-    /// lunaSilverSettingsLining), gold anywhere else.
+    var position: LunaSettingsCardPosition = .middle
+    /// Gold on deeper/deepest Settings pages and everywhere else
+    /// (user, 2027-01-01 22:01); silver is posters/Downloads only.
     @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
-        // Square glass per row; inset-grouped clipping rounds the
-        // section's outer corners. The lining runs down both
-        // sides only, continuous across rows, with a hairline
-        // divider at each row's bottom. A full per-row outline
-        // (ContainerRelativeShape stroke) re-split the unified
-        // card into outlined pills and made single-row sections
-        // (Library, App Performance Overlay) floating capsules
-        // (repeat, 2027-01-01).
+        // Same real liquid-glass surface as the Anime Filters
+        // section (GlassCardGroup): LunaPandoraGlassSurface,
+        // indigo tint at 0.38, realGlass: true. Square per row
+        // because listRowBackground is row-sized; the gold
+        // outline overlay supplies the section perimeter.
         LunaPandoraGlassSurface(
             shape: Rectangle(),
             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
@@ -1171,21 +1229,20 @@ struct LunaSettingsCardRowBackground: View {
             realGlass: true,
             fallbackSheen: false
         )
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(lining.sideGradient.opacity(0.75))
-                .frame(width: lining.lineWidth)
-        }
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(lining.sideGradient.opacity(0.75))
-                .frame(width: lining.lineWidth)
+        .overlay {
+            LunaSettingsCardOutline(position: position)
+                .stroke(lining.gradient, lineWidth: lining.lineWidth)
+                .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(KitsuneVisualTheme.kitsune.border.opacity(0.28))
-                .frame(height: 0.5)
-                .padding(.horizontal, 18)
+            // Internal hairline divider, as in GlassSection;
+            // the closing row's gold bottom edge replaces it.
+            if !position.drawsBottomEdge {
+                Rectangle()
+                    .fill(lining.gradient.opacity(0.50))
+                    .frame(height: 0.6)
+                    .padding(.horizontal, 18)
+            }
         }
     }
 }

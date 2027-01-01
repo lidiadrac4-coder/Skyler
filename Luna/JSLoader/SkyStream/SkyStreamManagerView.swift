@@ -433,6 +433,7 @@ struct SkyStreamManagerView: View {
 
                 Section {
                     TextField("HTTPS repository or .sky URL", text: $inputURL)
+                        .lunaSettingsCardRow(position: .first)
                         .skyStreamURLInput()
                         .accessibilityIdentifier("tv.skyStream.repositoryURL")
                         .onSubmit(resolveInput)
@@ -446,6 +447,7 @@ struct SkyStreamManagerView: View {
                             }
                         }
                     }
+                    .lunaSettingsCardRow(position: .last)
                     .disabled(!canAdminister || isResolving || inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .buttonStyle(.lunaPandoraSilverGlassProminent)
                     .fixedSize(horizontal: true, vertical: false)
@@ -462,6 +464,7 @@ struct SkyStreamManagerView: View {
                             } label: {
                                 installedPluginLabel(plugin)
                             }
+                            .lunaSettingsCardRow(position: manager.installedPlugins.count == 1 ? .single : plugin.id == manager.installedPlugins.first?.id ? .first : plugin.id == manager.installedPlugins.last?.id ? .last : .middle)
                         }
                     }
                     .lunaSettingsCardRow()
@@ -482,6 +485,7 @@ struct SkyStreamManagerView: View {
                                         .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                                 }
                             }
+                            .lunaSettingsCardRow(position: manager.repositories.count == 1 ? .single : repository.id == manager.repositories.first?.id ? .first : repository.id == manager.repositories.last?.id ? .last : .middle)
                         }
                     }
                     .lunaSettingsCardRow()

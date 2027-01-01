@@ -916,6 +916,7 @@ struct ServicesView: View {
         } label: {
             Label("Enable All Sources", systemImage: "checkmark.circle")
         }
+        .lunaSettingsCardRow(position: .first)
         .disabled(!isAdministrable || !hasDisabledEnableableSource)
 
         Button {
@@ -979,6 +980,7 @@ struct ServicesView: View {
             // the installed Sources list below is its own subject.
             Section {
                 Toggle("Auto-Update Sources", isOn: $autoUpdateEnabled)
+                    .lunaSettingsCardRow(position: .first)
                     .id(ServicesSettingsSearchTarget.autoUpdateServices.anchorID)
 
                 NavigationLink(isActive: $showAutoModeSettings) {
@@ -1001,6 +1003,7 @@ struct ServicesView: View {
                     Label("Extra Source Settings", systemImage: "slider.horizontal.3")
                 }
                 .disabled(!isAdministrable)
+                .lunaSettingsCardRow(position: .last)
             }
             .lunaSettingsCardRow()
 
@@ -1009,6 +1012,7 @@ struct ServicesView: View {
                     Text("No stream sources installed")
                         .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                         .font(.subheadline)
+                        .lunaSettingsCardRow(position: .single)
                 } else {
                     sourceActivationBulkControls
 
@@ -1117,6 +1121,7 @@ struct ServicesView: View {
                         }
 #endif
                         }
+                        .lunaSettingsCardRow(position: index == unifiedItemsSnapshot.count - 1 ? .last : .middle)
                     }
 #if !os(tvOS)
 

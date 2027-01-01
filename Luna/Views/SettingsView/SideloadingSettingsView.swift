@@ -753,7 +753,7 @@ final class SideloadingAppleAccountService: ObservableObject {
             return "Apple refused the verification request itself (HTTP 434) — this does not mean the code was wrong. Tap \u{201C}Send a new code\u{201D} and enter only the newest code."
         }
         if text.contains("20970") {
-            return "Apple rejected the GrandSlam sign-in request (error -20970) before checking your password. Pandora now injects the required Xcode client-app identity headers; this is not a wrong-password error. If this continues on the latest build, export the Logger diagnostics so the rejected request path can be identified."
+            return "Apple sign-in failed (error -20970). This is not a wrong-password error. Try again on the latest build."
         }
         if text.contains("no current certificates")
             || text.contains("matching the provided certificate") {
@@ -2973,6 +2973,52 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         return nil
     }
 
+    /// Inside a URLProtocol the caller's body arrives as
+    /// httpBodyStream with httpBody == nil (URLSession converts
+    /// it before the protocol sees the request). Reading only
+    /// httpBody therefore always saw no body: the capp diagnostic
+    /// logged false regardless of what SideSign sent, the
+    /// 0cae972 capp injection never ran, and forwarding the
+    /// mutable copy without reconstructing the body risked
+    /// sending an empty plist — GrandSlam then names no client
+    /// app and answers -20970 before checking the password
+    /// (repeat, 2027-01-01 22:03). Drain the stream once and
+    /// reattach it as httpBody so the exact bytes SideSign built
+    /// (cpd.capp, SRP values, anisette fields) reach Apple.
+    private static func reconstructedBody(from request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 8192)
+        while true {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read > 0 {
+                data.append(buffer, count: read)
+            } else {
+                break
+            }
+        }
+        return data.isEmpty ? nil : data
+    }
+
+    /// GrandSlam operation name (init/complete/apptokens) is a
+    /// fixed protocol word, safe to log; never log values.
+    private static func grandSlamOperation(in body: Data?) -> String {
+        guard let body,
+              let propertyList = try? PropertyListSerialization.propertyList(
+                from: body, options: [], format: nil
+              ),
+              let root = propertyList as? [String: Any],
+              let requestPayload = root["Request"] as? [String: Any],
+              let operation = requestPayload["o"] as? String,
+              ["init", "complete", "apptokens"].contains(operation) else {
+            return "none"
+        }
+        return operation
+    }
+
     override func startLoading() {
         guard let url = request.url, let tier = Self.tier(for: url),
               let mutable = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest else {
@@ -2982,6 +3028,17 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         // The marker (a request property, never sent on the wire)
         // stops the inner session's request re-entering here.
         URLProtocol.setProperty(true, forKey: Self.marker, in: mutable)
+        // Reattach the body for BOTH tiers before anything reads
+        // or forwards it (developer-services POSTs — fetchTeams,
+        // fetchAccount, certificate/profile — had the same
+        // body-loss exposure). GETs stay bodyless.
+        if mutable.httpBody == nil,
+           let body = Self.reconstructedBody(from: request) {
+            mutable.httpBody = body
+            mutable.httpBodyStream = nil
+            mutable.setValue(String(body.count),
+                             forHTTPHeaderField: "Content-Length")
+        }
         if tier == .grandSlam {
             mutable.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
             mutable.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
@@ -2999,25 +3056,32 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         if tier == .grandSlam {
             // Apple's current GrandSlam edge requires the client-app
             // identity in BOTH the HTTP headers and Request.cpd.capp.
-            // SideSign's request builder can omit capp on SRP init even
-            // when the Xcode headers are present, which produces -20970.
-            // Add the fixed Xcode value to the plist body before sending.
-            if let body = mutable.httpBody {
+            // The pinned SideSign already sends capp="Xcode"; this
+            // is a backstop scoped to GsService2 (init/complete/
+            // apptokens) only, preserving every other cpd key.
+            // Lookup/provisioning/2FA bodies have no cpd and must
+            // not gain one. Now that the body is reconstructed
+            // above, this actually runs (0cae972 read httpBody
+            // directly and was a no-op inside URLProtocol).
+            if url.path == "/grandslam/GsService2",
+               let body = mutable.httpBody {
                 var format = PropertyListSerialization.PropertyListFormat.binary
                 if var root = (try? PropertyListSerialization.propertyList(
                     from: body, options: [], format: &format
-                )) as? [String: Any] {
-                    var requestPayload = root["Request"] as? [String: Any] ?? [:]
+                )) as? [String: Any],
+                   var requestPayload = root["Request"] as? [String: Any] {
                     var clientPayload = requestPayload["cpd"] as? [String: Any] ?? [:]
-                    clientPayload["capp"] = "Xcode"
-                    requestPayload["cpd"] = clientPayload
-                    root["Request"] = requestPayload
-                    if let updatedBody = try? PropertyListSerialization.data(
-                        fromPropertyList: root, format: format, options: 0
-                    ) {
-                        mutable.httpBody = updatedBody
-                        mutable.setValue(String(updatedBody.count),
-                                         forHTTPHeaderField: "Content-Length")
+                    if clientPayload["capp"] as? String != "Xcode" {
+                        clientPayload["capp"] = "Xcode"
+                        requestPayload["cpd"] = clientPayload
+                        root["Request"] = requestPayload
+                        if let updatedBody = try? PropertyListSerialization.data(
+                            fromPropertyList: root, format: format, options: 0
+                        ) {
+                            mutable.httpBody = updatedBody
+                            mutable.setValue(String(updatedBody.count),
+                                             forHTTPHeaderField: "Content-Length")
+                        }
                     }
                 }
             }
@@ -3029,7 +3093,7 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
             let hasSerial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO") != nil
             let hasXcodeCapp = Self.hasXcodeClientAppPayload(in: mutable as URLRequest)
             Logger.shared.breadcrumb(
-                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "Xcode") bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.apple.dt.Xcode") appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") == "com.apple.gs.xcode.auth") xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial) cappXcode=\(hasXcodeCapp)"
+                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) operation=\(Self.grandSlamOperation(in: mutable.httpBody)) bodyBytes=\(mutable.httpBody?.count ?? 0) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "Xcode") bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.apple.dt.Xcode") appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") == "com.apple.gs.xcode.auth") xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial) cappXcode=\(hasXcodeCapp)"
             )
         }
         let serial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO")?
