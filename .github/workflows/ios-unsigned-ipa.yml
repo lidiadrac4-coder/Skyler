@@ -219,7 +219,7 @@ jobs:
         id: resolve-swift-packages
         timeout-minutes: 65
         env:
-          MPVKIT_SOURCE_REVISION: bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d
+          MPVKIT_SOURCE_REVISION: d02f660776809dd702eb79acaf930701716b9b10
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
@@ -254,7 +254,7 @@ jobs:
             -skipMacroValidation
 
           echo "SOURCE_PACKAGES_DIR=$SOURCE_PACKAGES_DIR" >> "$GITHUB_ENV"
-          echo "Using upstream MPVKit $MPVKIT_SOURCE_REVISION"
+          echo "Using the MPVKit-S fork $MPVKIT_SOURCE_REVISION"
 
       # Persist package checkouts before compilation. This also survives a later
       # archive failure, so dependency downloads are not repeated on every retry.
@@ -318,7 +318,7 @@ jobs:
 
           ARCHIVE_PATH="$RUNNER_TEMP/$APP_NAME.xcarchive"
           DERIVED_DATA_PATH="$RUNNER_TEMP/DerivedData"
-          MPVKIT_SOURCE_REVISION="bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d"
+          MPVKIT_SOURCE_REVISION="d02f660776809dd702eb79acaf930701716b9b10"
 
           rm -rf "$ARCHIVE_PATH"
           mkdir -p "$DERIVED_DATA_PATH"
