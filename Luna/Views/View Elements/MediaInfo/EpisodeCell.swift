@@ -213,9 +213,9 @@ struct EpisodeCell: View {
                     }
                 }
                 .overlay(
-                    // Subtle silver outline around each episode still.
+                    // Gold outline around each episode still.
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(LunaGlassLining.silver.gradient, lineWidth: 0.7)
+                        .stroke(LunaGlassLining.gold.gradient, lineWidth: 0.7)
                 )
                 .shadow(color: .black.opacity(0.26), radius: 8, x: 0, y: 4)
 
@@ -272,7 +272,7 @@ struct EpisodeCell: View {
                 tint: Color.clear,
                 interactive: false,
                 realGlass: true,
-                lining: .silver
+                lining: .gold
             )
             .contentShape(Rectangle())
         }
@@ -326,7 +326,7 @@ struct EpisodeCell: View {
                         .overlay(
                             // Subtle silver outline around each episode still.
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(LunaGlassLining.silver.gradient, lineWidth: 0.7)
+                                .stroke(LunaGlassLining.gold.gradient, lineWidth: 0.7)
                         )
 
                     if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
@@ -394,7 +394,7 @@ struct EpisodeCell: View {
                         }
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
-                        // Keep the runtime badge neutral; episode-card lining is silver.
+                        // Keep the runtime badge neutral; episode-card lining is gold.
                         .lunaLiquidGlass(
                             in: Capsule(style: .continuous),
                             tint: Color.clear,
@@ -422,7 +422,7 @@ struct EpisodeCell: View {
             }
             .frame(width: horizontalCellWidth, height: horizontalCellHeight, alignment: .topLeading)
             .padding(10)
-            // Each episode is an independent clear-glass card with a silver lining.
+            // Each episode is an independent clear-glass card with its own gold lining.
             .lunaPandoraGlass(
                 in: RoundedRectangle(cornerRadius: 26, style: .continuous),
                 tint: Color.clear,
@@ -556,7 +556,7 @@ struct EpisodeCell: View {
                     .fill(Color.black.opacity(0.28))
                     .overlay {
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .strokeBorder(LunaGlassLining.silver.gradient, lineWidth: 0.7)
+                            .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.7)
                     }
             }
         }
