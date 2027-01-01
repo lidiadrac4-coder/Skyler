@@ -484,11 +484,11 @@ struct EpisodeCell: View {
                         .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                         .frame(width: isTvOS ? 84 : 56, height: isTvOS ? 84 : 56)
                         .background {
-                            LunaLiquidGlassSurface(
-                                shape: Circle(),
-                                tint: Color.clear,
-                                interactive: false
-                            )
+                            Circle()
+                                .fill(Color.white.opacity(0.065))
+                                .overlay {
+                                    Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
+                                }
                         }
                     if isDownloaded {
                         Image(systemName: "arrow.down.circle.fill")
@@ -543,27 +543,26 @@ struct EpisodeCell: View {
                     .offset(x: 1)
                     .frame(width: isTvOS ? 72 : 50, height: isTvOS ? 72 : 50)
                     .background {
-                        LunaLiquidGlassSurface(
-                            shape: Circle(),
-                            tint: Color.clear,
-                            interactive: true
-                        )
+                        Circle()
+                            .fill(Color.white.opacity(0.075))
+                            .overlay {
+                                Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+                            }
                     }
                     .accessibilityHidden(true)
             }
             .padding(isTvOS ? 24 : 18)
-            // Real liquid glass, clear/uncoloured: no tint fill
-            // over artwork or text, background stays visible
-            // through the glass, gold lining is the surface's own
-            // (see iPad grid layout); material fallback pre-iOS 26.
-            .lunaLiquidGlass(
-                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
-                tint: Color.clear,
-                fallbackMaterial: .ultraThinMaterial,
-                interactive: false,
-                realGlass: true
-            )
-            .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
+            // Keep the scrolling list lightweight: real-time glass
+            // effects on every episode row caused avoidable GPU compositing
+            // work while scrolling long seasons.
+            .background {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color.black.opacity(0.28))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.8)
+                    }
+            }
         }
         .modifier(EpisodePlayButtonModifier())
 #if os(tvOS)
