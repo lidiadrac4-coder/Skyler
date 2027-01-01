@@ -2197,6 +2197,7 @@ final class MPVNativeRenderer: PlayerRenderer {
             let activeAudioOutput = getStringProperty(handle: handle, name: "current-ao") ?? "unavailable"
             let activeAudioCodec = getStringProperty(handle: handle, name: "audio-codec-name") ?? "unavailable"
             logMPV("[MPVAudio] codec=\(activeAudioCodec) activeAO=\(activeAudioOutput) preferredOrder=\(PlaybackAudioOutputPolicy.driverList)")
+        }
         logTrackSummaryIfChanged(reason: "file-loaded")
         startForegroundDisplayLink(reason: "file-loaded")
         if let initialSeek = pendingInitialSeek {
