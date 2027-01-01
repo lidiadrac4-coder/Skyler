@@ -184,7 +184,6 @@ struct SettingsView: View {
             .init(id: "notification-access", title: "Notification Access", location: "Notifications > Access", icon: "bell.fill", color: .orange, keywords: ["permission", "allowed", "denied", "iOS settings"], action: .destination(.notificationsTarget(.access))),
             .init(id: "episode-reminder-timing", title: "Episode Reminder Timing", location: "Notifications > Timing", icon: "clock.badge", color: .orange, keywords: ["airtime", "before", "episode alert"], action: .destination(.notificationsTarget(.timing))),
             .init(id: "notification-center-history", title: "Notification Center", location: "Notifications > Manage", icon: "bell.and.waves.left.and.right.fill", color: .orange, keywords: ["history", "recent alerts", "delivered", "opened"], action: .destination(.notificationHistory)),
-            .init(id: "notification-following", title: "Following", location: "Notifications > Manage", icon: "bell.badge", color: .orange, keywords: ["followed shows", "episodes", "automatic reminders", "subscriptions"], action: .destination(.notificationFollowing)),
             .init(id: "services-auto-update", title: "Auto-Update Sources", location: "Services", icon: "arrow.triangle.2.circlepath", color: .mint, keywords: ["service updates", "auto-update services", "update sources", "startup"], action: .destination(.servicesTarget(.autoUpdateServices))),
             .init(id: "remember-playback-choice", title: "Remember Last Choice per Show", location: "Services > Auto Mode", icon: "clock.arrow.circlepath", color: .purple, keywords: ["last source", "last stream", "last search result"], action: .destination(.servicesTarget(.autoMode))),
             .init(id: "services-auto-mode", title: "Auto Mode", location: "Services", icon: "wand.and.stars", color: .indigo, keywords: ["automatic source", "source order", "auto download"], action: .destination(.servicesTarget(.autoMode))),
@@ -2238,18 +2237,6 @@ private struct NotificationSettingsView: View {
                     .accessibilityValue(notificationHistorySummary)
 
                     GlassDivider()
-
-                    NavigationLink(destination: searchableDestination(NotificationFollowingSettingsView())) {
-                        notificationManagementRow(
-                            icon: "bell.badge",
-                            color: .purple,
-                            title: "Following",
-                            summary: followingSummary
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Following")
-                    .accessibilityValue(followingSummary)
 
                 }
             }
