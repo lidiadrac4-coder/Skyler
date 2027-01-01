@@ -1421,7 +1421,7 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
 
     #if os(iOS) || os(tvOS)
     func testTrueHDUsesLosslessDecodeInsteadOfUnsupportedCoreAudioBitstream() throws {
-        let suite = "Pandora.TrueHD.CoreAudio.\\(UUID().uuidString)"
+        let suite = "Pandora.TrueHD.CoreAudio.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "mpvDolbyAtmosEnabled")
