@@ -1098,6 +1098,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #else
         let r = MPVNativeRenderer(displayLayer: displayLayer)
         r.delegate = self
+        r.contentIsAnimation = isAnimationContent()
         return r
 #endif
     }()
@@ -6639,6 +6640,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                    render.width > diag.sourceSize.width + 1 {
                     resolutionText += " \u{2192} \(Int(render.width.rounded()))\u{00D7}\(Int(render.height.rounded()))"
                 }
+#else
+                if let render = mpvRenderer?.legacyUpscaledRenderSize,
+                   render.width > diag.sourceSize.width + 1 {
+                    resolutionText += " \u{2192} \(Int(render.width.rounded()))\u{00D7}\(Int(render.height.rounded()))"
+                }
 #endif
             }
             if let fps = diag.framesPerSecond, fps.isFinite, fps > 0 {
@@ -6682,6 +6688,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             text.append(NSAttributedString(string: "\n"))
             text.append(metalPerformanceOverlayRow(label: "Upscale", value: upscaling.summary, valueColor: upscalingColor))
         }
+
+#if !(os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE)
+        if let legacy = mpvRenderer {
+            text.append(NSAttributedString(string: "\n"))
+            text.append(metalPerformanceOverlayRow(label: "Upscale", value: legacy.legacyUpscalingSummary, valueColor: .white))
+        }
+#endif
 
         if let neural = metalPerformanceNeuralUpscalerStatus() {
             text.append(NSAttributedString(string: "\n"))
@@ -8096,6 +8109,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
 
             self.gpuMPVRenderer?.contentIsAnimation = self.isAnimationContent()
+#else
+            self.mpvRenderer?.contentIsAnimation = self.isAnimationContent()
 #endif
             self.originalTMDBSeasonNumber = request.originalTMDBSeasonNumber
             self.originalTMDBEpisodeNumber = request.originalTMDBEpisodeNumber

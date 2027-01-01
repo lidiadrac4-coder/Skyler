@@ -378,6 +378,9 @@ private let lunaMPVGetOpenGLProcAddress: MPVOpenGLGetProcAddress = { _, name in
 private struct LunaMPVOpenGLInitParams {
     var get_proc_address: MPVOpenGLGetProcAddress?
     var get_proc_address_ctx: UnsafeMutableRawPointer?
+    // Third C field (extra_exts); omitting it made mpv read
+    // uninitialized memory past the struct.
+    var extra_exts: UnsafePointer<CChar>? = nil
 }
 
 private struct LunaMPVOpenGLFBO {
@@ -994,6 +997,17 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var isPaused = true
     private var isLoading = false
     private var isPausedForCache = false
+    /// Anime/animation content follows the anime upscaling
+    /// setting; everything else follows TV & Movies.
+    var contentIsAnimation = false {
+        didSet {
+            guard contentIsAnimation != oldValue, isRunning else { return }
+            applyLegacyUpscaling()
+        }
+    }
+    private var lastLegacyUpscalingSignature = ""
+    private var hasLoggedFirstFrame = false
+
     private var isRunning = false
     private var isStopping = false
     private var isReadyToSeek = false
@@ -1203,7 +1217,14 @@ final class MPVNativeRenderer: PlayerRenderer {
         }
         setOption(name: "demuxer-thread", value: "yes")
         setOption(name: "cache", value: "yes")
-        setOption(name: "cache-pause-wait", value: "5")
+        // Tell mpv this is OpenGL ES so it picks ES-valid texture
+        // formats instead of desktop-GL assumptions.
+        setOption(name: "opengl-es", value: "yes")
+        setOption(name: "fbo-format", value: "rgba8")
+        // 5s of cache before first frame made slow hosts feel
+        // hung (15s load, user 2027-01-01); 2s still protects
+        // against immediate rebuffering.
+        setOption(name: "cache-pause-wait", value: "2")
         setOption(name: "demuxer-max-bytes", value: "80M")
         setOption(name: "demuxer-readahead-secs", value: "10")
         setOption(name: "video-sync", value: "audio")
@@ -1236,7 +1257,8 @@ final class MPVNativeRenderer: PlayerRenderer {
             observeProperties()
             installWakeupHandler()
             ensureAudioSessionActive()
-            logMPV("start completed mode=openGL hwdec=videotoolbox-copy dr=no softwareFallback=no quality=default cachePauseWait=5s nativeScale=\(String(format: "%.2f", glView.contentScaleFactor))")
+            applyLegacyUpscaling()
+            logMPV("start completed mode=openGL hwdec=videotoolbox-copy dr=no softwareFallback=no cachePauseWait=2s nativeScale=\(String(format: "%.2f", glView.contentScaleFactor))")
             scheduleRender()
         } catch {
             logMPV("start failed after mpv_initialize: \(error)")
@@ -1299,6 +1321,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     }
 
     func load(url: URL, with preset: PlayerPreset, headers: [String: String]? = nil) {
+        hasLoggedFirstFrame = false
         currentPreset = preset
         currentURL = url
         currentHeaders = headers
@@ -2043,6 +2066,10 @@ final class MPVNativeRenderer: PlayerRenderer {
             )
             var flipY: Int32 = 1
             _ = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
+            if !hasLoggedFirstFrame {
+                hasLoggedFirstFrame = true
+                logMPV("first foreground frame rendered glHidden=\(glView.isHidden) drawable=\(glView.drawableWidth)x\(glView.drawableHeight)")
+            }
         }
 
         if updateFlags > 0 {
@@ -2311,6 +2338,7 @@ final class MPVNativeRenderer: PlayerRenderer {
         updateVideoSize(width: Int(width), height: Int(height))
         let cachedVideoSize = currentVideoSize()
         logMPV("video state width=\(width) height=\(height) cached=\(String(format: "%.0fx%.0f", cachedVideoSize.width, cachedVideoSize.height)) glBounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight)")
+        applyLegacyUpscaling()
         if width <= 0 || height <= 0 {
             restoreSelectedVideoTrack(reason: "zero-video-size-\(currentMode)")
         }
@@ -2510,6 +2538,100 @@ final class MPVNativeRenderer: PlayerRenderer {
         if status < 0 {
             logMPV("failed to set property \(name)=\(redactIfSensitive(name: name, value: value)) status=\(status)")
         }
+    }
+
+    /// Upscaling for the shipping OpenGL renderer (the gpu-next
+    /// bridge is not compiled in): per-category target (anime /
+    /// TV & movies, both default 4K), ArtCNN for animation and
+    /// FSR for live action via the bundled licensed shaders,
+    /// Lanczos scalers, deband, and additional enhancement
+    /// (antiring + tuned deband). Render target stays
+    /// panel-capped; already-4K and HDR>1080p sources skip the
+    /// shader; serious/critical thermal pressure steps down.
+    var legacyUpscalingSummary: String {
+        let mode = contentIsAnimation
+            ? Settings.shared.mpvAnimeUpscalingMode
+            : Settings.shared.mpvLiveUpscalingMode
+        if mode == .off { return "Off" }
+        let neural = legacyNeuralUpscaler(mode: mode)
+        let category = contentIsAnimation ? "Anime" : "TV & Movies"
+        return neural == .off
+            ? "\(category) \(mode.displayName) · Lanczos"
+            : "\(category) \(mode.displayName) · \(neural.displayName)"
+    }
+
+    var legacyUpscaledRenderSize: CGSize? {
+        let size = currentVideoSize()
+        guard size.width > 0, size.height > 0,
+              glView.drawableWidth > 0, glView.drawableHeight > 0 else { return nil }
+        let scale = min(
+            Double(glView.drawableWidth) / Double(size.width),
+            Double(glView.drawableHeight) / Double(size.height)
+        )
+        guard scale > 1.0 else { return nil }
+        return CGSize(
+            width: (Double(size.width) * scale).rounded(),
+            height: (Double(size.height) * scale).rounded()
+        )
+    }
+
+    private func legacyNeuralUpscaler(mode: MPVUpscalingMode) -> MPVNeuralUpscaler {
+        let size = currentVideoSize()
+        if lastKnownOverlayIsHDR, size.height > 1080 { return .off }
+        let thermal = ProcessInfo.processInfo.thermalState
+        return MPVScalerPolicy.eligibleInlineNeuralUpscaler(
+            selected: Settings.shared.mpvNeuralUpscaler,
+            mode: mode,
+            isAnimation: contentIsAnimation,
+            supportsConvolutional: MPVUserShaderLibrary.supportsConvolutionalUpscalers,
+            isLowHeat: false,
+            isThermallyReduced: thermal == .serious || thermal == .critical,
+            sourceHeight: Int(size.height.rounded())
+        )
+    }
+
+    func applyLegacyUpscaling() {
+        guard isRunning, let handle = mpv else { return }
+        let mode = contentIsAnimation
+            ? Settings.shared.mpvAnimeUpscalingMode
+            : Settings.shared.mpvLiveUpscalingMode
+        let size = currentVideoSize()
+        let neural = legacyNeuralUpscaler(mode: mode)
+        let scalers = MPVScalerPolicy.inlineScalers(
+            mode: mode,
+            neuralActive: neural != .off,
+            isPad: UIDevice.current.userInterfaceIdiom == .pad,
+            isLowHeat: false,
+            sourceHeight: Int(size.height.rounded())
+        )
+        let thermal = ProcessInfo.processInfo.thermalState
+        let enhancement = Settings.shared.mpvAdditionalUpscalingEnabled
+            && scalers.qualityScaling
+            && thermal != .serious && thermal != .critical
+        let shaderPath = MPVUserShaderLibrary.shaderPath(for: neural)
+        let signature = "\(mode.rawValue)/\(contentIsAnimation)/\(scalers.scale)/\(scalers.cscale)/\(scalers.deband)/\(enhancement)/\(shaderPath ?? "none")/\(Int(size.height.rounded()))"
+        guard signature != lastLegacyUpscalingSignature else { return }
+        lastLegacyUpscalingSignature = signature
+        let quality = scalers.qualityScaling ? "yes" : "no"
+        setProperty(name: "scale", value: scalers.scale)
+        setProperty(name: "cscale", value: scalers.cscale)
+        setProperty(name: "dscale", value: scalers.dscale)
+        setProperty(name: "deband", value: scalers.deband)
+        setProperty(name: "sigmoid-upscaling", value: quality)
+        setProperty(name: "correct-downscaling", value: quality)
+        setProperty(name: "linear-downscaling", value: quality)
+        setProperty(name: "scale-antiring", value: enhancement ? "0.8" : "0")
+        setProperty(name: "cscale-antiring", value: enhancement ? "0.8" : "0")
+        setProperty(name: "deband-iterations", value: enhancement ? "2" : "1")
+        setProperty(name: "deband-threshold", value: enhancement ? "48" : "32")
+        setProperty(name: "deband-range", value: enhancement ? "20" : "16")
+        setProperty(name: "deband-grain", value: enhancement ? "8" : "0")
+        if let shaderPath {
+            command(handle, ["change-list", "glsl-shaders", "set", shaderPath])
+        } else {
+            command(handle, ["change-list", "glsl-shaders", "clr", ""])
+        }
+        logMPV("upscaling category=\(contentIsAnimation ? "anime" : "live") mode=\(mode.rawValue) neural=\(neural.rawValue) scale=\(scalers.scale) cscale=\(scalers.cscale) deband=\(scalers.deband) enhance=\(enhancement) src=\(Int(size.width.rounded()))x\(Int(size.height.rounded()))")
     }
 
     private func clearProperty(name: String) {
