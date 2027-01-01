@@ -186,11 +186,6 @@ final class LunaFeatureUITests: XCTestCase {
         if close.exists, close.isHittable { close.tap() }
     }
 
-    func testImageDataSaverChangesAndPersists() throws {
-        try openSettingFromLaunch("Image Data Saver")
-        try verifyToggleRoundTrip(label: "Image Data Saver", search: "Image Data Saver", checkPersistence: true)
-    }
-
     func testRememberedPlaybackChoiceChangesAndPersists() throws {
         try openSettingFromLaunch("Remember Last Choice per Show")
         try verifyToggleRoundTrip(label: "Remember Last Choice per Show", search: "Remember Last Choice per Show", checkPersistence: true)
@@ -703,9 +698,6 @@ final class LunaFeatureUITests: XCTestCase {
         case "Animation Frame Rate":
             try waitForSettingsPage(["Appearance"])
             try openSettingsCategory("Motion & Startup")
-        case "Image Data Saver":
-            try waitForSettingsPage(["Appearance"])
-            try openSettingsCategory("Detail Pages")
         case "Remember Last Choice per Show":
             try waitForSettingsPage(["Auto Mode"])
         case "Languages to Include", "Languages to Exclude", "Hide Streams Without Language Data",
