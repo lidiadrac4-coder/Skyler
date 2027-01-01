@@ -2941,10 +2941,8 @@ struct MediaDetailContentView: View {
         // the model layout wins over those settings.
         VStack(alignment: .center, spacing: isTvOS ? 22 : (usesWideDetailLayout ? 15 : 12)) {
             kitsuneOrnamentDivider
-            titleText
-                .padding(.horizontal, isTvOS ? 80 : 24)
+            pandoraTitleMetadataSection
             if shouldShowHeroDetails {
-                pandoraMetadataSection
                 pandoraTaglineSection
             }
 
@@ -3065,6 +3063,44 @@ struct MediaDetailContentView: View {
         .accessibilityLabel(searchResult.displayTitle)
     }
 
+    /// The title and its metadata share one continuous gold-framed
+    /// dark liquid-glass panel.
+    @ViewBuilder
+    private var pandoraTitleMetadataSection: some View {
+        VStack(spacing: isTvOS ? 14 : 8) {
+            titleText
+                .padding(.horizontal, isTvOS ? 46 : 14)
+            if shouldShowHeroDetails {
+                pandoraMetadataSection
+            }
+        }
+        .padding(.horizontal, isTvOS ? 34 : 18)
+        .padding(.vertical, isTvOS ? 20 : 15)
+        .lunaLiquidGlass(
+            in: RoundedRectangle(cornerRadius: isTvOS ? 22 : 18, style: .continuous),
+            tint: pandoraDarkGlassTint,
+            interactive: false,
+            realGlass: true
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: isTvOS ? 22 : 18, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            kitsuneGold.opacity(0.98),
+                            kitsuneGold.opacity(0.62),
+                            kitsuneGold.opacity(0.86)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.25
+                )
+        }
+        .padding(.horizontal, 12)
+        .shadow(color: .black.opacity(0.70), radius: 8, x: 0, y: 3)
+    }
+
     /// Diamond-separated letterspaced cream serif metadata (real
     /// data only): year ◆ ★ rating; genres; seasons ◆ episodes ◆
     /// [age box]. Remaining real values (status, runtime, format,
@@ -3088,34 +3124,7 @@ struct MediaDetailContentView: View {
                     .padding(.horizontal, isTvOS ? 60 : 24)
             }
         }
-        // One continuous gold frame encloses the complete metadata group
-        // (year, ratings, genres/tags and counts), with the dark liquid-glass
-        // material behind the content rather than separate chip outlines.
-        .padding(.horizontal, isTvOS ? 34 : 18)
-        .padding(.vertical, isTvOS ? 16 : 12)
-        .lunaLiquidGlass(
-            in: RoundedRectangle(cornerRadius: isTvOS ? 20 : 16, style: .continuous),
-            tint: pandoraDarkGlassTint,
-            interactive: false,
-            realGlass: true
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: isTvOS ? 20 : 16, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [
-                            kitsuneGold.opacity(0.95),
-                            kitsuneGold.opacity(0.58),
-                            kitsuneGold.opacity(0.82)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.15
-                )
-        }
-        .padding(.horizontal, 12)
-        .shadow(color: .black.opacity(0.70), radius: 8, x: 0, y: 3)
+        .padding(.horizontal, isTvOS ? 8 : 4)
         .contentShape(Rectangle())
 #if !os(tvOS)
         .onTapGesture {
