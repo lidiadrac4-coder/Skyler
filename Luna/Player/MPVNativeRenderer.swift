@@ -1380,8 +1380,24 @@ final class MPVNativeRenderer: PlayerRenderer {
 
     func performanceOverlaySnapshot() -> String {
         let size = currentVideoSize()
+        let source = size.width > 0 && size.height > 0
+            ? "\(Int(size.width.rounded()))x\(Int(size.height.rounded()))" : "unknown"
+        let drawableWidth = glView.drawableWidth
+        let drawableHeight = glView.drawableHeight
+        let upscaleLine: String
+        if size.width > 0, size.height > 0, drawableWidth > 0, drawableHeight > 0 {
+            let aspect = size.width / size.height
+            let drawableAspect = CGFloat(drawableWidth) / CGFloat(drawableHeight)
+            let fittedWidth = drawableAspect > aspect ? CGFloat(drawableHeight) * aspect : CGFloat(drawableWidth)
+            let fittedHeight = drawableAspect > aspect ? CGFloat(drawableHeight) : CGFloat(drawableWidth) / aspect
+            let target = "\(Int(fittedWidth.rounded()))x\(Int(fittedHeight.rounded()))"
+            let active = fittedWidth > size.width + 1 && fittedHeight > size.height + 1
+            upscaleLine = "upscaling \(active ? "YES" : "NO") source \(source) → render \(target) (OpenGL drawable)"
+        } else {
+            upscaleLine = "upscaling unavailable (source/render size pending)"
+        }
         let pipSummary = pipBridge.performanceSnapshot()
-        return "MPV \(currentMode) \(isPaused ? "paused" : "playing")\(isLoading ? " loading" : "")\npos \(String(format: "%.1f", cachedPosition))/\(String(format: "%.1f", cachedDuration))\nfg \(foregroundFramesPerSecond)fps target PiP 24fps target\nvideo \(String(format: "%.0fx%.0f", size.width, size.height))\n\(pipSummary)"
+        return "MPV \(currentMode) \(isPaused ? "paused" : "playing")\(isLoading ? " loading" : "")\npos \(String(format: "%.1f", cachedPosition))/\(String(format: "%.1f", cachedDuration))\nfg \(foregroundFramesPerSecond)fps target PiP 24fps target\nvideo \(source)\n\(upscaleLine)\nscaler MPV OpenGL default (custom GPU upscalers unavailable)\n\(pipSummary)"
     }
 
     /// Real overlay data straight from MPV properties, sampled on
@@ -4220,7 +4236,40 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         } else {
             decode = d.hardwareDecoder
         }
-        return "MPV gpu-next \(isPaused ? "paused" : "playing")\(isLoading ? " loading" : "")\npos \(String(format: "%.1f", d.currentTime))/\(String(format: "%.1f", d.duration))\nmode \(d.presentationMode.rawValue) vo=\(d.inlineVideoOutput) api=\(d.inlineGPUAPI) ctx=\(d.inlineGPUContext)\ndecode=\(decode) pixfmt=\(d.videoPixelFormat.isEmpty ? "?" : d.videoPixelFormat)"
+
+        let sourceWidth = lastKnownSourceWidth > 0 ? lastKnownSourceWidth : Int(d.videoWidth)
+        let sourceHeight = lastKnownSourceHeight > 0 ? lastKnownSourceHeight : Int(d.videoHeight)
+        let upscaleLine: String
+        let scalerLine: String
+        let neuralLine: String
+        if sourceWidth > 0, sourceHeight > 0, hostView.bounds.width > 1, hostView.bounds.height > 1 {
+            let aspect = CGFloat(sourceWidth) / CGFloat(sourceHeight)
+            let viewAspect = hostView.bounds.width / hostView.bounds.height
+            let contentWidth = viewAspect > aspect ? hostView.bounds.height * aspect : hostView.bounds.width
+            let contentHeight = viewAspect > aspect ? hostView.bounds.height : hostView.bounds.width / aspect
+            let scale = effectiveContentsScale()
+            let outputWidth = max(1, Int((contentWidth * scale).rounded()))
+            let outputHeight = max(1, Int((contentHeight * scale).rounded()))
+            let active = outputWidth > sourceWidth + 1 && outputHeight > sourceHeight + 1
+            upscaleLine = "upscaling \(active ? "YES" : "NO") source \(sourceWidth)x\(sourceHeight) → render \(outputWidth)x\(outputHeight)"
+            let scalers = resolvedUpscalingScalers()
+            scalerLine = "spatial scaler \(lastAppliedScalers.isEmpty ? "pending" : scalers.scale) (mode \(Settings.shared.mpvUpscalingMode.rawValue))"
+            let neural = resolvedNeuralUpscaler()
+            if neural == .off {
+                neuralLine = "neural upscaler OFF"
+            } else if !lastUserShaderCommandAccepted {
+                neuralLine = "neural upscaler \(neural.displayName) rejected"
+            } else if MPVUserShaderLibrary.shaderPath(for: neural) != nil {
+                neuralLine = "neural upscaler \(neural.displayName) shader submitted (execution not independently confirmed)"
+            } else {
+                neuralLine = "neural upscaler \(neural.displayName) unavailable"
+            }
+        } else {
+            upscaleLine = "upscaling unavailable (source/render size pending)"
+            scalerLine = "spatial scaler pending"
+            neuralLine = "neural upscaler pending"
+        }
+        return "MPV gpu-next \(isPaused ? "paused" : "playing")\(isLoading ? " loading" : "")\npos \(String(format: "%.1f", d.currentTime))/\(String(format: "%.1f", d.duration))\nmode \(d.presentationMode.rawValue) vo=\(d.inlineVideoOutput) api=\(d.inlineGPUAPI) ctx=\(d.inlineGPUContext)\ndecode=\(decode) pixfmt=\(d.videoPixelFormat.isEmpty ? "?" : d.videoPixelFormat)\n\(upscaleLine)\n\(scalerLine)\n\(neuralLine)"
     }
 
     private func logDecodeEngagement() {
