@@ -433,6 +433,261 @@ enum PlaybackFallbackPolicy {
     }
 }
 
+/// Truthful performance-overlay wording for Dolby Vision.
+///
+/// The Video row's range used to come only from the base layer's
+/// transfer function/primaries (PQ + BT.2020 = "HDR10"), while the
+/// Dolby Vision row came from the DV configuration/RPU. A Profile
+/// 8.1 stream therefore read "Video HDR10" next to "Dolby Vision
+/// Detected (Profile 8)", which looks contradictory even though
+/// both facts are true: 8.1 *is* an HDR10-compatible base layer
+/// plus DV metadata. When DV is signalled the Video row now names
+/// Dolby Vision first and demotes the base range to a suffix, so
+/// plain HDR10/HLG/SDR wording only appears when no DV is present.
+/// The compatibility digit (8.1/8.2/8.4) is only shown when it was
+/// really parsed from a dvcC/dvvC box; MPV's track-list exposes
+/// the profile but not the compatibility ID, so MPV shows
+/// "Profile 8 (HDR10 base)" from the base layer's own signalling
+/// instead of guessing 8.1.
+enum DolbyVisionOverlayWording {
+    /// Range text for the Video row. `baseRangeText` is the
+    /// base-layer range ("HDR10", "HDR HLG", "HDR PQ", "SDR", …)
+    /// or nil/"—" when unknown.
+    static func videoRangeText(
+        dolbyVisionDetected: Bool,
+        profile: Int?,
+        compatibilityID: Int?,
+        baseRangeText: String?
+    ) -> String? {
+        let base = normalizedBaseRange(baseRangeText)
+        guard dolbyVisionDetected else { return base }
+        let profileLabel = MPVDolbyVisionDetectionPolicy.profileLabel(
+            profile: profile,
+            compatibilityID: compatibilityID
+        )
+        var text = profileLabel.map { "Dolby Vision \($0)" } ?? "Dolby Vision"
+        if let baseSuffix = baseLayerSuffix(
+            profile: profile,
+            compatibilityID: compatibilityID,
+            base: base
+        ) {
+            text += " (\(baseSuffix) base)"
+        }
+        return text
+    }
+
+    /// Suffix for the Dolby Vision row distinguishing detection
+    /// from rendering. The shipping MPV OpenGL renderer cannot
+    /// render Dolby Vision; it shows the compatible base layer
+    /// (Profile 5 has no compatible base, so it is simply not
+    /// DV-rendered). AVPlayer really renders Profile 5/8; a
+    /// Profile 7 enhancement layer is ignored there, leaving the
+    /// HDR10 base layer.
+    static func renderingSuffix(
+        engine: PlaybackEngine,
+        profile: Int?
+    ) -> String? {
+        switch engine {
+        case .mpv, .automatic:
+            switch profile {
+            case 7, 8: return "base layer only"
+            default: return "not DV-rendered"
+            }
+        case .avPlayer:
+            return profile == 7 ? "base layer only" : nil
+        }
+    }
+
+    private static func normalizedBaseRange(_ text: String?) -> String? {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty, text != "\u{2014}" else { return nil }
+        // "HDR HLG" is redundant; the plain format name is HLG.
+        if text.caseInsensitiveCompare("HDR HLG") == .orderedSame { return "HLG" }
+        return text
+    }
+
+    private static func baseLayerSuffix(
+        profile: Int?,
+        compatibilityID: Int?,
+        base: String?
+    ) -> String? {
+        // The signalled compatibility ID is authoritative for
+        // Profile 8: 1 = HDR10, 2 = SDR, 4 = HLG base layer.
+        if profile == 8, let compatibilityID {
+            switch compatibilityID {
+            case 1: return "HDR10"
+            case 2: return "SDR"
+            case 4: return "HLG"
+            default: break
+            }
+        }
+        // Profile 5 carries no compatible base layer; its PQ
+        // signalling must not be relabelled as an HDR10 base.
+        // An unknown profile (RPU/fourCC only) could be Profile 5,
+        // so no base is claimed there either.
+        guard let profile, profile != 5, let base else { return nil }
+        switch base {
+        case "HDR10", "HLG", "SDR":
+            return base
+        case "HDR PQ", "HDR":
+            // PQ/HDR signalling without BT.2020 confirmation is an
+            // HDR base, not proven HDR10.
+            return "HDR"
+        default:
+            return nil
+        }
+    }
+}
+
+/// Dolby TrueHD support policy.
+///
+/// AVPlayer cannot decode TrueHD/MLP at all, so a TrueHD file must
+/// play in MPV (FFmpeg's truehd/mlp decoder) or fail truthfully —
+/// never silently fall back to a different audio track. iOS also
+/// cannot bitstream TrueHD to a receiver from an app, and FFmpeg
+/// decodes a TrueHD Atmos stream as its channel bed (5.1/7.1)
+/// without rendering the Atmos objects, so TrueHD must always be
+/// decoded to PCM in MPV, never sent through `audio-spdif`
+/// passthrough, and never labelled as object-rendered Atmos.
+enum TrueHDAudioPolicy {
+    static let mpvHandoffReason =
+        "AVPlayer cannot decode Dolby TrueHD audio; MPV decodes it instead."
+
+    /// TrueHD/MLP evidence in a stream label or file name. This is
+    /// routing evidence only (it decides the engine before the
+    /// file is opened); track labelling below uses real codec
+    /// data, never labels.
+    static func indicatesTrueHD(in text: String?) -> Bool {
+        guard let text, !text.isEmpty else { return false }
+        let decoded = text.removingPercentEncoding ?? text
+        let pattern = #"(?i)(?<![a-z0-9])true[\s._-]*hd(?=atmos|[^a-z0-9]|$)|(?<![a-z0-9])mlpa?(?![a-z0-9])"#
+        return decoded.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// Whether the request's stream label, file name or external
+    /// audio tracks indicate TrueHD. The URL query is deliberately
+    /// not inspected (signed parameters are not metadata), and
+    /// media titles are not inspected (a title is not a codec).
+    static func requestIndicatesTrueHD(_ request: PlaybackRequest) -> Bool {
+        if indicatesTrueHD(in: request.launchContext?.streamName) { return true }
+        if indicatesTrueHD(in: request.url.lastPathComponent) { return true }
+        return request.externalAudioTracks.contains {
+            indicatesTrueHD(in: $0.label)
+                || indicatesTrueHD(in: $0.url.lastPathComponent)
+        }
+    }
+
+    /// Whether an AVFoundation audio option is a TrueHD/MLP track
+    /// (`mlpa` is the MP4 sample-entry fourCC for TrueHD).
+    static func isTrueHDCodec(_ codec: String) -> Bool {
+        ["truehd", "mlp", "mlpa"].contains(
+            codec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        )
+    }
+
+    /// Removes `truehd` from an mpv `audio-spdif` passthrough list
+    /// so the track is decoded to PCM instead of being handed to
+    /// an iOS audio output that cannot bitstream it. Other
+    /// passthrough codecs (E-AC-3 Atmos) are preserved.
+    static func passthroughCodecsWithoutTrueHD(_ codecs: String) -> String {
+        codecs
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .filter { !$0.isEmpty && $0 != "truehd" && $0 != "mlp" }
+            .joined(separator: ",")
+    }
+
+    /// Audio-menu label for a TrueHD track, from the real codec
+    /// and FFmpeg codec profile. "TrueHD Atmos" is only used when
+    /// the profile signals Atmos ("Dolby TrueHD + Dolby Atmos");
+    /// a plain TrueHD track whose supplied title claims Atmos is
+    /// corrected when the profile is known to carry no Atmos.
+    /// Non-TrueHD labels pass through unchanged.
+    static func trackLabel(
+        existingLabel: String,
+        codec: String,
+        codecProfile: String
+    ) -> String {
+        guard isTrueHDCodec(codec) else { return existingLabel }
+        let profile = codecProfile.lowercased()
+        let atmosSignalled = profile.contains("atmos")
+        let profileKnown = !profile.trimmingCharacters(in: .whitespaces).isEmpty
+        var label = existingLabel
+        let lower = label.lowercased()
+        if atmosSignalled {
+            if lower.contains("truehd") || lower.contains("true hd") {
+                if !lower.contains("atmos") {
+                    label = label.replacingOccurrences(
+                        of: "TrueHD", with: "TrueHD Atmos",
+                        options: .caseInsensitive
+                    )
+                }
+            } else if lower.contains("dolby atmos") {
+                label = label.replacingOccurrences(
+                    of: "Dolby Atmos", with: "TrueHD Atmos",
+                    options: .caseInsensitive
+                )
+            } else {
+                label += " \u{00B7} TrueHD Atmos"
+            }
+        } else {
+            if profileKnown, lower.contains("atmos") {
+                // The decoded profile carries no Atmos object
+                // layer, so the title's Atmos claim is not
+                // signalled; do not present it as Atmos.
+                label = label
+                    .replacingOccurrences(
+                        of: "TrueHD/Atmos", with: "TrueHD",
+                        options: .caseInsensitive
+                    )
+                    .replacingOccurrences(
+                        of: "TrueHD Atmos", with: "TrueHD",
+                        options: .caseInsensitive
+                    )
+                    .replacingOccurrences(
+                        of: "Dolby Atmos", with: "TrueHD",
+                        options: .caseInsensitive
+                    )
+                    .replacingOccurrences(
+                        of: " Atmos", with: "",
+                        options: .caseInsensitive
+                    )
+                    .replacingOccurrences(
+                        of: "Atmos \u{00B7} ", with: "",
+                        options: .caseInsensitive
+                    )
+                    .replacingOccurrences(
+                        of: " \u{00B7} Atmos", with: "",
+                        options: .caseInsensitive
+                    )
+            }
+            if !label.lowercased().contains("truehd"),
+               !label.lowercased().contains("true hd") {
+                label += " \u{00B7} TrueHD"
+            }
+        }
+        return label
+    }
+
+    /// Within-language audio quality rank for MPV track
+    /// auto-selection. Language stays primary (handled by the
+    /// caller); among same-language tracks TrueHD Atmos and plain
+    /// (lossless) TrueHD outrank E-AC-3, which outranks AC-3/DTS.
+    /// The Atmos wording in a label only exists when real
+    /// object-audio evidence was detected (see `trackLabel` and
+    /// `PlaybackAudioTrackLabel`).
+    static func qualityRank(label: String) -> Int {
+        let lower = label.lowercased()
+        let isTrueHD = lower.contains("truehd") || lower.contains("true hd")
+        if isTrueHD, lower.contains("atmos") { return 7 }
+        if isTrueHD { return 6 }
+        if lower.contains("dolby atmos") { return 5 }
+        if lower.contains("e-ac-3") { return 4 }
+        if lower.contains("ac-3") || lower.contains("dts") { return 2 }
+        return 1
+    }
+}
+
 enum PlaybackSpeedPolicy {
     static func normalized(_ savedValue: Double) -> Double {
         guard savedValue.isFinite, savedValue > 0 else { return 1 }

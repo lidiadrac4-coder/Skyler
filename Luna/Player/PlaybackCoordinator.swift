@@ -45,6 +45,14 @@ final class PlaybackCoordinator {
     /// (non-HLS video/audio) even though the unprepared URL does not
     /// yet report `requiresMPV`.
     private static func willRequireMPV(_ request: PlaybackRequest) -> Bool {
+        // AVPlayer cannot decode Dolby TrueHD/MLP, so a TrueHD
+        // stream/file (including a downloaded file whose name or
+        // stream label says TrueHD) must play in MPV, which
+        // decodes it to PCM, instead of silently using another
+        // audio track in AVPlayer.
+        if TrueHDAudioPolicy.requestIndicatesTrueHD(request) {
+            return true
+        }
         if PlaybackExternalAudioTransport.requiresMPV(request.url) {
             return true
         }
@@ -283,7 +291,13 @@ final class PlaybackCoordinator {
         }
         let request = sanitized
         let externalAudioRequiresMPV = PlaybackExternalAudioTransport.requiresMPV(request.url)
-        let effectiveEngine = externalAudioRequiresMPV ? .mpv : TypedPluginPlaybackEnginePolicy.effectiveEngine(
+        let trueHDRequiresMPV = TrueHDAudioPolicy.requestIndicatesTrueHD(request)
+        if trueHDRequiresMPV {
+            Logger.shared.breadcrumb(
+                "PlaybackCoordinator: TrueHD audio indicated; using MPV (AVPlayer cannot decode TrueHD) \(Self.breadcrumbOrigin(for: request.url))"
+            )
+        }
+        let effectiveEngine = (externalAudioRequiresMPV || trueHDRequiresMPV) ? .mpv : TypedPluginPlaybackEnginePolicy.effectiveEngine(
             requested: engine,
             sourceKind: request.launchContext?.sourceKind
         )
@@ -554,10 +568,13 @@ final class PlaybackCoordinator {
         // so an MPV startup failure used to be terminal. Arm the same
         // AVPlayer replacement for a plain MPV start too, but never for
         // an engine-fallback MPV (that would loop AVPlayer -> MPV ->
-        // AVPlayer) and never when external audio requires MPV.
-        let shouldArmAVPlayerFallback = preStartFallback == .avPlayer
-            || (preStartFallback == nil
-                && !PlaybackExternalAudioTransport.requiresMPV(request.url))
+        // AVPlayer), never when external audio requires MPV, and
+        // never for TrueHD (AVPlayer cannot decode it, so falling
+        // back would silently change or lose the audio track; the
+        // MPV failure must surface truthfully instead).
+        let shouldArmAVPlayerFallback = !PlaybackExternalAudioTransport.requiresMPV(request.url)
+            && !TrueHDAudioPolicy.requestIndicatesTrueHD(request)
+            && (preStartFallback == .avPlayer || preStartFallback == nil)
         if shouldArmAVPlayerFallback {
             if preStartFallback == nil {
                 Logger.shared.breadcrumb(
@@ -614,12 +631,20 @@ final class PlaybackCoordinator {
 
     func shouldHandOffAVPlayerDirectly(for request: PlaybackRequest) -> Bool {
         Self.isKnownAVPlayerIncompatibleContainer(request.url)
+            || requiresMPVForTrueHD(request)
+    }
+
+    /// Whether this request's stream label/file name/external
+    /// audio indicates TrueHD that AVPlayer cannot decode.
+    func requiresMPVForTrueHD(_ request: PlaybackRequest) -> Bool {
+        TrueHDAudioPolicy.requestIndicatesTrueHD(request)
     }
 
     func handOffAVPlayerToMolten(
         _ controller: NormalPlayer,
         request: PlaybackRequest,
-        reason: String
+        reason: String,
+        resumePosition: Double? = nil
     ) {
         controller.beginPlaybackEngineHandoff()
         let report = PlaybackFailureReport(
@@ -627,11 +652,29 @@ final class PlaybackCoordinator {
             message: reason,
             isSourceFailure: false
         )
+        // A mid-playback handoff (e.g. the user picked the TrueHD
+        // track in AVPlayer) resumes where AVPlayer left off
+        // instead of restarting from the original resume point.
+        let effectiveRequest: PlaybackRequest
+        if let resumePosition, resumePosition.isFinite, resumePosition > 0 {
+            effectiveRequest = request.replacingResolvedTransport(
+                url: request.url,
+                headers: request.headers,
+                subtitles: request.subtitles,
+                subtitleNames: request.subtitleNames,
+                subtitleHeadersByURL: request.subtitleHeadersByURL,
+                launchContext: request.launchContext
+                    ?? Self.syntheticLaunchContext(for: request),
+                resumePosition: resumePosition
+            )
+        } else {
+            effectiveRequest = request
+        }
         replace(
             controller,
             after: report,
             with: .mpv,
-            request: request
+            request: effectiveRequest
         )
     }
 
@@ -849,7 +892,9 @@ final class PlaybackCoordinator {
         for fallbackEngine: PlaybackEngine,
         request: PlaybackRequest
     ) -> UIViewController? {
-        if fallbackEngine == .avPlayer, PlaybackExternalAudioTransport.requiresMPV(request.url) { return nil }
+        if fallbackEngine == .avPlayer,
+           PlaybackExternalAudioTransport.requiresMPV(request.url)
+            || TrueHDAudioPolicy.requestIndicatesTrueHD(request) { return nil }
         switch fallbackEngine {
         case .mpv:
             return makeIOSMPVPlayer(for: request, isEngineFallback: true)
@@ -1234,13 +1279,16 @@ final class TVPlaybackViewController: UIViewController {
 
     init(request: PlaybackRequest, requestedEngine: PlaybackEngine) {
         self.request = request
-        self.requestedEngine = PlaybackEngine.supportedSelection(
-            TypedPluginPlaybackEnginePolicy.effectiveEngine(
-                requested: requestedEngine,
-                sourceKind: request.launchContext?.sourceKind
-            ),
-            deviceFamily: .television
-        )
+        // AVPlayer cannot decode TrueHD; MPV decodes it to PCM.
+        self.requestedEngine = TrueHDAudioPolicy.requestIndicatesTrueHD(request)
+            ? .mpv
+            : PlaybackEngine.supportedSelection(
+                TypedPluginPlaybackEnginePolicy.effectiveEngine(
+                    requested: requestedEngine,
+                    sourceKind: request.launchContext?.sourceKind
+                ),
+                deviceFamily: .television
+            )
         super.init(nibName: nil, bundle: nil)
         ephemeralProxySessionLease = request.launchContext?
             .ephemeralProxyOwnership?
@@ -1465,7 +1513,10 @@ final class TVPlaybackViewController: UIViewController {
 
     private func fallbackToAVPlayer(reason: String) {
         guard request.launchContext?.sourceKind != .skyStream,
-              !PlaybackExternalAudioTransport.requiresMPV(request.url) else {
+              !PlaybackExternalAudioTransport.requiresMPV(request.url),
+              !TrueHDAudioPolicy.requestIndicatesTrueHD(request) else {
+            // TrueHD in AVPlayer would silently change/lose the
+            // audio track; surface the MPV failure instead.
             showTerminalError(reason)
             return
         }
@@ -1860,7 +1911,8 @@ final class TVPlaybackViewController: UIViewController {
     private func retryPlaybackAfterFailure() {
         playbackDidStart = false
         hasAttemptedAutomaticFallback = false
-        if mpvController != nil {
+        if mpvController != nil || requestedEngine == .mpv
+            || TrueHDAudioPolicy.requestIndicatesTrueHD(request) {
             mpvController?.stopPlayback()
             mpvController = nil
             startMPV(allowsAutomaticFallback: requestedEngine == .automatic)

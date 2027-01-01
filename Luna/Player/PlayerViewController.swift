@@ -6618,14 +6618,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let ramText = processMemoryFootprintBytes().map { String(format: "%.0f MB", Double($0) / 1_048_576.0) } ?? "n/a"
         let thermalState = ProcessInfo.processInfo.thermalState
         let text = NSMutableAttributedString()
-        // PERFORMANCE header, then FPS / Resolution from MPV's own
-        // metadata (estimated video fps, source video size — never
-        // the drawable size). Unknown values read as an em dash.
+        // PERFORMANCE header, then Resolution from MPV's own
+        // metadata (source video size — never the drawable size).
+        // Unknown values read as an em dash. (No FPS, Stream or
+        // PiP rows: removed at the user's request.)
         var resolutionText = "\u{2014}"
-        var fpsText = "\u{2014}"
         // Sample diagnostics once per refresh and reuse the same
         // snapshot for every row below; sampling twice could pair
-        // real FPS/Resolution with a transient empty snapshot (or
+        // a real Resolution with a transient empty snapshot (or
         // vice versa) during a video reconfigure.
         let diag = metalPerformanceDiagnostics()
         if let diag {
@@ -6647,11 +6647,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 }
 #endif
             }
-            if let fps = diag.framesPerSecond, fps.isFinite, fps > 0 {
-                fpsText = abs(fps - fps.rounded()) < 0.01
-                    ? String(format: "%.0f fps", fps)
-                    : String(format: "%.2f fps", fps)
-            }
         }
         let headerColor = kitsuneGold
         text.append(NSAttributedString(
@@ -6662,10 +6657,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 .kern: 2.0
             ]
         ))
-        for (label, value) in [("FPS", fpsText), ("Resolution", resolutionText)] {
-            text.append(NSAttributedString(string: "\n"))
-            text.append(metalPerformanceOverlayRow(label: label, value: value, valueColor: .white))
-        }
+        text.append(NSAttributedString(string: "\n"))
+        text.append(metalPerformanceOverlayRow(label: "Resolution", value: resolutionText, valueColor: .white))
         text.append(NSAttributedString(string: "\n"))
         text.append(metalPerformanceOverlayRow(label: "CPU", value: cpuText, valueColor: .white))
         text.append(NSAttributedString(string: "\n"))
@@ -6705,29 +6698,51 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             ))
         }
 
-        if let streamName = playbackLaunchContext?.streamName?
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines), !streamName.isEmpty {
-            let clipped = streamName.count > 52 ? String(streamName.prefix(51)) + "…" : streamName
-            text.append(NSAttributedString(string: "\n"))
-            text.append(metalPerformanceOverlayRow(label: "Stream", value: clipped, valueColor: .white))
+        // Dolby Vision evidence, in order: (1) FFmpeg decoded-frame
+        // RPU side data from the renderer, (2) the selected video
+        // track's real DV profile / codec string from MPV
+        // (dvhe/dvh1/dvav/dva1 are Dolby Vision fourCCs; a known
+        // non-DV codec with no RPU is a real "Not detected").
+        // Never addon labels or stream names. "Unavailable" only
+        // when neither the RPU flag nor any codec has been exposed
+        // yet. Computed before the Video row so both rows describe
+        // the same stream consistently (see below).
+        let bitstreamHasDolbyVisionRPU = diag?.videoHasDolbyVisionRPU
+        let videoCodec = diag?.videoCodec?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        let codecIndicatesDolbyVision =
+            MPVDolbyVisionDetectionPolicy.codecIndicatesDolbyVision(videoCodec)
+        let dolbyVisionStatus: MPVDolbyVisionDetectionStatus
+        if bitstreamHasDolbyVisionRPU == true || codecIndicatesDolbyVision
+            || (diag?.dolbyVisionProfile ?? 0) > 0 {
+            dolbyVisionStatus = .detected
+        } else if bitstreamHasDolbyVisionRPU == false || !videoCodec.isEmpty {
+            dolbyVisionStatus = .notDetected
+        } else {
+            dolbyVisionStatus = MPVDolbyVisionDetectionPolicy.status(
+                bitstreamHasDolbyVisionRPU: bitstreamHasDolbyVisionRPU
+            )
         }
 
-        var bitstreamHasDolbyVisionRPU: Bool?
         if let diag {
-            bitstreamHasDolbyVisionRPU = diag.videoHasDolbyVisionRPU
-            text.append(NSAttributedString(string: "\n"))
-            text.append(metalPerformanceOverlayRow(
-                label: "PiP",
-                value: diag.pictureInPictureBackingText,
-                valueColor: diag.pictureInPictureBackingText.hasPrefix("GPU-backed") ? .systemGreen : .white
-            ))
-
             // Resolution lives only in the Resolution row above;
             // the Video row carries range, codec and the real bit
             // depth (never a fabricated "16-bit" for 10-bit video).
+            // When Dolby Vision is signalled the range names it
+            // first — e.g. "Dolby Vision Profile 8 (HDR10 base)" —
+            // instead of reading plain "HDR10" from the base
+            // layer's PQ/BT.2020 signalling next to a Detected DV
+            // row. Plain HDR10/HLG/SDR only when no DV is present.
             var videoParts: [String] = []
-            if diag.dynamicRangeText != "\u{2014}" { videoParts.append(diag.dynamicRangeText) }
+            if let rangeText = DolbyVisionOverlayWording.videoRangeText(
+                dolbyVisionDetected: dolbyVisionStatus == .detected,
+                profile: diag.dolbyVisionProfile,
+                compatibilityID: diag.dolbyVisionCompatibilityID,
+                baseRangeText: diag.dynamicRangeText
+            ) {
+                videoParts.append(rangeText)
+            }
             if let codec = diag.videoCodec?.trimmingCharacters(in: .whitespacesAndNewlines),
                !codec.isEmpty {
                 videoParts.append(Self.overlayCodecName(codec))
@@ -6763,40 +6778,29 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             text.append(metalPerformanceOverlayRow(label: "Subs", value: subValue, valueColor: diag.subtitleCodec == "ass" ? .systemYellow : .white))
         }
 
-        // Dolby Vision evidence, in order: (1) FFmpeg decoded-frame
-        // RPU side data from the renderer, (2) the selected video
-        // track's real codec string from MPV (dvhe/dvh1/dvav/dva1
-        // are Dolby Vision fourCCs; a known non-DV codec with no
-        // RPU is a real "Not detected"). Never addon labels or
-        // stream names. "Unavailable" only when neither the RPU
-        // flag nor any codec has been exposed yet.
-        let videoCodec = diag?.videoCodec?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased() ?? ""
-        let codecIndicatesDolbyVision =
-            MPVDolbyVisionDetectionPolicy.codecIndicatesDolbyVision(videoCodec)
-        let dolbyVisionStatus: MPVDolbyVisionDetectionStatus
-        if bitstreamHasDolbyVisionRPU == true || codecIndicatesDolbyVision
-            || (diag?.dolbyVisionProfile ?? 0) > 0 {
-            dolbyVisionStatus = .detected
-        } else if bitstreamHasDolbyVisionRPU == false || !videoCodec.isEmpty {
-            dolbyVisionStatus = .notDetected
-        } else {
-            dolbyVisionStatus = MPVDolbyVisionDetectionPolicy.status(
-                bitstreamHasDolbyVisionRPU: bitstreamHasDolbyVisionRPU
-            )
-        }
         let dolbyVisionLabel: String
         let dolbyVisionColor: UIColor
         switch dolbyVisionStatus {
         case .detected:
+            let detectedLabel: String
             if let profileLabel = MPVDolbyVisionDetectionPolicy.profileLabel(
                 profile: diag?.dolbyVisionProfile,
                 compatibilityID: diag?.dolbyVisionCompatibilityID
             ) {
-                dolbyVisionLabel = "Detected (\(profileLabel))"
+                detectedLabel = "Detected (\(profileLabel))"
             } else {
-                dolbyVisionLabel = "Detected"
+                detectedLabel = "Detected"
+            }
+            // Detection is not rendering: the MPV OpenGL renderer
+            // shows the compatible base layer, so say so instead
+            // of implying Dolby Vision is being rendered.
+            if let suffix = DolbyVisionOverlayWording.renderingSuffix(
+                engine: .mpv,
+                profile: diag?.dolbyVisionProfile
+            ) {
+                dolbyVisionLabel = detectedLabel + " \u{00B7} " + suffix
+            } else {
+                dolbyVisionLabel = detectedLabel
             }
             dolbyVisionColor = .systemGreen
         case .notDetected:
@@ -8793,10 +8797,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                     )
                 }
                 // Language stays primary; among tracks matching the
-                // preferred language, prefer Dolby Atmos, then
-                // E-AC-3/TrueHD, over plain stereo/AAC. The Atmos
-                // label in the track name only exists when the
-                // renderer detected real JOC/object audio.
+                // preferred language, prefer TrueHD Atmos, then
+                // plain (lossless) TrueHD, then Dolby Atmos
+                // (E-AC-3 JOC), then E-AC-3, over AC-3/DTS and
+                // plain stereo/AAC. The Atmos wording in the track
+                // name only exists when the renderer detected real
+                // object-audio signalling.
                 let languageMatches = languageOptions.indices.filter { index in
                     PlaybackLanguageSelectionPolicy.preferredIndex(
                         in: [languageOptions[index]],
@@ -8804,12 +8810,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                     ) != nil
                 }
                 func audioQualityRank(_ name: String) -> Int {
-                    let lower = name.lowercased()
-                    if lower.contains("dolby atmos") { return 5 }
-                    if lower.contains("e-ac-3") { return 4 }
-                    if lower.contains("truehd") { return 3 }
-                    if lower.contains("ac-3") || lower.contains("dts") { return 2 }
-                    return 1
+                    TrueHDAudioPolicy.qualityRank(label: name)
                 }
                 let exactLanguageMatches = languageMatches.filter {
                     PlaybackMediaSelectionIntent.normalizedLanguage(detailedTracks[$0].2)

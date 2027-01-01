@@ -278,6 +278,9 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private var activeProfileWillChangeCancellable: AnyCancellable?
     private var reportedAbandonedProfileWrites: Set<String> = []
     private var isHandingOffPlaybackEngine = false
+    /// One TrueHD-to-MPV handoff per configured item, so a failed
+    /// handoff cannot loop AVPlayer -> MPV -> AVPlayer.
+    private var trueHDHandoffRequested = false
     private var pendingPlaybackFailureAlert: PandoraPlaybackFailureViewController?
     private weak var playerInterfaceWindowScene: UIWindowScene?
     private let playerInterfaceCoverageIdentifier = UUID().uuidString
@@ -366,6 +369,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         mediaSelectionIntent = request.mediaSelectionIntent
         embeddedSubtitlesAllowed = request.mediaSelectionIntent.subtitlesEnabled
         pendingResumePosition = request.resumePosition
+        trueHDHandoffRequested = false
         playbackIntentIsPlaying = true
         playbackIntentGeneration &+= 1
         unintendedPauseResumeAttempts = 0
@@ -2288,7 +2292,82 @@ private extension NormalPlayer {
             self.isApplyingMediaSelection = false
             self.mediaSelectionTask = nil
             self.mediaControlsController?.refreshSelectionState()
+            await self.handOffToMPVIfTrueHDAudioSelected(
+                in: item,
+                preferredAudioLanguage: intent.preferredAudioLanguage,
+                operationGeneration: operationGeneration,
+                loadGeneration: loadGeneration
+            )
         }
+    }
+
+    /// AVPlayer cannot decode Dolby TrueHD/MLP. If the selected
+    /// audio option is TrueHD, or a TrueHD option exists in the
+    /// preferred language (auto-selection would otherwise silently
+    /// settle for a lower-quality AC-3/AAC track of that language),
+    /// hand the same request to MPV, which decodes TrueHD to PCM.
+    /// A TrueHD track in another language does not force a handoff.
+    private func handOffToMPVIfTrueHDAudioSelected(
+        in item: AVPlayerItem,
+        preferredAudioLanguage: String?,
+        operationGeneration: Int,
+        loadGeneration: Int
+    ) async {
+        guard !trueHDHandoffRequested,
+              !hasFinalizedPlaybackSession,
+              !isHandingOffPlaybackEngine,
+              configuredRequest != nil,
+              let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
+              !Task.isCancelled,
+              mediaSelectionOperationGeneration == operationGeneration,
+              playbackLoadGeneration == loadGeneration,
+              player?.currentItem === item else { return }
+        func isTrueHD(_ option: AVMediaSelectionOption) -> Bool {
+            TrueHDAudioPolicy.isTrueHDCodec(
+                AVPlayerMediaSelectionAdapter.mediaSubtype(of: option)
+            )
+        }
+        let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+        let selectedIsTrueHD = selected.map(isTrueHD) ?? false
+        let preferredIsTrueHD: Bool = {
+            guard let preferredAudioLanguage else { return false }
+            let descriptors = group.options.map {
+                PlaybackLanguageSelectionPolicy.Option(
+                    languageTag: $0.extendedLanguageTag ?? $0.locale?.identifier,
+                    displayName: $0.displayName
+                )
+            }
+            return descriptors.indices.contains { index in
+                isTrueHD(group.options[index])
+                    && PlaybackLanguageSelectionPolicy.preferredIndex(
+                        in: [descriptors[index]],
+                        preferredLanguage: preferredAudioLanguage
+                    ) != nil
+            }
+        }()
+        guard selectedIsTrueHD || preferredIsTrueHD else { return }
+        Logger.shared.log(
+            "NormalPlayer: TrueHD audio selected/preferred in AVPlayer; handing off to MPV for decoding",
+            type: "Player"
+        )
+        handOffTrueHDToMPV()
+    }
+
+    /// Hands the current request to MPV at the current position
+    /// because AVPlayer cannot decode its TrueHD audio.
+    func handOffTrueHDToMPV() {
+        guard !trueHDHandoffRequested,
+              !hasFinalizedPlaybackSession,
+              !isHandingOffPlaybackEngine,
+              let request = configuredRequest else { return }
+        trueHDHandoffRequested = true
+        let position = player?.currentTime().seconds ?? .nan
+        PlaybackCoordinator.shared.handOffAVPlayerToMolten(
+            self,
+            request: request,
+            reason: TrueHDAudioPolicy.mpvHandoffReason,
+            resumePosition: position.isFinite && position > 0 ? position : nil
+        )
     }
 
     func scheduleSubtitleSelection() {
@@ -2349,8 +2428,6 @@ private extension NormalPlayer {
             overlayView: view,
             title: avPlayerDisplayTitle()
         )
-        controller.performanceStreamName = playbackLaunchContext?.streamName
-            ?? configuredRequest?.launchContext?.streamName
         controller.onPlaybackIntentChange = { [weak self] in
             self?.autoplayEndGeneration = nil
             self?.lastTransportInteractionAt = Date()
@@ -2420,6 +2497,9 @@ private extension NormalPlayer {
                 subtitleLanguage: nil,
                 hasSelectedSubtitle: nil
             )
+        }
+        controller.onTrueHDAudioSelected = { [weak self] in
+            self?.handOffTrueHDToMPV()
         }
         mediaControlsController = controller
         controller.setServicesAvailable(
@@ -3313,7 +3393,9 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
             isReplacingCurrentPlayback = false
             clearOutgoingPlaybackFence()
             let handoffReason: String
-            if requiresExternalAudioMPV {
+            if PlaybackCoordinator.shared.requiresMPVForTrueHD(replacement) {
+                handoffReason = TrueHDAudioPolicy.mpvHandoffReason
+            } else if requiresExternalAudioMPV {
                 handoffReason = PlaybackExternalAudioTransport.mpvReason
             } else if requiresTypedMPVTransport {
                 handoffReason = "This provider uses Pandora's typed MPV transport."
@@ -3527,6 +3609,9 @@ private final class IOSAVPlayerMediaControlsController {
     var onSelectionChanged: ((_ externalSelected: Bool, _ allowEmbeddedFallback: Bool) -> Void)?
     var onEmbeddedSubtitleSelectionChanged: ((_ languageTag: String?) -> Void)?
     var onAudioSelectionChanged: ((_ languageTag: String?) -> Void)?
+    /// The user picked a TrueHD track AVPlayer cannot decode;
+    /// the owner hands playback to MPV instead of going silent.
+    var onTrueHDAudioSelected: (() -> Void)?
     var onClose: (() -> Void)?
     var onPlaybackIntentChange: (() -> Void)?
     var onUserPlayPauseIntent: ((Bool) -> Void)?
@@ -3596,7 +3681,6 @@ private final class IOSAVPlayerMediaControlsController {
     private var isPerformanceOverlayShown = false
     private var performanceOverlaySuppressed = false
     private weak var performanceTrackItem: AVPlayerItem?
-    private var performanceFrameRate: Float = 0
     private var performanceNaturalSize: CGSize = .zero
     private var performanceHasDolbyVision: Bool?
     private var performanceDolbyVisionProfile: Int?
@@ -3605,7 +3689,6 @@ private final class IOSAVPlayerMediaControlsController {
     private var performanceCodecName: String?
     private var performanceBitDepth: Int?
     private var performanceTrackLoadInFlight = false
-    var performanceStreamName: String?
     private var lastCPUProcessTime: TimeInterval?
     private var lastCPUWallTime: TimeInterval?
     private var lastCPUUsagePercent: Double = 0
@@ -4702,21 +4785,22 @@ private final class IOSAVPlayerMediaControlsController {
         performanceLabel.attributedText = performanceOverlayText()
     }
 
-    /// FPS, native size and Dolby Vision come from the video
-    /// track; they are not in the access log.
+    /// Native size and Dolby Vision come from the video track;
+    /// they are not in the access log. (No FPS or Stream rows in
+    /// this overlay: removed at the user's request; AVPlayer's
+    /// overlay never had a PiP row.)
     ///
     /// This must RETRY on every overlay refresh until real values
     /// land: at the first refresh an HLS item often has no tracks
-    /// yet (or a track with nominalFrameRate 0 / no format
-    /// descriptions), and the old load-once-per-item version then
-    /// showed FPS/Dolby Vision as unknown for the whole stream.
+    /// yet (or a track with no format descriptions), and the old
+    /// load-once-per-item version then showed Dolby Vision as
+    /// unknown for the whole stream.
     /// Good values are never overwritten by a later zero/empty read.
     private func loadPerformanceTrackInfoIfNeeded() {
         guard let item = player?.currentItem,
               !performanceTrackLoadInFlight else { return }
         if performanceTrackItem !== item {
             performanceTrackItem = item
-            performanceFrameRate = 0
             performanceNaturalSize = .zero
             performanceHasDolbyVision = nil
             performanceDolbyVisionProfile = nil
@@ -4726,10 +4810,10 @@ private final class IOSAVPlayerMediaControlsController {
             performanceBitDepth = nil
         }
         // Synchronous scan first: once the item's tracks exist this
-        // usually resolves FPS/Dolby Vision immediately, without
+        // usually resolves Dolby Vision immediately, without
         // waiting for the async asset load below.
         scanPerformanceItemTracks(item)
-        if performanceFrameRate > 0, performanceHasDolbyVision != nil,
+        if performanceHasDolbyVision != nil,
            performanceNaturalSize.width > 0 {
             return
         }
@@ -4752,16 +4836,12 @@ private final class IOSAVPlayerMediaControlsController {
             }
             guard self.performanceTrackItem === item, let track else { return }
             let values = try? await track.load(
-                .nominalFrameRate,
                 .naturalSize,
                 .preferredTransform,
                 .formatDescriptions
             )
             guard self.performanceTrackItem === item else { return }
-            if let (frameRate, naturalSize, transform, formatDescriptions) = values {
-                if frameRate > 0 {
-                    self.performanceFrameRate = frameRate
-                }
+            if let (naturalSize, transform, formatDescriptions) = values {
                 let transformed = naturalSize.applying(transform)
                 let size = CGSize(
                     width: abs(transformed.width),
@@ -4774,15 +4854,6 @@ private final class IOSAVPlayerMediaControlsController {
                     self.applyPerformanceVideoInfo(
                         Self.performanceVideoInfo(from: formatDescriptions)
                     )
-                }
-            }
-            if self.performanceFrameRate <= 0 {
-                // nominalFrameRate is 0 for some HLS variants;
-                // minFrameDuration is the real per-frame duration.
-                let minDuration = track.minFrameDuration
-                if minDuration.isValid, minDuration.seconds > 0,
-                   minDuration.seconds.isFinite {
-                    self.performanceFrameRate = Float(1.0 / minDuration.seconds)
                 }
             }
             if !track.formatDescriptions.isEmpty {
@@ -4805,16 +4876,6 @@ private final class IOSAVPlayerMediaControlsController {
             .filter { $0.mediaType == .video }
         let ordered = videoTracks.filter(\.isEnabled) + videoTracks.filter { !$0.isEnabled }
         for track in ordered {
-            if performanceFrameRate <= 0, track.nominalFrameRate > 0 {
-                performanceFrameRate = track.nominalFrameRate
-            }
-            if performanceFrameRate <= 0 {
-                let minDuration = track.minFrameDuration
-                if minDuration.isValid, minDuration.seconds > 0,
-                   minDuration.seconds.isFinite {
-                    performanceFrameRate = Float(1.0 / minDuration.seconds)
-                }
-            }
             if performanceNaturalSize.width <= 0 || performanceNaturalSize.height <= 0 {
                 let transformed = track.naturalSize.applying(track.preferredTransform)
                 let size = CGSize(
@@ -4830,7 +4891,7 @@ private final class IOSAVPlayerMediaControlsController {
                     Self.performanceVideoInfo(from: track.formatDescriptions)
                 )
             }
-            if performanceFrameRate > 0, performanceHasDolbyVision != nil,
+            if performanceHasDolbyVision != nil,
                performanceNaturalSize.width > 0 {
                 break
             }
@@ -4964,15 +5025,6 @@ private final class IOSAVPlayerMediaControlsController {
     private func performanceOverlayText() -> NSAttributedString {
         let item = player?.currentItem
 
-        let fpsText: String
-        if performanceFrameRate > 0 {
-            fpsText = performanceFrameRate == performanceFrameRate.rounded()
-                ? String(format: "%.0f fps", performanceFrameRate)
-                : String(format: "%.2f fps", performanceFrameRate)
-        } else {
-            fpsText = "\u{2014}"
-        }
-
         let presentation = item?.presentationSize ?? .zero
         let size = presentation.width > 0 && presentation.height > 0
             ? presentation
@@ -4996,38 +5048,55 @@ private final class IOSAVPlayerMediaControlsController {
         let dolbyText: String
         switch performanceHasDolbyVision {
         case .some(true):
+            let detectedLabel: String
             if let profileLabel = MPVDolbyVisionDetectionPolicy.profileLabel(
                 profile: performanceDolbyVisionProfile,
                 compatibilityID: performanceDolbyVisionCompatibilityID
             ) {
-                dolbyText = "Detected (\(profileLabel))"
+                detectedLabel = "Detected (\(profileLabel))"
             } else {
-                dolbyText = "Detected"
+                detectedLabel = "Detected"
+            }
+            // AVPlayer really renders Profile 5/8 Dolby Vision;
+            // a Profile 7 enhancement layer is ignored, leaving
+            // the HDR10 base layer, so only that case is qualified.
+            if let suffix = DolbyVisionOverlayWording.renderingSuffix(
+                engine: .avPlayer,
+                profile: performanceDolbyVisionProfile
+            ) {
+                dolbyText = detectedLabel + " \u{00B7} " + suffix
+            } else {
+                dolbyText = detectedLabel
             }
         case .some(false): dolbyText = "Not detected"
         case .none: dolbyText = "Stream inspection unavailable"
         }
         // Resolution lives only in the Resolution row; Video carries
-        // range, codec and real bit depth when known.
+        // range, codec and real bit depth when known. When Dolby
+        // Vision is signalled the range names it first — e.g.
+        // "Dolby Vision Profile 8.1 (HDR10 base)" — instead of
+        // reading plain "HDR10" from the base layer's PQ/BT.2020
+        // signalling next to a Detected DV row. Plain
+        // HDR10/HLG/SDR only when no DV is present.
         var videoParts: [String] = []
-        if let performanceRangeText { videoParts.append(performanceRangeText) }
+        if let rangeText = DolbyVisionOverlayWording.videoRangeText(
+            dolbyVisionDetected: performanceHasDolbyVision == true,
+            profile: performanceDolbyVisionProfile,
+            compatibilityID: performanceDolbyVisionCompatibilityID,
+            baseRangeText: performanceRangeText
+        ) {
+            videoParts.append(rangeText)
+        }
         if let performanceCodecName { videoParts.append(performanceCodecName) }
         if let performanceBitDepth { videoParts.append("\(performanceBitDepth)-bit") }
         let videoText = videoParts.isEmpty ? "\u{2014}" : videoParts.joined(separator: "  ")
 
         var rows: [(String, String)] = [
-            ("FPS", fpsText),
             ("Resolution", resolutionText),
             ("CPU", cpuText),
             ("RAM", ramText),
             ("Thermal", thermalText)
         ]
-        if let streamName = performanceStreamName?
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines), !streamName.isEmpty {
-            rows.append(("Stream", streamName.count > 52
-                ? String(streamName.prefix(51)) + "\u{2026}" : streamName))
-        }
         // AVPlayer has no shader upscaling; system scaling only.
         // Say so instead of implying 4K upscaling is active.
         rows.append(("Upscale", "System scaling (AVPlayer)"))
@@ -5226,18 +5295,22 @@ private final class IOSAVPlayerMediaControlsController {
     }
 
     private func audioTitle(_ option: AVMediaSelectionOption, index: Int) -> String {
-        let codec = option.mediaSubTypes.first.flatMap { value -> String? in
-            let code = value.uint32Value
-            let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
-            return String(bytes: bytes, encoding: .ascii)
-        } ?? ""
-        return PlaybackAudioTrackLabel.title(
-            id: index + 1,
-            title: option.displayName,
-            language: option.extendedLanguageTag ?? option.locale?.identifier ?? "",
+        let subtype = AVPlayerMediaSelectionAdapter.mediaSubtype(of: option)
+        // `mlpa` is TrueHD's MP4 sample-entry fourCC; label it
+        // TrueHD, not "MLPA". AVFoundation exposes no TrueHD
+        // Atmos profile here, so Atmos is never claimed for it.
+        let codec = TrueHDAudioPolicy.isTrueHDCodec(subtype) ? "truehd" : subtype
+        return TrueHDAudioPolicy.trackLabel(
+            existingLabel: PlaybackAudioTrackLabel.title(
+                id: index + 1,
+                title: option.displayName,
+                language: option.extendedLanguageTag ?? option.locale?.identifier ?? "",
+                codec: codec,
+                codecProfile: AVPlayerMediaSelectionAdapter.isDolbyAtmos(option)
+                    ? "Dolby Atmos" : ""
+            ),
             codec: codec,
-            codecProfile: AVPlayerMediaSelectionAdapter.isDolbyAtmos(option)
-                ? "Dolby Atmos" : ""
+            codecProfile: ""
         )
     }
 
@@ -5287,6 +5360,15 @@ private final class IOSAVPlayerMediaControlsController {
         guard let item = player?.currentItem,
               audioGroup === group,
               group.options.contains(option) else { return }
+        if TrueHDAudioPolicy.isTrueHDCodec(
+            AVPlayerMediaSelectionAdapter.mediaSubtype(of: option)
+        ) {
+            // AVPlayer cannot decode TrueHD; selecting it here
+            // would go silent. Hand off to MPV, which decodes it.
+            onAudioSelectionChanged?(option.extendedLanguageTag)
+            onTrueHDAudioSelected?()
+            return
+        }
         item.select(option, in: group)
         onAudioSelectionChanged?(option.extendedLanguageTag)
         rebuildMenus()

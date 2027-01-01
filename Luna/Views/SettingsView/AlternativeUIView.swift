@@ -34,12 +34,14 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
 
     var sectionKey: String {
         switch self {
-        case .appPerformanceOverlay:
-            return "performance"
+        // These rows live directly in the main Appearance card
+        // (Show Bookmarks moved out of its separate Library page,
+        // user 2027-01-02), so the main page itself scrolls to
+        // them; only Media Detail Layout is still a subpage.
+        case .appPerformanceOverlay, .libraryBookmarks, .libraryCollectionLayout:
+            return "appearance"
         case .ageRating, .similarTitles, .showUnairedEpisodes, .hideEpisodesWithUnknownAirDates:
             return "mediaDetailLayout"
-        case .libraryBookmarks, .libraryCollectionLayout:
-            return "library"
         }
     }
 }
@@ -70,6 +72,7 @@ struct AlternativeUIView: View {
 #endif
 
     @ObservedObject private var theme = LunaTheme.shared
+    @State private var didScrollToInitialSearchTarget = false
     @State private var mediaDetailElements = MediaDetailElement.orderedElements()
     @State private var hiddenMediaDetailElements = MediaDetailElement.hiddenElements()
 
@@ -93,6 +96,10 @@ struct AlternativeUIView: View {
     }
 
     var body: some View {
+        // ScrollViewReader so a settings-search target whose row
+        // lives in this main card (Show Bookmarks, App Performance
+        // Overlay) is scrolled into view, like the subpages do.
+        ScrollViewReader { scrollProxy in
         List {
             LunaScrollingPageHeading("Appearance")
                 .lunaSettingsHeadingRow()
@@ -129,6 +136,18 @@ struct AlternativeUIView: View {
             KitsuneThemeAppearance.apply()
             AppPerformanceRuntimeContext.shared.setSurface("settings.appearance")
             reloadMediaDetailElements()
+            // Main-card search targets only; Media Detail Layout
+            // targets scroll inside that subpage instead. Once,
+            // so returning from the subpage does not re-scroll.
+            guard !didScrollToInitialSearchTarget,
+                  let initialSearchTarget,
+                  initialSearchTarget.sectionKey == "appearance" else { return }
+            didScrollToInitialSearchTarget = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                withAnimation(.easeInOut(duration: 0.28)) {
+                    scrollProxy.scrollTo(initialSearchTarget.anchorID, anchor: .center)
+                }
+            }
         }
 #if !os(tvOS)
         .fileImporter(
@@ -168,6 +187,7 @@ struct AlternativeUIView: View {
             }
         }
 #endif
+        }
     }
 
 #if !os(tvOS)
@@ -330,59 +350,43 @@ struct AlternativeUIView: View {
 
     @ViewBuilder
     private var layoutAndDetailsRows: some View {
-            NavigationLink {
-                AppearanceSettingsSubpage(title: "Library", sectionKey: "library", initialSearchTarget: initialSearchTarget) {
-                    librarySection
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Library",
-                    systemImage: "books.vertical"
-                )
-            }
-
-            NavigationLink {
-                AppearanceSettingsSubpage(title: "Media Detail Layout", sectionKey: "mediaDetailLayout", initialSearchTarget: initialSearchTarget) {
-                    mediaDetailSection
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Media Detail Layout",
-                    systemImage: "rectangle.3.group"
-                )
-            }
-    }
-
-    private var librarySection: some View {
-        Section {
-            // Lone setting, but a proper grouped glass card row
-            // (square glass + silver side lining via
-            // lunaSettingsCardRow), not a floating pill.
-            toggleRow(
-                title: "Show Bookmarks",
-                isOn: $showsBookmarksSection
-            )
-            .padding(.vertical, 6)
-            .id(AppearanceSettingsSearchTarget.libraryBookmarks.anchorID)
-            // Lone row: gold lining surrounds the whole card,
-            // not a floating pill (repeat 2027-01-01 22:01).
-            .lunaSettingsCardRow(position: .single)
+        // Show Bookmarks lives directly in this main Appearance
+        // card under Layout & Details, not on a separate Library
+        // page (user 2027-01-02). Same toggleRow (Toggle("") +
+        // labelsHidden, single label), same persisted key/default
+        // the Library tab reads; no description. The tvOS-only
+        // Collection Layout picker that shared that page moves
+        // with it so no setting is dropped.
+        toggleRow(
+            title: "Show Bookmarks",
+            isOn: $showsBookmarksSection
+        )
+        .id(AppearanceSettingsSearchTarget.libraryBookmarks.anchorID)
 
 #if os(tvOS)
-            settingRow(
-                title: "Collection Layout"
-            ) {
-                Picker("", selection: $collectionLayoutRaw) {
-                    ForEach(LibraryCollectionLayout.allCases) { layout in
-                        Text(layout.displayName).tag(layout.rawValue)
-                    }
+        settingRow(
+            title: "Collection Layout"
+        ) {
+            Picker("", selection: $collectionLayoutRaw) {
+                ForEach(LibraryCollectionLayout.allCases) { layout in
+                    Text(layout.displayName).tag(layout.rawValue)
                 }
-                .pickerStyle(.menu)
             }
-            .id(AppearanceSettingsSearchTarget.libraryCollectionLayout.anchorID)
-#endif
+            .pickerStyle(.menu)
         }
-        .lunaSettingsCardRow()
+        .id(AppearanceSettingsSearchTarget.libraryCollectionLayout.anchorID)
+#endif
+
+        NavigationLink {
+            AppearanceSettingsSubpage(title: "Media Detail Layout", sectionKey: "mediaDetailLayout", initialSearchTarget: initialSearchTarget) {
+                mediaDetailSection
+            }
+        } label: {
+            appearanceCategoryLabel(
+                title: "Media Detail Layout",
+                systemImage: "rectangle.3.group"
+            )
+        }
     }
 
     @ViewBuilder
@@ -720,9 +724,8 @@ private struct AppearanceSettingsSubpage<Content: View>: View {
             List {
                 LunaScrollingPageHeading(title)
                     // Clear of the status bar + back orb row:
-                    // with the section header gone this matches
-                    // Library; 12pt let Media Detail Layout's
-                    // title overlap the time (repeat 2027-01-01).
+                    // 12pt let Media Detail Layout's title
+                    // overlap the time (repeat 2027-01-01).
                     .padding(.top, 28)
                     .lunaSettingsHeadingRow()
                 content

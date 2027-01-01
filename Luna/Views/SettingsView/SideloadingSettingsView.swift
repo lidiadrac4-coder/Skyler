@@ -706,10 +706,25 @@ final class SideloadingAppleAccountService: ObservableObject {
         let text = error.localizedDescription.lowercased()
         if text.contains("<html") || text.contains("<!doctype")
             || text.contains("unparseable")
-            || text.contains("invalid server response") {
+            || text.contains("invalid server response")
+            || Self.isUnparseableFormatText(text) {
             return true
         }
         return appleServerErrorStatusCode(in: text) != nil
+    }
+
+    /// NSCocoaErrorDomain 3840 as surfaced raw by AnisetteKit's
+    /// provisioning parse (`try PropertyListSerialization…` inside
+    /// its fetchPtmTk guard, so a non-plist finishMachineProvisioning
+    /// body escapes as Foundation's "The data couldn't be read
+    /// because it isn't in the correct format." instead of a typed
+    /// AnisetteError). Same class as an HTML/unparseable response:
+    /// Apple answered something other than the expected plist
+    /// before the password was checked, so it is bounded-retryable
+    /// and must never reach the UI verbatim.
+    static func isUnparseableFormatText(_ lowercasedText: String) -> Bool {
+        lowercasedText.contains("correct format")
+            || lowercasedText.contains("3840")
     }
 
     /// Extracts a 5xx status code mentioned in an error description, if any.
@@ -740,6 +755,7 @@ final class SideloadingAppleAccountService: ObservableObject {
             || text.contains("</") || text.contains("<head") || text.contains("<body")
         let unparseable = text.contains("unparseable")
             || text.contains("invalid server response")
+            || isUnparseableFormatText(text)
         if let code = appleServerErrorStatusCode(in: text), looksLikeHTML || unparseable {
             return "Apple rejected the sign-in request before checking your password (\(code)). This is not a wrong-password error. Wait a few minutes and sign in again, using only the newest code Apple sends."
         }
@@ -2855,9 +2871,34 @@ struct SideloadingSettingsView: View {
 final class LunaAppleAuthHeaderProtocol: URLProtocol {
     private static let marker = "LunaAppleAuthHeaderProtocolHandled"
     private var dataTask: URLSessionDataTask?
-    private var innerSession: URLSession?
     private let stateLock = NSLock()
     private var isStopped = false
+
+    /// One shared inner session for every intercepted request.
+    /// AnisetteKit provisions through URLSession.shared and
+    /// AltStore drives lookup → startMachineProvisioning →
+    /// finishMachineProvisioning through a single session, so
+    /// cookies/connection state Apple sets at one stage are
+    /// presented at the next. The previous fresh ephemeral
+    /// session per request discarded that continuity (and any
+    /// Set-Cookie from lookup/start) before finish, whose 200
+    /// response then was not the expected plist (errorCode=none,
+    /// NSCocoaError 3840 on device, twice). A constructed session
+    /// is not reached by the global registration above, and the
+    /// marker property also stops re-entry, so sharing it cannot
+    /// recurse. Cookies live in a private in-process storage (not
+    /// HTTPCookieStorage.shared, nothing persisted to disk) and
+    /// responses are never cached; SideSign still carries its
+    /// session in identity-token headers, not cookies.
+    private static let innerSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpCookieStorage = HTTPCookieStorage()
+        configuration.httpCookieAcceptPolicy = .always
+        configuration.httpShouldSetCookies = true
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }()
 
     /// Client-info Luna's anisette identity is provisioned with
     /// (AnisetteKit's default model/OS), in the spelling Apple's
@@ -2971,6 +3012,183 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         if let code = status["ec"] as? Int { return code }
         if let code = status["ec"] as? String { return Int(code) }
         return nil
+    }
+
+    /// Shape-only classification of a GrandSlam response body for
+    /// diagnostics: kind, byte count and dictionary key names.
+    /// Never logs values, so no token/identifier can leak. This is
+    /// what distinguishes the finishMachineProvisioning failure
+    /// modes next device test: empty vs HTML vs JSON vs gzip vs a
+    /// plist whose Response keys changed.
+    private static func responseShapeDescription(data: Data?,
+                                                 response: URLResponse?) -> String {
+        let http = response as? HTTPURLResponse
+        let contentType = http?.value(forHTTPHeaderField: "Content-Type") ?? "none"
+        let contentEncoding = http?.value(forHTTPHeaderField: "Content-Encoding") ?? "none"
+        guard let data, !data.isEmpty else {
+            return "bodyBytes=0 bodyKind=empty contentType=\(contentType) contentEncoding=\(contentEncoding) topKeys=none responseKeys=none"
+        }
+        let prefix = [UInt8](data.prefix(16))
+        let kind: String
+        if prefix.starts(with: [0x1F, 0x8B]) {
+            kind = "gzip"
+        } else if data.starts(with: Data("bplist00".utf8)) {
+            kind = "binaryPlist"
+        } else {
+            let head = String(decoding: data.prefix(256), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if head.hasPrefix("<?xml") || head.hasPrefix("<plist") {
+                kind = "xmlPlist"
+            } else if head.hasPrefix("<!doctype") || head.hasPrefix("<html") {
+                kind = "html"
+            } else if head.hasPrefix("{") || head.hasPrefix("[") {
+                kind = "json"
+            } else {
+                kind = "other"
+            }
+        }
+        func safeKeys(_ dictionary: [String: Any]?) -> String {
+            guard let dictionary else { return "none" }
+            let keys = dictionary.keys
+                .filter { key in
+                    key.count <= 32 && key.allSatisfy {
+                        $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_"
+                    }
+                }
+                .sorted()
+                .prefix(12)
+            return keys.isEmpty ? "none" : keys.joined(separator: ",")
+        }
+        var topKeys = "none"
+        var responseKeys = "none"
+        if let root = (try? PropertyListSerialization.propertyList(
+            from: data, options: [], format: nil
+        )) as? [String: Any] {
+            topKeys = safeKeys(root)
+            responseKeys = safeKeys(root["Response"] as? [String: Any])
+        } else if let root = (try? JSONSerialization.jsonObject(with: data))
+            as? [String: Any] {
+            topKeys = safeKeys(root)
+            responseKeys = safeKeys(root["Response"] as? [String: Any])
+        }
+        return "bodyBytes=\(data.count) bodyKind=\(kind) contentType=\(contentType) contentEncoding=\(contentEncoding) topKeys=\(topKeys) responseKeys=\(responseKeys)"
+    }
+
+    /// Normalises a MidService provisioning response into the XML
+    /// plist shape AnisetteKit's fetchSpim/fetchPtmTk parse:
+    /// `{Response: {spim|ptm|tk: <base64 string>, …}}` (the shape
+    /// AltStore's EndMessage/StartMessage decode too). Apple's
+    /// documented shape is already that, so a conforming body is
+    /// returned byte-for-byte untouched. Only two drift shapes are
+    /// repaired, and only when the provisioning keys are actually
+    /// present: the same dictionary delivered as JSON, or
+    /// spim/ptm/tk delivered as plist `<data>` instead of base64
+    /// `<string>` (AnisetteKit requires String, so `<data>` fails
+    /// its guard). Anything else (HTML, empty, error plist
+    /// without provisioning keys) passes through unchanged so the
+    /// caller's own error handling and the shape log above see
+    /// exactly what Apple sent. Values are never logged.
+    private static func normalizedProvisioningBody(_ data: Data?,
+                                                   path: String) -> (data: Data?, changed: Bool) {
+        guard let data, !data.isEmpty,
+              path.hasSuffix("/startMachineProvisioning")
+                || path.hasSuffix("/finishMachineProvisioning") else {
+            return (data, false)
+        }
+        let provisioningKeys = ["spim", "ptm", "tk"]
+        func repaired(_ root: [String: Any]) -> [String: Any]? {
+            var root = root
+            var response = root["Response"] as? [String: Any] ?? [:]
+            if response.isEmpty {
+                // Keys at top level with no Response wrapper.
+                for key in provisioningKeys where root[key] != nil {
+                    response[key] = root[key]
+                }
+            }
+            guard provisioningKeys.contains(where: { response[$0] != nil }) else {
+                return nil
+            }
+            var changed = root["Response"] == nil
+            for key in provisioningKeys {
+                if let bytes = response[key] as? Data {
+                    response[key] = bytes.base64EncodedString()
+                    changed = true
+                }
+            }
+            guard changed else { return nil }
+            root["Response"] = response
+            return root
+        }
+        if let root = (try? PropertyListSerialization.propertyList(
+            from: data, options: [], format: nil
+        )) as? [String: Any] {
+            guard let fixed = repaired(root),
+                  let body = try? PropertyListSerialization.data(
+                    fromPropertyList: fixed, format: .xml, options: 0
+                  ) else {
+                return (data, false)
+            }
+            return (body, true)
+        }
+        if let root = (try? JSONSerialization.jsonObject(with: data))
+            as? [String: Any] {
+            // JSON with provisioning keys already as strings still
+            // needs converting: AnisetteKit parses plist only.
+            var jsonRoot: [String: Any]? = repaired(root)
+            if jsonRoot == nil {
+                var candidate = root
+                if candidate["Response"] == nil {
+                    var response: [String: Any] = [:]
+                    for key in provisioningKeys where candidate[key] != nil {
+                        response[key] = candidate[key]
+                    }
+                    if !response.isEmpty {
+                        candidate["Response"] = response
+                    }
+                }
+                if let response = candidate["Response"] as? [String: Any],
+                   provisioningKeys.contains(where: { response[$0] is String }) {
+                    jsonRoot = candidate
+                }
+            }
+            if let fixed = jsonRoot,
+               JSONSerialization.isValidJSONObject(fixed),
+               let body = try? PropertyListSerialization.data(
+                fromPropertyList: fixed, format: .xml, options: 0
+               ) {
+                return (body, true)
+            }
+        }
+        return (data, false)
+    }
+
+    /// The inner session already decompresses the body it hands
+    /// us; delivering Apple's original Content-Encoding /
+    /// Content-Length headers alongside the decompressed bytes
+    /// invites the client session to decode or truncate a second
+    /// time. Strip exactly those two headers, preserving status
+    /// and every other header (AnisetteKit reads
+    /// X-Apple-I-MD-RINFO from the response).
+    private static func sanitizedResponse(_ response: URLResponse?,
+                                          bodyByteCount: Int) -> URLResponse? {
+        guard let http = response as? HTTPURLResponse,
+              let url = http.url else { return response }
+        var headers: [String: String] = [:]
+        for (key, value) in http.allHeaderFields {
+            guard let name = key as? String,
+                  let text = value as? String else { continue }
+            let lowercased = name.lowercased()
+            if lowercased == "content-encoding"
+                || lowercased == "content-length" {
+                continue
+            }
+            headers[name] = text
+        }
+        headers["Content-Length"] = String(bodyByteCount)
+        return HTTPURLResponse(url: url, statusCode: http.statusCode,
+                               httpVersion: "HTTP/1.1",
+                               headerFields: headers) ?? response
     }
 
     /// Inside a URLProtocol the caller's body arrives as
@@ -3105,15 +3323,18 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         } else if serial!.isEmpty || serial == "0" {
             mutable.setValue("C02000000000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
         }
-        // A fresh ephemeral session per request: no cookie/cache
-        // state is shared between auth stages (SideSign carries
-        // its session in identity-token headers, not cookies),
-        // and a constructed session is not reached by the global
-        // registration above, so this cannot recurse.
-        let session = URLSession(configuration: .ephemeral)
-        innerSession = session
-        dataTask = session.dataTask(with: mutable as URLRequest) { [weak self] data, response, error in
-            session.finishTasksAndInvalidate()
+        // Ask Apple for an uncompressed body: these plist/JSON
+        // responses are small, and removing the encoding layer
+        // removes any chance of the client session re-decoding
+        // bytes the inner session already decompressed (one of
+        // the ways a 200 finishMachineProvisioning body can reach
+        // AnisetteKit as non-plist bytes).
+        mutable.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        // Shared inner session (see innerSession above): cookie
+        // and connection continuity across lookup/start/finish
+        // and SRP init/complete, as the un-intercepted
+        // URLSession.shared flow AnisetteKit was written against.
+        dataTask = Self.innerSession.dataTask(with: mutable as URLRequest) { [weak self] data, response, error in
             guard let self else { return }
             self.stateLock.lock()
             let stopped = self.isStopped
@@ -3123,17 +3344,22 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
                 self.client?.urlProtocol(self, didFailWithError: error)
                 return
             }
+            let normalized = tier == .grandSlam
+                ? Self.normalizedProvisioningBody(data, path: url.path)
+                : (data: data, changed: false)
             if tier == .grandSlam {
                 let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 0
                 let responseCode = Self.grandSlamErrorCode(in: data).map(String.init) ?? "none"
                 Logger.shared.breadcrumb(
-                    "AppleAuth: GrandSlam response method=\(self.request.httpMethod ?? "GET") path=\(url.path) httpStatus=\(httpStatus) errorCode=\(responseCode)"
+                    "AppleAuth: GrandSlam response method=\(self.request.httpMethod ?? "GET") path=\(url.path) httpStatus=\(httpStatus) errorCode=\(responseCode) \(Self.responseShapeDescription(data: data, response: response)) normalized=\(normalized.changed)"
                 )
             }
-            if let response {
+            if let response = Self.sanitizedResponse(
+                response, bodyByteCount: normalized.data?.count ?? 0
+            ) {
                 self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             }
-            if let data {
+            if let data = normalized.data {
                 self.client?.urlProtocol(self, didLoad: data)
             }
             self.client?.urlProtocolDidFinishLoading(self)
@@ -3145,9 +3371,9 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         stateLock.lock()
         isStopped = true
         stateLock.unlock()
+        // Cancel only this request: the inner session is shared
+        // across auth stages and must outlive any single one.
         dataTask?.cancel()
         dataTask = nil
-        innerSession?.invalidateAndCancel()
-        innerSession = nil
     }
 }

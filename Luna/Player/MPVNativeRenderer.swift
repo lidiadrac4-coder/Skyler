@@ -44,6 +44,27 @@ private func experimentalSubtitleASSOverrideValue(isMetalRenderer: Bool, style: 
     return subtitlePerformanceModeActive(isMetalRenderer: isMetalRenderer) ? "force" : "no"
 }
 
+/// MPV options with TrueHD removed from `audio-spdif`
+/// passthrough. An iOS app cannot bitstream TrueHD to a
+/// receiver, and FFmpeg decodes TrueHD Atmos as its channel bed
+/// without object rendering, so TrueHD must always be decoded to
+/// PCM by FFmpeg's truehd/mlp decoder and output through the
+/// normal multichannel/downmix path. The existing
+/// `mpvTrueHDAtmosEnabled` setting can put `truehd` into the
+/// passthrough list; that would hand an undecodable-by-the-AO
+/// bitstream to avfoundation/audiounit instead of decoding it.
+/// E-AC-3 (Atmos JOC) passthrough is preserved.
+private func lunaMPVOptionsDecodingTrueHD(
+    _ options: [String: String]
+) -> [String: String] {
+    var options = options
+    if let passthrough = options["audio-spdif"] {
+        options["audio-spdif"] =
+            TrueHDAudioPolicy.passthroughCodecsWithoutTrueHD(passthrough)
+    }
+    return options
+}
+
 private func lunaApplyPreferredOutputChannels(log: (String) -> Void) {
     let session = AVAudioSession.sharedInstance()
     guard session.category == .playback else { return }
@@ -983,9 +1004,8 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var videoSize: CGSize = .zero
     // Last real values read from MPV properties for the performance
     // overlay; transient zero/nil reads during a video reconfigure
-    // must not blank Resolution/FPS/Dolby Vision back to unknown.
+    // must not blank Resolution/Dolby Vision back to unknown.
     private var lastKnownOverlaySize: CGSize = .zero
-    private var lastKnownOverlayFPS: Double?
     private var lastKnownOverlayCodec: String?
     private var lastKnownOverlayHardwareDecoder: String?
     private var lastKnownOverlayRangeText: String?
@@ -1212,7 +1232,9 @@ final class MPVNativeRenderer: PlayerRenderer {
         setOption(name: "vd-lavc-software-fallback", value: "no")
 
         setOption(name: "ao", value: PlaybackAudioOutputPolicy.driverList)
-        for (name, value) in MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options {
+        for (name, value) in lunaMPVOptionsDecodingTrueHD(
+            MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options
+        ) {
             setOption(name: name, value: value)
         }
         setOption(name: "demuxer-thread", value: "yes")
@@ -1329,7 +1351,6 @@ final class MPVNativeRenderer: PlayerRenderer {
         cachedDuration = 0
         updateVideoSize(width: 0, height: 0, allowZero: true)
         lastKnownOverlaySize = .zero
-        lastKnownOverlayFPS = nil
         lastKnownOverlayCodec = nil
         lastKnownOverlayHardwareDecoder = nil
         lastKnownOverlayRangeText = nil
@@ -1439,9 +1460,9 @@ final class MPVNativeRenderer: PlayerRenderer {
     /// every overlay refresh (1s while visible), with fallbacks in
     /// order and last-known caching across reconfigures. Property
     /// names: video-params/w|h (coded size), dwidth/dheight
-    /// (display size), estimated-vf-fps -> container-fps -> fps,
-    /// video-params/gamma|primaries|sig-peak for HDR, the selected
-    /// video track's codec (dvhe/dvh1/... for Dolby Vision) and
+    /// (display size), video-params/gamma|primaries|sig-peak
+    /// for HDR, the selected video track's codec
+    /// (dvhe/dvh1/... for Dolby Vision) and
     /// hwdec-current. Nothing is fabricated: unknown stays nil/zero.
     /// Source bit depth from the real pixel format / codec
     /// profile only (p010/yuv420p10le = 10, "Main 10" = 10,
@@ -1497,17 +1518,23 @@ final class MPVNativeRenderer: PlayerRenderer {
         } else if videoSize.width > 0, videoSize.height > 0 {
             lastKnownOverlaySize = videoSize
         }
-        if let fps = doubleProperty(["estimated-vf-fps", "container-fps", "fps"]) {
-            lastKnownOverlayFPS = fps
-        }
-
         let tracks = fetchTrackList()
-        let videoTrack = tracks.first(where: { $0.type == "video" && $0.selected })
+        let selectedVideoTrack = tracks.first(where: { $0.type == "video" && $0.selected })
+        let videoTrack = selectedVideoTrack
             ?? tracks.first(where: { $0.type == "video" })
+        let selectedCodec = selectedVideoTrack?.codec
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let codec = [videoTrack?.codec, getStringProperty(handle: handle, name: "video-codec")]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first(where: { !$0.isEmpty })
-        if let codec { lastKnownOverlayCodec = codec }
+        if !selectedCodec.isEmpty {
+            // The selected track's codec is authoritative; a stale
+            // codec from a previous track/load must not pair with
+            // the current track's range or DV state.
+            lastKnownOverlayCodec = selectedCodec
+        } else if let codec {
+            lastKnownOverlayCodec = codec
+        }
         if let hwdec = getStringProperty(handle: handle, name: "hwdec-current")?
             .trimmingCharacters(in: .whitespacesAndNewlines), !hwdec.isEmpty {
             lastKnownOverlayHardwareDecoder = hwdec
@@ -1535,18 +1562,25 @@ final class MPVNativeRenderer: PlayerRenderer {
         if let bitDepth = Self.bitDepth(pixelFormat: pixelFormat, codecProfile: videoTrack?.codecProfile) {
             lastKnownOverlayBitDepth = bitDepth
         }
-        // Dolby Vision from the selected video track's real DV
+        // Dolby Vision from the *selected* video track's real DV
         // configuration (track-list dolby-vision-profile, profiles
-        // 5/7/8 included) or a DV fourCC. Plain HEVC with neither
-        // is honestly "not detected"; no track data yet is unknown.
-        let dolbyVisionProfile = [videoTrack?.dolbyVisionProfile ?? 0,
-                                  tracks.first(where: { $0.type == "video" && $0.dolbyVisionProfile > 0 })?.dolbyVisionProfile ?? 0]
-            .max() ?? 0
-        if dolbyVisionProfile > 0 {
-            lastKnownOverlayDolbyVisionProfile = dolbyVisionProfile
-        }
+        // 5/7/8 included) or a DV fourCC. An unselected alternate
+        // DV track must not make the playing plain-HEVC track read
+        // as Dolby Vision, and switching away from a DV track must
+        // clear the retained profile instead of leaving a stale
+        // "Detected" next to an HDR10 Video row. Plain HEVC with
+        // neither is honestly "not detected"; no selected-track
+        // data yet keeps the last known value for this load.
         let hasDolbyVision: Bool?
-        if lastKnownOverlayDolbyVisionProfile != nil
+        if let selectedVideoTrack,
+           selectedVideoTrack.dolbyVisionProfile > 0 || !selectedCodec.isEmpty {
+            lastKnownOverlayDolbyVisionProfile =
+                selectedVideoTrack.dolbyVisionProfile > 0
+                ? selectedVideoTrack.dolbyVisionProfile : nil
+            hasDolbyVision = selectedVideoTrack.dolbyVisionProfile > 0
+                || MPVDolbyVisionDetectionPolicy
+                    .codecIndicatesDolbyVision(selectedCodec)
+        } else if lastKnownOverlayDolbyVisionProfile != nil
             || MPVDolbyVisionDetectionPolicy.codecIndicatesDolbyVision(lastKnownOverlayCodec) {
             hasDolbyVision = true
         } else if videoTrack != nil || lastKnownOverlayCodec != nil {
@@ -1557,7 +1591,6 @@ final class MPVNativeRenderer: PlayerRenderer {
 
         return MetalPlaybackDiagnostics(
             sourceSize: lastKnownOverlaySize,
-            framesPerSecond: lastKnownOverlayFPS,
             renderSize: lastKnownOverlaySize,
             isHDR: lastKnownOverlayIsHDR,
             dynamicRangeText: lastKnownOverlayRangeText ?? "\u{2014}",
@@ -1566,7 +1599,6 @@ final class MPVNativeRenderer: PlayerRenderer {
             highBitDepthActive: (lastKnownOverlayBitDepth ?? 8) > 8,
             subtitleCodec: tracks.first(where: { $0.type == "sub" && $0.selected })?.codec,
             hardwareDecoder: lastKnownOverlayHardwareDecoder,
-            pictureInPictureBackingText: "Software",
             dolbyVisionProfile: lastKnownOverlayDolbyVisionProfile,
             bitDepth: lastKnownOverlayBitDepth
         )
@@ -2294,8 +2326,12 @@ final class MPVNativeRenderer: PlayerRenderer {
         if let handle = mpv {
             let activeAudioOutput = getStringProperty(handle: handle, name: "current-ao") ?? "unavailable"
             let activeAudioCodec = getStringProperty(handle: handle, name: "audio-codec-name") ?? "unavailable"
-            let requestedPassthrough = MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options["audio-spdif"] ?? "off"
-            logMPV("[MPVAudio] codec=\(activeAudioCodec) activeAO=\(activeAudioOutput) requestedSPDIF=\(requestedPassthrough) preferredOrder=\(PlaybackAudioOutputPolicy.driverList)")
+            let effectivePassthrough = lunaMPVOptionsDecodingTrueHD(
+                MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options
+            )["audio-spdif"] ?? "off"
+            let decodedChannels = getStringProperty(handle: handle, name: "audio-params/hr-channels") ?? "unavailable"
+            let decodedSampleRate = getStringProperty(handle: handle, name: "audio-params/samplerate") ?? "unavailable"
+            logMPV("[MPVAudio] codec=\(activeAudioCodec) activeAO=\(activeAudioOutput) effectiveSPDIF=\(effectivePassthrough.isEmpty ? "off" : effectivePassthrough) decodedChannels=\(decodedChannels) decodedSampleRate=\(decodedSampleRate) preferredOrder=\(PlaybackAudioOutputPolicy.driverList)")
         }
         logTrackSummaryIfChanged(reason: "file-loaded")
         startForegroundDisplayLink(reason: "file-loaded")
@@ -2790,7 +2826,8 @@ final class MPVNativeRenderer: PlayerRenderer {
             .compactMap { $0 }
             .joined(separator: ",")
             let flagText = flags.isEmpty ? "" : "[\(flags)]"
-            return "\(track.type)#\(track.id)\(selected):\(track.title){\(codec)}\(flagText)"
+            let profileText = track.codecProfile.isEmpty ? "" : "/\(track.codecProfile)"
+            return "\(track.type)#\(track.id)\(selected):\(track.title){\(codec)\(profileText)}\(flagText)"
         }.joined(separator: "|")
         let summary = "video=\(videoCount) selectedVideo=\(selectedVideo ?? -1) audio=\(audioCount) selectedAudio=\(selectedAudio) subs=\(subtitleCount) selectedSub=\(selectedSubtitle) preview=\(preview)"
         guard summary != lastTrackSummary else { return }
@@ -2979,9 +3016,13 @@ final class MPVNativeRenderer: PlayerRenderer {
             tracks.append(MPVTrackInfo(
                 id: id,
                 type: type,
-                title: type == "audio" ? PlaybackAudioTrackLabel.title(
-                    id: id, title: title, language: lang, codec: codec,
-                    channelLayout: audioChannelLayout, channelCount: audioChannelCount,
+                title: type == "audio" ? TrueHDAudioPolicy.trackLabel(
+                    existingLabel: PlaybackAudioTrackLabel.title(
+                        id: id, title: title, language: lang, codec: codec,
+                        channelLayout: audioChannelLayout, channelCount: audioChannelCount,
+                        codecProfile: codecProfile
+                    ),
+                    codec: codec,
                     codecProfile: codecProfile
                 ) : type == "sub" ? PlaybackSubtitleTrackLabel.title(
                     id: id, title: title, language: lang, isForced: forced, isExternal: external
@@ -3306,9 +3347,6 @@ struct MetalPlaybackDiagnostics {
     /// Source video size from MPV metadata (0 when not yet known);
     /// never the drawable/window size.
     let sourceSize: CGSize
-    /// MPV's estimated video frame rate; nil when the renderer does
-    /// not expose it (shown as an em dash, never fabricated).
-    let framesPerSecond: Double?
     let renderSize: CGSize
     let isHDR: Bool
 
@@ -3323,8 +3361,6 @@ struct MetalPlaybackDiagnostics {
     let subtitleCodec: String?
 
     let hardwareDecoder: String?
-
-    let pictureInPictureBackingText: String
 
     /// Real Dolby Vision profile (5/7/8...) when the renderer
     /// exposes it; nil when unknown. Compatibility ID is only set
@@ -3470,10 +3506,9 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private var lastKnownSourceWidth: Int = 0
     // Last real overlay values from the diagnostics snapshot.
     // During a video reconfigure / track switch the snapshot can
-    // transiently report 0 size, 0 fps, empty codec/hwdec and nil
+    // transiently report 0 size, empty codec/hwdec and nil
     // Dolby Vision RPU; the overlay must keep showing the last
     // real values for this load instead of blanking to unknown.
-    private var lastKnownOverlayFPS: Double?
     private var lastKnownOverlayCodec: String?
     private var lastKnownOverlayDolbyVisionRPU: Bool?
     private var lastKnownOverlayHardwareDecoder: String?
@@ -3625,7 +3660,9 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
             "vulkan-queue-count": "1",
             "vulkan-swap-mode": "fifo"
         ]
-        options.merge(MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options) { _, value in value }
+        options.merge(lunaMPVOptionsDecodingTrueHD(
+            MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options
+        )) { _, value in value }
         if let shaderCacheDir = shaderCacheDirectory() {
             options["gpu-shader-cache"] = "yes"
             options["gpu-shader-cache-dir"] = shaderCacheDir
@@ -4371,7 +4408,6 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         lastHDRConfigurationSignature = ""
         lastKnownSourceHeight = 0
         lastKnownSourceWidth = 0
-        lastKnownOverlayFPS = nil
         lastKnownOverlayCodec = nil
         lastKnownOverlayDolbyVisionRPU = nil
         lastKnownOverlayHardwareDecoder = nil
@@ -4559,9 +4595,13 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
 
     func getAudioTracksDetailed() -> [(Int, String, String)] {
         gpuRenderer.audioTracks().map {
-            ($0.id, PlaybackAudioTrackLabel.title(
-                id: $0.id, title: $0.title, language: $0.language, codec: $0.codec,
-                channelLayout: $0.audioChannelLayout, channelCount: $0.audioChannelCount
+            ($0.id, TrueHDAudioPolicy.trackLabel(
+                existingLabel: PlaybackAudioTrackLabel.title(
+                    id: $0.id, title: $0.title, language: $0.language, codec: $0.codec,
+                    channelLayout: $0.audioChannelLayout, channelCount: $0.audioChannelCount
+                ),
+                codec: $0.codec,
+                codecProfile: ""
             ), $0.language)
         }
     }
@@ -4708,9 +4748,6 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         let renderSize: CGSize = sourceSize != .zero
             ? sourceSize
             : gpuRenderer.inlineLayer.drawableSize
-        if d.estimatedFramesPerSecond.isFinite, d.estimatedFramesPerSecond > 0 {
-            lastKnownOverlayFPS = d.estimatedFramesPerSecond
-        }
         if let codec = d.videoCodec?.trimmingCharacters(in: .whitespacesAndNewlines),
            !codec.isEmpty {
             lastKnownOverlayCodec = codec
@@ -4726,22 +4763,8 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         // performance-overlay refresh. The track query can contend with the
         // playback core and stall video presentation on some devices.
         let subtitleCodec: String? = nil
-        let pictureInPictureBackingText: String
-        switch d.selectedPictureInPictureBackend {
-        case .singleSessionGPUDirectIOSurface:
-            pictureInPictureBackingText = "GPU-backed \u{00B7} Direct"
-        case .singleSessionGPUAsynchronousMetalBlit:
-            pictureInPictureBackingText = "GPU-backed \u{00B7} Metal blit"
-        case .compatibilityDualSession:
-            pictureInPictureBackingText = "Software"
-        case nil:
-            pictureInPictureBackingText = "Not prepared"
-        @unknown default:
-            pictureInPictureBackingText = "Unknown"
-        }
         return MetalPlaybackDiagnostics(
             sourceSize: sourceSize,
-            framesPerSecond: lastKnownOverlayFPS,
             renderSize: renderSize,
             isHDR: isHDR,
             dynamicRangeText: rangeText,
@@ -4749,8 +4772,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
             videoHasDolbyVisionRPU: lastKnownOverlayDolbyVisionRPU,
             highBitDepthActive: highBitDepth,
             subtitleCodec: subtitleCodec,
-            hardwareDecoder: lastKnownOverlayHardwareDecoder,
-            pictureInPictureBackingText: pictureInPictureBackingText
+            hardwareDecoder: lastKnownOverlayHardwareDecoder
         )
     }
     func canStartSampleBufferPictureInPicture() -> Bool {
@@ -6211,13 +6233,10 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
     private let positionUpdateInterval: CFTimeInterval = 0.5
     private var lastLoggedSampleBufferState = ""
     // Last real overlay values for this load (see GPU bridge).
-    // This renderer's diagnostics expose no source fps, codec or
-    // Dolby Vision RPU field, so FPS is measured from the real
-    // rendered-frame counter and Resolution is the last real
-    // frame size; codec/RPU stay nil (truly unknown here).
+    // This renderer's diagnostics expose no codec or Dolby
+    // Vision RPU field, so Resolution is the last real frame
+    // size; codec/RPU stay nil (truly unknown here).
     private var lastKnownOverlayFrameSize: CGSize = .zero
-    private var lastOverlayFrameCountSample: (count: Int, time: CFTimeInterval)?
-    private var measuredOverlayFPS: Double?
     private var lastKnownOverlayRangeText: String?
     private var lastKnownOverlayIsHDR = false
     private var lastLoggedDiagnosticsFrameCount = 0
@@ -6326,7 +6345,9 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
             }
         }
         try sampleRenderer.start()
-        for (name, value) in MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options {
+        for (name, value) in lunaMPVOptionsDecodingTrueHD(
+            MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options
+        ) {
             _ = sampleRenderer.command(["set", name, value])
         }
         isRunning = true
@@ -6370,8 +6391,6 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
         lastSubtitleTrackSignature = ""
         lastNotifiedSubtitleTrackID = nil
         lastKnownOverlayFrameSize = .zero
-        lastOverlayFrameCountSample = nil
-        measuredOverlayFPS = nil
         lastKnownOverlayRangeText = nil
         lastKnownOverlayIsHDR = false
         applyPreset(preset)
@@ -6476,9 +6495,13 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
 
     func getAudioTracksDetailed() -> [(Int, String, String)] {
         sampleRenderer.audioTracks().map {
-            ($0.id, PlaybackAudioTrackLabel.title(
-                id: $0.id, title: $0.title, language: $0.language, codec: $0.codec,
-                channelLayout: $0.audioChannelLayout, channelCount: $0.audioChannelCount
+            ($0.id, TrueHDAudioPolicy.trackLabel(
+                existingLabel: PlaybackAudioTrackLabel.title(
+                    id: $0.id, title: $0.title, language: $0.language, codec: $0.codec,
+                    channelLayout: $0.audioChannelLayout, channelCount: $0.audioChannelCount
+                ),
+                codec: $0.codec,
+                codecProfile: ""
             ), $0.language)
         }
     }
@@ -6621,25 +6644,11 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
         if diag.lastFrameSize.width > 0, diag.lastFrameSize.height > 0 {
             lastKnownOverlayFrameSize = diag.lastFrameSize
         }
-        // Measured rendered FPS from the frame counter delta
-        // between overlay refreshes (sampled every second while
-        // the overlay is visible). A paused/zero delta keeps the
-        // last measured value instead of blanking to unknown.
-        let now = CACurrentMediaTime()
-        if let previous = lastOverlayFrameCountSample {
-            let elapsed = now - previous.time
-            let frames = diag.frameCount - previous.count
-            if elapsed >= 0.2, elapsed <= 5.0, frames > 0 {
-                measuredOverlayFPS = Double(frames) / elapsed
-            }
-        }
-        lastOverlayFrameCountSample = (count: diag.frameCount, time: now)
         // Keep diagnostics snapshots non-invasive; subtitle track enumeration
         // is handled by the player's normal track-refresh path.
         let subtitleCodec: String? = nil
         return MetalPlaybackDiagnostics(
             sourceSize: lastKnownOverlayFrameSize,
-            framesPerSecond: measuredOverlayFPS,
             renderSize: lastKnownOverlayFrameSize,
             isHDR: lastKnownOverlayIsHDR,
             dynamicRangeText: lastKnownOverlayRangeText ?? "\u{2014}",
@@ -6647,8 +6656,7 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
             videoHasDolbyVisionRPU: nil,
             highBitDepthActive: diag.highBitDepthRenderingActive,
             subtitleCodec: subtitleCodec,
-            hardwareDecoder: nil,
-            pictureInPictureBackingText: "Software"
+            hardwareDecoder: nil
         )
     }
     func canStartSampleBufferPictureInPicture() -> Bool {
