@@ -1412,6 +1412,48 @@ final class CastMediaPolicyTests: XCTestCase {
 
 
 final class MPVDolbyPlaybackSettingsTests: XCTestCase {
+    #if os(iOS)
+    func testAudioUnitIsPreferredForCompressedAudioOnIOS() {
+        XCTAssertEqual(PlaybackAudioOutputPolicy.driverList, "audiounit,avfoundation")
+    }
+    #endif
+
+    func testDolbyVisionEnabledPreservesHDRMetadataAndDoesNotInstallRemovalFilter() throws {
+        let suite = "Pandora.DolbyVisionPreserve.\\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "mpvDolbyVisionEnabled")
+
+        let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        XCTAssertEqual(settings.videoFilterChain, "")
+        XCTAssertEqual(settings.options["tone-mapping"], "auto")
+        XCTAssertEqual(settings.options["hdr-compute-peak"], "yes")
+        XCTAssertNil(settings.options["vf"])
+    }
+
+    func testDisablingDolbyVisionInstallsOnlyTheExplicitRemovalFilter() throws {
+        let suite = "Pandora.DolbyVisionDisabled.\\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "mpvDolbyVisionEnabled")
+
+        let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        XCTAssertEqual(settings.options["vf"], "@luna-dolby-vision:format=dolbyvision=no")
+    }
+
+    func testTrueHDAtmosIsEnabledByDefaultForNewProfiles() throws {
+        let suite = "Pandora.TrueHDAtmosDefaults.\\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        XCTAssertTrue(settings.visionEnabled)
+        XCTAssertTrue(settings.atmosEnabled)
+        XCTAssertTrue(settings.trueHDAtmosEnabled)
+        XCTAssertTrue(settings.surroundEnabled)
+        XCTAssertEqual(settings.options["audio-spdif"], "eac3,truehd")
+    }
+
     func testTrueHDAtmosAddsTrueHDAlongsideEAC3Passthrough() throws {
         let suite = "Pandora.TrueHDAtmos.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

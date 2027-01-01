@@ -79,7 +79,7 @@ struct MPVDolbyPlaybackSettings {
     init(defaults: UserDefaults) {
         visionEnabled = defaults.object(forKey: "mpvDolbyVisionEnabled") as? Bool ?? true
         atmosEnabled = defaults.object(forKey: "mpvDolbyAtmosEnabled") as? Bool ?? true
-        trueHDAtmosEnabled = defaults.object(forKey: "mpvTrueHDAtmosEnabled") as? Bool ?? false
+        trueHDAtmosEnabled = defaults.object(forKey: "mpvTrueHDAtmosEnabled") as? Bool ?? true
         surroundEnabled = defaults.object(forKey: "mpvSurroundSoundEnabled") as? Bool ?? true
     }
 
@@ -122,7 +122,9 @@ enum PlaybackAudioOutputPolicy {
         #if os(macOS)
         return "avfoundation,coreaudio"
         #else
-        return "avfoundation,audiounit"
+        // AudioUnit can negotiate IEC 61937 compressed output; prefer it for
+        // Atmos/TrueHD passthrough, while AVFoundation remains the PCM fallback.
+        return "audiounit,avfoundation"
         #endif
     }
 
