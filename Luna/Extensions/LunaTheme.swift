@@ -547,7 +547,7 @@ struct LunaPandoraGlassTextFieldStyle: TextFieldStyle {
 /// when a principal title and a second button share the bar
 /// (repeat, 2026-12-31); the style itself must not fixed-size
 /// the label, or full-width buttons would shrink to content.
-/// Prominent keeps the gold tint with dark indigo text; the
+/// Prominent keeps deeper indigo glass with gold text; the
 /// lining is what turns silver on deeper Settings pages.
 struct LunaPandoraGlassButtonStyle: ButtonStyle {
     var prominent: Bool = false
@@ -555,15 +555,21 @@ struct LunaPandoraGlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let destructive = configuration.role == .destructive
+        // Prominent must stay translucent Pandora glass: the old
+        // gold tint at 0.50 over glassEffect rendered as flat
+        // beige/cream opaque Done/Add buttons (SkyStream and
+        // Mangayomi sheets, repeat 2027-01-01). Prominence now
+        // comes from a slightly deeper indigo glass, gold text
+        // and the silver lining, never an opaque fill.
         let tint: Color = destructive
             ? Color.red.opacity(0.32)
             : prominent
-                ? KitsuneVisualTheme.kitsune.accent.opacity(0.50)
+                ? Color(red: 0.10, green: 0.10, blue: 0.30).opacity(0.46)
                 : Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38)
         let foreground: Color = destructive
             ? Color.red.opacity(0.95)
             : prominent
-                ? Color(red: 0.05, green: 0.05, blue: 0.13)
+                ? KitsuneVisualTheme.kitsune.accent
                 : KitsuneVisualTheme.kitsune.primaryText
         return configuration.label
             .lineLimit(1)
@@ -1078,7 +1084,11 @@ extension View {
     func lunaSettingsCardRow() -> some View {
         #if os(iOS)
         self
-            .listRowInsets(EdgeInsets(top: 1, leading: 18, bottom: 1, trailing: 18))
+            // Zero vertical insets: top/bottom 1pt left backdrop
+            // gaps between rows, so unified sections read as
+            // detached pills instead of one card (Appearance /
+            // Media Detail Layout, repeat 2027-01-01).
+            .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
             // The custom silver outline now supplies both the section
             // perimeter and the internal row dividers. Hide the system
             // separator so it cannot double the hand-drawn glass lining.
@@ -1145,24 +1155,38 @@ struct LunaSettingsCardRowBackground: View {
     @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
-        // Follow the List section's container shape rather than drawing
-        // a separate small rounded outline around every row. Adjacent rows
-        // now read as one continuous glass card, like Age Filters, while
-        // the inner silver stroke stays deliberately restrained.
+        // Square glass per row; inset-grouped clipping rounds the
+        // section's outer corners. The lining runs down both
+        // sides only, continuous across rows, with a hairline
+        // divider at each row's bottom. A full per-row outline
+        // (ContainerRelativeShape stroke) re-split the unified
+        // card into outlined pills and made single-row sections
+        // (Library, App Performance Overlay) floating capsules
+        // (repeat, 2027-01-01).
         LunaPandoraGlassSurface(
-            shape: ContainerRelativeShape(),
+            shape: Rectangle(),
             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
             lining: lining,
             showsLining: false,
             realGlass: true,
             fallbackSheen: false
         )
-        .overlay {
-            ContainerRelativeShape()
-                .strokeBorder(lining.gradient.opacity(0.58), lineWidth: 0.6)
-                .allowsHitTesting(false)
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(lining.sideGradient.opacity(0.75))
+                .frame(width: lining.lineWidth)
         }
-        .clipShape(ContainerRelativeShape())
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(lining.sideGradient.opacity(0.75))
+                .frame(width: lining.lineWidth)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(KitsuneVisualTheme.kitsune.border.opacity(0.28))
+                .frame(height: 0.5)
+                .padding(.horizontal, 18)
+        }
     }
 }
 

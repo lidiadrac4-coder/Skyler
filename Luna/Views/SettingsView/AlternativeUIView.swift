@@ -96,12 +96,25 @@ struct AlternativeUIView: View {
         List {
             LunaScrollingPageHeading("Appearance")
                 .lunaSettingsHeadingRow()
+            // ONE unified section card for the whole page (user
+            // rule for deeper pages; repeat 2027-01-01: separate
+            // Custom Background / Performance / Layout & Details
+            // cards with a detached overlay pill did not follow
+            // Pandora). Subject headings are gold serif rows
+            // inside the card; no setting added or removed, and
+            // the first Settings page is untouched.
+            Section {
 #if !os(tvOS)
-            customBackgroundSection
+                appearanceGroupHeader("Custom Background")
+                customBackgroundRows
 #endif
-            performanceSection
-            layoutAndDetailsSection
-            resetSection
+                appearanceGroupHeader("Performance")
+                performanceRows
+                appearanceGroupHeader("Layout & Details")
+                layoutAndDetailsRows
+                resetRows
+            }
+            .lunaSettingsCardRow()
         }
         // Each subject section is one unified card, like the first
         // Settings page (user, 2026-12-31).
@@ -161,8 +174,8 @@ struct AlternativeUIView: View {
     /// copied into Luna's container (never referenced in place), the
     /// selection persists per profile, and removing/resetting returns
     /// to the Pandora theme background.
-    private var customBackgroundSection: some View {
-        Section {
+    @ViewBuilder
+    private var customBackgroundRows: some View {
             HStack(spacing: 12) {
                 if theme.hasCustomBackgroundImage, let preview = theme.customBackgroundImage {
                     preview
@@ -183,9 +196,14 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                         .frame(width: 54, height: 72)
                         .background(
+                            // Dark indigo glass with silver lining
+                            // like the settings icon discs; the old
+                            // white 0.06 tint rendered as a big flat
+                            // pale tile (repeat, 2027-01-01).
                             LunaPandoraGlassSurface(
                                 shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                                tint: Color.white.opacity(0.06),
+                                tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
+                                lining: .silver,
                                 realGlass: true
                             )
                         )
@@ -254,10 +272,6 @@ struct AlternativeUIView: View {
                 }
                 .accessibilityIdentifier("settings.appearance.customBackground.remove")
             }
-        } header: {
-            LunaSettingsSectionHeader("Custom Background")
-        }
-        .lunaSettingsCardRow()
     }
 
     private var customBackgroundStatusText: String {
@@ -301,23 +315,20 @@ struct AlternativeUIView: View {
 
 #endif
 
-    private var performanceSection: some View {
-        Section {
-            toggleRow(
-                title: "App Performance Overlay",
-                isOn: $appPerformanceOverlayEnabled
-            )
-            .id(AppearanceSettingsSearchTarget.appPerformanceOverlay.anchorID)
-        } header: {
-            Text("Performance")
-                .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-        }
-        .lunaSettingsCardRow()
+    @ViewBuilder
+    private var performanceRows: some View {
+        // Standard perfect toggle via toggleRow (Toggle("") +
+        // labelsHidden); it only looked different because it sat
+        // alone in a detached pill section.
+        toggleRow(
+            title: "App Performance Overlay",
+            isOn: $appPerformanceOverlayEnabled
+        )
+        .id(AppearanceSettingsSearchTarget.appPerformanceOverlay.anchorID)
     }
 
-    private var layoutAndDetailsSection: some View {
-        Section {
+    @ViewBuilder
+    private var layoutAndDetailsRows: some View {
             NavigationLink {
                 AppearanceSettingsSubpage(title: "Library", sectionKey: "library", initialSearchTarget: initialSearchTarget) {
                     librarySection
@@ -339,20 +350,18 @@ struct AlternativeUIView: View {
                     systemImage: "rectangle.3.group"
                 )
             }
-        } header: {
-            Text("Layout & Details")
-                .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-        }
-        .lunaSettingsCardRow()
     }
 
     private var librarySection: some View {
         Section {
+            // Lone setting, but a proper grouped glass card row
+            // (square glass + silver side lining via
+            // lunaSettingsCardRow), not a floating pill.
             toggleRow(
                 title: "Show Bookmarks",
                 isOn: $showsBookmarksSection
             )
+            .padding(.vertical, 6)
             .id(AppearanceSettingsSearchTarget.libraryBookmarks.anchorID)
 
 #if os(tvOS)
@@ -372,8 +381,8 @@ struct AlternativeUIView: View {
         .lunaSettingsCardRow()
     }
 
-    private var resetSection: some View {
-        Section {
+    @ViewBuilder
+    private var resetRows: some View {
             Button(action: resetAppearance) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -386,8 +395,17 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                 }
             }
-        }
-        .lunaSettingsCardRow()
+    }
+
+    /// Gold serif subject heading as a row inside the unified
+    /// Appearance card (keeps the card background, so the card
+    /// stays one continuous glass surface).
+    private func appearanceGroupHeader(_ title: String) -> some View {
+        Text(title)
+            .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var mediaDetailSection: some View {
@@ -465,9 +483,11 @@ struct AlternativeUIView: View {
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
         }
         .lunaSettingsCardRow()
-#if !os(tvOS) && !os(macOS)
-        .environment(\.editMode, .constant(.active))
-#endif
+        // No editMode on the Section: it collapsed the subpage's
+        // top layout (title overlapping the status bar, back orb
+        // over the section heading, repeat 2027-01-01) and never
+        // showed reorder handles anyway. onMove long-press drag
+        // still reorders the elements.
     }
 
 #if os(tvOS)
@@ -690,6 +710,7 @@ private struct AppearanceSettingsSubpage<Content: View>: View {
         ScrollViewReader { scrollProxy in
             List {
                 LunaScrollingPageHeading(title)
+                    .padding(.top, 12)
                     .lunaSettingsHeadingRow()
                 content
             }

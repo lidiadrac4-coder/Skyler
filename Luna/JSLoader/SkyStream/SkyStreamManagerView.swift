@@ -1309,7 +1309,7 @@ struct SkyStreamProviderRow: View {
                     Spacer()
                     if currentProvider.isEnabled {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                     }
                 }
                 .contentShape(Rectangle())
@@ -1370,22 +1370,32 @@ struct SkyStreamProviderRow: View {
         }
     }
 
+    // Small glyph + text, not Label (42pt orb via
+    // LunaPandoraLabelStyle; repeat, 2027-01-01).
     @ViewBuilder
     private var healthLabel: some View {
         switch healthState {
         case .healthy:
-            Label("Reachable", systemImage: "checkmark.circle")
-                .font(.caption2)
-                .foregroundStyle(.green)
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle")
+                Text("Reachable")
+            }
+            .font(.caption2)
+            .foregroundStyle(.green)
         case .warning(let reason), .playbackIssue(let reason):
-            Label(reason, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(reason).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(.orange)
         case .stale:
-            Label("Health check pending", systemImage: "clock")
-                .font(.caption2)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text("Health check pending")
+            }
+            .font(.caption2)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }

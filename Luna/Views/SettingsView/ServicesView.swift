@@ -1911,7 +1911,7 @@ struct ServiceRow: View {
 #else
                 if isServiceActive {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                         .frame(width: 20, height: 20)
                 }
 #endif
@@ -1955,27 +1955,40 @@ struct ServiceRow: View {
 #endif
     }
 
+    // Small glyph + text, not Label: LunaPandoraLabelStyle would
+    // put a 42pt orb in front of the status (repeat, 2027-01-01).
+    // Green/orange status meaning kept, styled readable on glass.
     @ViewBuilder
     private var healthStatusLabel: some View {
         switch healthState {
         case .healthy:
-            Label("Reachable", systemImage: "checkmark.circle")
-                .font(.caption2)
-                .foregroundStyle(.green)
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle")
+                Text("Reachable")
+            }
+            .font(.caption2)
+            .foregroundStyle(.green)
         case .warning(let reason):
-            Label(reason, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(reason).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(.orange)
         case .playbackIssue(let reason):
-            Label(reason, systemImage: "play.slash")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: "play.slash")
+                Text(reason).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(.orange)
         case .stale:
-            Label("Health check pending", systemImage: "clock")
-                .font(.caption2)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text("Health check pending")
+            }
+            .font(.caption2)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }
@@ -2170,13 +2183,36 @@ struct StremioAddonRow: View {
                 }
 
                 if !resourceLabels.isEmpty {
+                    // Pandora glass chips, not Label: the page-wide
+                    // LunaPandoraLabelStyle puts a 42pt icon orb in
+                    // every Label, so Streams/Subtitles/Catalogs
+                    // rendered as huge orbs on a flat dark row
+                    // (repeat, 2027-01-01). Small gold glyph +
+                    // cream text in a silver-lined glass capsule.
                     HStack(spacing: 6) {
                         ForEach(resourceLabels.indices, id: \.self) { index in
                             let label = resourceLabels[index]
-                            Label(label.dimmed ? "\(label.title) (Off)" : label.title, systemImage: label.systemImage)
-                                .font(.caption2)
-                                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
-                                .opacity(label.dimmed ? 0.4 : 1)
+                            HStack(spacing: 4) {
+                                Image(systemName: label.systemImage)
+                                    .font(.caption2)
+                                    .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+                                Text(label.dimmed ? "\(label.title) (Off)" : label.title)
+                                    .font(.caption2)
+                                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background {
+                                LunaPandoraGlassSurface(
+                                    shape: Capsule(style: .continuous),
+                                    tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.45),
+                                    lining: .silver,
+                                    realGlass: true
+                                )
+                            }
+                            .opacity(label.dimmed ? 0.45 : 1)
                         }
                     }
                 }
@@ -2319,27 +2355,40 @@ struct StremioAddonRow: View {
 #endif
     }
 
+    // Small glyph + text, not Label: LunaPandoraLabelStyle would
+    // put a 42pt orb in front of the status (repeat, 2027-01-01).
+    // Green/orange status meaning kept, styled readable on glass.
     @ViewBuilder
     private var healthStatusLabel: some View {
         switch healthState {
         case .healthy:
-            Label("Reachable", systemImage: "checkmark.circle")
-                .font(.caption2)
-                .foregroundStyle(.green)
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle")
+                Text("Reachable")
+            }
+            .font(.caption2)
+            .foregroundStyle(.green)
         case .warning(let reason):
-            Label(reason, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(reason).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(.orange)
         case .playbackIssue(let reason):
-            Label(reason, systemImage: "play.slash")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: "play.slash")
+                Text(reason).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(.orange)
         case .stale:
-            Label("Health check pending", systemImage: "clock")
-                .font(.caption2)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text("Health check pending")
+            }
+            .font(.caption2)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }

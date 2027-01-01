@@ -154,23 +154,30 @@ struct MainTabCustomizationView: View {
                             .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
                             .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(2)
                         Spacer(minLength: 12)
-                        // Explicit fixed-size label beside an
-                        // unlabelled toggle: the custom toggle
-                        // style renders its label in a squeezed
-                        // HStack, which wrapped "Show" as
-                        // "Sho/w" (repeat, 2026-12-31).
+                        // "Show" exactly once, as plain text beside
+                        // an EMPTY-labelled toggle. KitsuneToggleStyle
+                        // always renders configuration.label (plus an
+                        // expanding Spacer) and ignores labelsHidden(),
+                        // so Toggle("Show") + Text("Show") showed
+                        // "Show Show" and the style's Spacer squeezed
+                        // the section name to "..." (repeat,
+                        // 2027-01-01 screenshots). Every other settings
+                        // row already uses Toggle("") for this reason.
                         Text("Show")
                             .font(KitsuneVisualTheme.kitsune.itemTitleFont)
                             .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(1)
-                        Toggle("Show", isOn: Binding(
+                        Toggle("", isOn: Binding(
                             get: { configuration.visibleSections.contains(section) },
                             set: { configuration.setVisible(section, $0) }
                         ))
                         .labelsHidden()
+                        .accessibilityLabel("Show \(section.title)")
                         .fixedSize(horizontal: true, vertical: false)
                     }
                     .accessibilityIdentifier("settings.tabs.\\(section.rawValue)")

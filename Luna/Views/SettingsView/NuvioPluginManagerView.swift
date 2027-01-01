@@ -398,8 +398,16 @@ struct NuvioProviderRow: View {
             HStack(spacing: 12) {
                 Image(systemName: "puzzlepiece.extension.fill")
                     .font(.system(size: 18))
-                    .foregroundStyle(currentScraper.isRunnable ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(currentScraper.isRunnable ? AnyShapeStyle(KitsuneVisualTheme.kitsune.accent) : AnyShapeStyle(KitsuneVisualTheme.kitsune.secondaryText))
                     .frame(width: 40, height: 40)
+                    .background {
+                        LunaPandoraGlassSurface(
+                            shape: Circle(),
+                            tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
+                            lining: .silver,
+                            realGlass: true
+                        )
+                    }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(currentScraper.displayName)
                         .font(KitsuneVisualTheme.kitsune.itemTitleFont)
@@ -412,7 +420,7 @@ struct NuvioProviderRow: View {
                 Spacer()
                 if currentScraper.isRunnable {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                 }
             }
             .contentShape(Rectangle())
@@ -432,22 +440,32 @@ struct NuvioProviderRow: View {
         return parts.joined(separator: " • ")
     }
 
+    // Small glyph + text, not Label (42pt orb via
+    // LunaPandoraLabelStyle; repeat, 2027-01-01).
     @ViewBuilder
     private var healthLabel: some View {
         switch healthState {
         case .healthy:
-            Label("Reachable", systemImage: "checkmark.circle")
-                .font(.caption2)
-                .foregroundStyle(.green)
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle")
+                Text("Reachable")
+            }
+            .font(.caption2)
+            .foregroundStyle(.green)
         case .warning(let reason), .playbackIssue(let reason):
-            Label(reason, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(reason).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(.orange)
         case .stale:
-            Label("Health check pending", systemImage: "clock")
-                .font(.caption2)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text("Health check pending")
+            }
+            .font(.caption2)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }
