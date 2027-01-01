@@ -50,7 +50,7 @@ extension Bundle {
 
     var mpvKitSourceURL: URL {
         sourceURL(
-            repository: "https://github.com/mpvkit/MPVKit",
+            repository: "https://github.com/lidiadrac4-coder/MPVKit-S",
             revision: mpvKitSourceRevision
         )
     }
