@@ -79,7 +79,7 @@ struct MPVDolbyPlaybackSettings {
     init(defaults: UserDefaults) {
         visionEnabled = defaults.object(forKey: "mpvDolbyVisionEnabled") as? Bool ?? true
         atmosEnabled = defaults.object(forKey: "mpvDolbyAtmosEnabled") as? Bool ?? true
-        trueHDAtmosEnabled = defaults.object(forKey: "mpvTrueHDAtmosEnabled") as? Bool ?? false
+        trueHDAtmosEnabled = defaults.object(forKey: "mpvTrueHDAtmosEnabled") as? Bool ?? true
         surroundEnabled = defaults.object(forKey: "mpvSurroundSoundEnabled") as? Bool ?? true
     }
 
