@@ -213,12 +213,9 @@ struct EpisodeCell: View {
                     }
                 }
                 .overlay(
-                    // Same gold lining as Stills/Trailers cards
-                    // (accent 0.55, 1pt), at the still's own radius.
+                    // Subtle silver outline around each episode still.
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(
-                            KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 1
-                        )
+                        .stroke(LunaGlassLining.silver.gradient, lineWidth: 0.7)
                 )
                 .shadow(color: .black.opacity(0.26), radius: 8, x: 0, y: 4)
 
@@ -270,12 +267,12 @@ struct EpisodeCell: View {
             // applyLiquidGlassBackground(realGlass: false) was the
             // blur-free flat look. Non-interactive: this is a
             // scrolling card, not a morphing control.
-            .lunaLiquidGlass(
+            .lunaPandoraGlass(
                 in: RoundedRectangle(cornerRadius: 26, style: .continuous),
                 tint: Color.clear,
-                fallbackMaterial: .ultraThinMaterial,
                 interactive: false,
-                realGlass: true
+                realGlass: true,
+                lining: .silver
             )
             .contentShape(Rectangle())
         }
@@ -327,9 +324,9 @@ struct EpisodeCell: View {
                         .frame(width: horizontalCellWidth, height: horizontalImageHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay(
-                            // Same gold lining as Stills/Trailers.
+                            // Subtle silver outline around each episode still.
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 1)
+                                .stroke(LunaGlassLining.silver.gradient, lineWidth: 0.7)
                         )
 
                     if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
@@ -397,14 +394,14 @@ struct EpisodeCell: View {
                         }
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
-                        // Clear real liquid glass + gold lining,
-                        // matching the episode card; no tint fill.
+                        // Keep the runtime badge neutral; episode-card lining is silver.
                         .lunaLiquidGlass(
                             in: Capsule(style: .continuous),
                             tint: Color.clear,
                             fallbackMaterial: .ultraThinMaterial,
                             interactive: false,
-                            realGlass: true
+                            realGlass: true,
+                            showsLining: false
                         )
                     }
 
@@ -425,14 +422,13 @@ struct EpisodeCell: View {
             }
             .frame(width: horizontalCellWidth, height: horizontalCellHeight, alignment: .topLeading)
             .padding(10)
-            // Real liquid glass, clear/uncoloured, gold lining
-            // (see iPad grid layout); material fallback pre-iOS 26.
-            .lunaLiquidGlass(
+            // Each episode is an independent clear-glass card with a silver lining.
+            .lunaPandoraGlass(
                 in: RoundedRectangle(cornerRadius: 26, style: .continuous),
                 tint: Color.clear,
-                fallbackMaterial: .ultraThinMaterial,
                 interactive: false,
-                realGlass: true
+                realGlass: true,
+                lining: .silver
             )
             .contentShape(Rectangle())
         }
@@ -560,7 +556,7 @@ struct EpisodeCell: View {
                     .fill(Color.black.opacity(0.28))
                     .overlay {
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.8)
+                            .strokeBorder(LunaGlassLining.silver.gradient, lineWidth: 0.7)
                     }
             }
         }
