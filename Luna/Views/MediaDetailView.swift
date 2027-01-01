@@ -395,7 +395,8 @@ struct MediaDetailContentView: View {
     @State private var nextEpisodeNotificationRoute = UUID()
 #if !os(tvOS)
     @State private var showingDownloadSheet = false
-    @State private var showingNotificationOptions = false
+    @State private var isUpdatingMediaNotifications = false
+    @State private var mediaNotificationNotice: LocalNotificationNotice?
 #endif
     @State private var showingAddToCollection = false
     @State private var selectedEpisodeForSearch: TMDBEpisode?
@@ -974,6 +975,28 @@ struct MediaDetailContentView: View {
             return false
         }
         return subscription.episodeNotifications || subscription.futureSeasonNotifications
+    }
+
+    private func toggleMediaNotifications() {
+        guard !isUpdatingMediaNotifications, !searchResult.isMovie else { return }
+        let source: LocalNotificationMediaSource = isAnimeShow ? .anime : .western
+        let isTurningOn = !isFollowingLocalNotifications
+        isUpdatingMediaNotifications = true
+        Task { @MainActor in
+            let result = await localNotificationManager.updateMediaSubscription(
+                source: source,
+                tmdbID: searchResult.id,
+                title: tvShowDetail?.name ?? searchResult.displayTitle,
+                titleAliases: notificationTitleAliases,
+                animeMediaIDs: notificationAnimeRegularMediaIDs,
+                animeSpecialMediaIDs: notificationAnimeSpecialMediaIDs,
+                westernSeasonIDs: Set((tvShowDetail?.seasons ?? []).filter { $0.seasonNumber > 0 }.map(\\.id)),
+                episodeNotifications: isTurningOn,
+                futureSeasonNotifications: isTurningOn
+            )
+            mediaNotificationNotice = LocalNotificationNotice.from(result)
+            isUpdatingMediaNotifications = false
+        }
     }
 #endif
 
@@ -1728,20 +1751,24 @@ struct MediaDetailContentView: View {
         .sheet(isPresented: $showingAddToCollection) {
             AddToCollectionView(searchResult: searchResult)
         }
-#if !os(tvOS)
-        .sheet(isPresented: $showingNotificationOptions) {
-            MediaNotificationOptionsView(
-                source: isAnimeShow ? .anime : .western,
-                tmdbID: searchResult.id,
-                title: tvShowDetail?.name ?? searchResult.displayTitle,
-                titleAliases: notificationTitleAliases,
-                animeMediaIDs: notificationAnimeRegularMediaIDs,
-                animeSpecialMediaIDs: notificationAnimeSpecialMediaIDs,
-                westernSeasonIDs: Set((tvShowDetail?.seasons ?? []).filter { $0.seasonNumber > 0 }.map(\.id))
+#if os(iOS)
+        .alert(item: $mediaNotificationNotice) { notice in
+            if notice.offersSettings {
+                return Alert(
+                    title: Text(notice.title),
+                    message: Text(notice.message),
+                    primaryButton: .default(Text("Open Settings")) {
+                        LunaPresentation.openSystemSettings()
+                    },
+                    secondaryButton: .cancel()
+                )
+            }
+            return Alert(
+                title: Text(notice.title),
+                message: Text(notice.message),
+                dismissButton: .default(Text("OK"))
             )
         }
-#endif
-#if os(iOS)
         .alert(item: $stillPhotoSaveNotice) { notice in
             if notice.offersSettings {
                 return Alert(
@@ -2186,7 +2213,7 @@ struct MediaDetailContentView: View {
                     systemName: isFollowingLocalNotifications ? "bell.fill" : "bell",
                     tint: isFollowingLocalNotifications ? KitsuneVisualTheme.kitsune.accent : .white
                 ) {
-                    showingNotificationOptions = true
+                    toggleMediaNotifications()
                 }
                 .accessibilityValue(isFollowingLocalNotifications ? Text("Following") : Text("Not following"))
             }
@@ -2475,7 +2502,7 @@ struct MediaDetailContentView: View {
                     accessibilityTitle: "Notifications",
                     tint: isFollowingLocalNotifications ? KitsuneVisualTheme.kitsune.accent : .white
                 ) {
-                    showingNotificationOptions = true
+                    toggleMediaNotifications()
                 }
             }
 
@@ -3774,7 +3801,7 @@ struct MediaDetailContentView: View {
                         hint: "Choose episode and future-season alerts.",
                         selectionState: isFollowingLocalNotifications
                     ) {
-                        showingNotificationOptions = true
+                        toggleMediaNotifications()
                     }
                 }
 #endif
@@ -7829,151 +7856,7 @@ struct MediaDetailContentView: View {
 
 }
 
-#if !os(tvOS)
-private struct MediaNotificationOptionsView: View {
-    let source: LocalNotificationMediaSource
-    let tmdbID: Int
-    let title: String
-    let titleAliases: [String]
-    let animeMediaIDs: Set<Int>
-    let animeSpecialMediaIDs: Set<Int>
-    let westernSeasonIDs: Set<Int>
 
-    @StateObject private var manager = LocalNotificationManager.shared
-    @Environment(\.presentationMode) private var presentationMode
-    @State private var notice: LocalNotificationNotice?
-    @State private var isUpdating = false
-
-    private var subscription: LocalMediaNotificationSubscription? {
-        manager.subscription(source: source, tmdbID: tmdbID)
-    }
-
-    var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(spacing: 20) {
-                    LunaScrollingPageHeading("Notifications")
-                    VStack(spacing: 9) {
-                        Image(systemName: subscription == nil ? "bell.badge" : "bell.badge.fill")
-                            .font(.system(size: 42, weight: .semibold))
-                            .foregroundColor(.orange)
-                        Text(title)
-                            .font(.title3.bold())
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                        Text("Choose what Pandora should check for on this device.")
-                            .font(.subheadline)
-                            .foregroundColor(.white.opacity(0.58))
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.top, 12)
-
-                    GlassSection(header: "Notifications") {
-                        notificationOptionRow(
-                            icon: "bell.badge.fill",
-                            title: "All TMDB Updates",
-                            detail: "Notify me when TMDB announces a new season, when a season premieres, and when a new episode airs.",
-                            isOn: subscription?.episodeNotifications == true
-                                || subscription?.futureSeasonNotifications == true
-                        ) {
-                            let isOn = subscription?.episodeNotifications == true
-                                || subscription?.futureSeasonNotifications == true
-                            update(episodes: !isOn, seasons: !isOn)
-                        }
-                    }
-
-                    GlassSectionFooter("Notifications are stored on this device. Pandora checks TMDB when opened and during iOS background refresh windows; iOS does not guarantee continuous background checks.")
-                }
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-            }
-            .lunaPageTitle("Notifications")
-            .toolbar {
-                ToolbarItem(placement: .lunaTrailing) {
-                    Button("Done") { presentationMode.wrappedValue.dismiss() }
-                }
-                .lunaHideSharedToolbarBackground()
-            }
-            .background(SettingsGradientBackground().ignoresSafeArea())
-            .lunaDarkToolbar()
-        }
-        .preferredColorScheme(.dark)
-        .alert(item: $notice) { notice in
-            if notice.offersSettings {
-                return Alert(
-                    title: Text(notice.title),
-                    message: Text(notice.message),
-                    primaryButton: .default(Text("Open Settings")) {
-                        LunaPresentation.openSystemSettings()
-                    },
-                    secondaryButton: .cancel()
-                )
-            }
-            return Alert(
-                title: Text(notice.title),
-                message: Text(notice.message),
-                dismissButton: .default(Text("OK"))
-            )
-        }
-    }
-
-    private func notificationOptionRow(
-        icon: String,
-        title: String,
-        detail: String,
-        isOn: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundColor(.orange)
-                    .frame(width: 30)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.white)
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundColor(.white.opacity(0.55))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundColor(isOn ? .orange : .white.opacity(0.28))
-            }
-            .padding(14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isUpdating)
-        .opacity(isUpdating ? 0.72 : 1)
-        .accessibilityValue(isOn ? "On" : "Off")
-    }
-
-    private func update(episodes: Bool, seasons: Bool) {
-        guard !isUpdating else { return }
-        isUpdating = true
-        Task {
-            let result = await manager.updateMediaSubscription(
-                source: source,
-                tmdbID: tmdbID,
-                title: title,
-                titleAliases: titleAliases,
-                animeMediaIDs: animeMediaIDs,
-                animeSpecialMediaIDs: animeSpecialMediaIDs,
-                westernSeasonIDs: westernSeasonIDs,
-                episodeNotifications: episodes,
-                futureSeasonNotifications: seasons
-            )
-            notice = LocalNotificationNotice.from(result)
-            isUpdating = false
-        }
-    }
-}
-#endif
 
 struct SpecialEpisodeListContext: Identifiable {
     let id: Int
