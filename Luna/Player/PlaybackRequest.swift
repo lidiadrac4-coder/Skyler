@@ -91,7 +91,16 @@ struct MPVDolbyPlaybackSettings {
         let compressedAudio = atmosEnabled && surroundEnabled
         let passthroughCodecs: String
         if compressedAudio {
+#if os(iOS) || os(tvOS)
+            // CoreAudio's AudioUnit output exposes IEC 61937 as AC-3 and
+            // does not provide a verified TrueHD bitstream path. Keep E-AC-3
+            // eligible for compatible Atmos routes; FFmpeg decodes TrueHD
+            // to lossless multichannel PCM instead of sending an invalid
+            // TrueHD-over-AC-3 stream.
+            passthroughCodecs = "eac3"
+#else
             passthroughCodecs = trueHDAtmosEnabled ? "eac3,truehd" : "eac3"
+#endif
         } else {
             passthroughCodecs = ""
         }
