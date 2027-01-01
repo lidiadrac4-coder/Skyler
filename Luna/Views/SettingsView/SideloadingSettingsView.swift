@@ -2966,7 +2966,8 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
               let root = propertyList as? [String: Any] else {
             return nil
         }
-        let status = root["Status"] as? [String: Any] ?? root
+        let response = root["Response"] as? [String: Any] ?? root
+        let status = response["Status"] as? [String: Any] ?? response
         if let code = status["ec"] as? Int { return code }
         if let code = status["ec"] as? String { return Int(code) }
         return nil
