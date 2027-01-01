@@ -1412,6 +1412,12 @@ final class CastMediaPolicyTests: XCTestCase {
 
 
 final class MPVDolbyPlaybackSettingsTests: XCTestCase {
+    #if os(iOS)
+    func testAudioUnitIsPreferredForCompressedAudioOnIOS() {
+        XCTAssertEqual(PlaybackAudioOutputPolicy.driverList, "audiounit,avfoundation")
+    }
+    #endif
+
     func testTrueHDAtmosIsEnabledByDefaultForNewProfiles() throws {
         let suite = "Pandora.TrueHDAtmosDefaults.\\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
