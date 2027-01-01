@@ -54,6 +54,11 @@ private func lunaApplyPreferredOutputChannels(log: (String) -> Void) {
             log("audio: multichannel content configuration failed: \(error)")
         }
     }
+#if os(iOS)
+    if #available(iOS 18.0, *) {
+        log("audio: Apple renderingMode=\(String(describing: session.renderingMode)) supportedOutputLayouts=\(session.supportedOutputChannelLayouts.count)")
+    }
+#endif
     let maxChannels = session.maximumOutputNumberOfChannels
     guard let desired = PlaybackAudioOutputPolicy.preferredChannelCount(
         maximum: maxChannels, surroundEnabled: Settings.shared.mpvSurroundSoundEnabled
@@ -70,16 +75,32 @@ private func lunaApplyPreferredOutputChannels(log: (String) -> Void) {
 private final class LunaAudioRouteWatcher {
     static let shared = LunaAudioRouteWatcher()
     private var token: NSObjectProtocol?
+#if os(iOS)
+    private var renderingModeToken: NSObjectProtocol?
+#endif
 
     func ensureInstalled() {
-        guard token == nil else { return }
-        token = NotificationCenter.default.addObserver(
-            forName: AVAudioSession.routeChangeNotification,
-            object: AVAudioSession.sharedInstance(),
-            queue: .main
-        ) { _ in
-            lunaApplyPreferredOutputChannels(log: { Logger.shared.log("[MPVAudio] \($0)", type: "MPV") })
+        let session = AVAudioSession.sharedInstance()
+        if token == nil {
+            token = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: session,
+                queue: .main
+            ) { _ in
+                lunaApplyPreferredOutputChannels(log: { Logger.shared.log("[MPVAudio] \($0)", type: "MPV") })
+            }
         }
+#if os(iOS)
+        if #available(iOS 18.0, *), renderingModeToken == nil {
+            renderingModeToken = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.renderingModeChangeNotification,
+                object: session,
+                queue: .main
+            ) { _ in
+                lunaApplyPreferredOutputChannels(log: { Logger.shared.log("[MPVAudio] \($0)", type: "MPV") })
+            }
+        }
+#endif
     }
 }
 
