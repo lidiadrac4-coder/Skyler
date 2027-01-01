@@ -21,26 +21,8 @@ import UniformTypeIdentifiers
 
 enum AppearanceSettingsSearchTarget: String, Hashable {
     case appPerformanceOverlay
-    case alternativeSeasonMenu
-    case horizontalEpisodeList
-    case episodeCardColor
     case showUnairedEpisodes
     case hideEpisodesWithUnknownAirDates
-    case titleLogoPosition
-    case titleLogoSize
-    case titleLogoWeight
-    case heroActionPosition
-    case heroSynopsisPosition
-    case portraitHeroBleedIntensity
-    case landscapeHeroBleedIntensity
-    case landscapeTitleLogoPosition
-    case landscapeTitleLogoHorizontalPosition
-    case landscapeTitleLogoSize
-    case landscapeTitleLogoWeight
-    case landscapeHeroActionPosition
-    case landscapeHeroSynopsisPosition
-    case landscapeContentHorizontalPosition
-    case dataSaver
     case ageRating
     case similarTitles
     case libraryBookmarks
@@ -54,8 +36,6 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
         switch self {
         case .appPerformanceOverlay:
             return "performance"
-        case .alternativeSeasonMenu, .horizontalEpisodeList, .episodeCardColor, .titleLogoPosition, .titleLogoSize, .titleLogoWeight, .heroActionPosition, .heroSynopsisPosition, .portraitHeroBleedIntensity, .landscapeHeroBleedIntensity, .landscapeTitleLogoPosition, .landscapeTitleLogoHorizontalPosition, .landscapeTitleLogoSize, .landscapeTitleLogoWeight, .landscapeHeroActionPosition, .landscapeHeroSynopsisPosition, .landscapeContentHorizontalPosition, .dataSaver:
-            return "details"
         case .ageRating, .similarTitles, .showUnairedEpisodes, .hideEpisodesWithUnknownAirDates:
             return "mediaDetailLayout"
         case .libraryBookmarks, .libraryCollectionLayout:
@@ -68,28 +48,8 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
 struct AlternativeUIView: View {
     let initialSearchTarget: AppearanceSettingsSearchTarget?
 
-    @AppStorage(MediaDetailPlatformDefaults.seasonMenuKey) private var useSeasonMenu = MediaDetailPlatformDefaults.prefersCompactSeasonMenu
-    @AppStorage(MediaDetailPlatformDefaults.horizontalEpisodeListKey) private var horizontalEpisodeList = MediaDetailPlatformDefaults.prefersHorizontalEpisodes
-    @AppStorage(MediaDetailEpisodeCardAppearanceSettings.colorDataKey) private var episodeCardColorData = Data()
     @AppStorage(MediaDetailEpisodeVisibilitySettings.showUnairedEpisodesKey, store: ProfileSettingsStore.active) private var showUnairedEpisodes = MediaDetailEpisodeVisibilitySettings.defaultShowUnairedEpisodes
     @AppStorage(MediaDetailEpisodeVisibilitySettings.hideEpisodesWithUnknownAirDatesKey) private var hideEpisodesWithUnknownAirDates = MediaDetailEpisodeVisibilitySettings.defaultHideEpisodesWithUnknownAirDates
-    @AppStorage(MediaDetailTitleLogoPositionSettings.verticalPositionKey) private var titleLogoVerticalPosition = MediaDetailTitleLogoPositionSettings.defaultVerticalPosition
-    @AppStorage(MediaDetailTitleLogoAppearanceSettings.sizeKey) private var titleLogoSize = MediaDetailTitleLogoAppearanceSettings.defaultSize
-    @AppStorage(MediaDetailTitleLogoAppearanceSettings.weightKey) private var titleLogoWeight = MediaDetailTitleLogoAppearanceSettings.defaultWeight
-    @AppStorage(MediaDetailHeroContentPositionSettings.actionsOffsetKey) private var heroActionsOffset = MediaDetailHeroContentPositionSettings.defaultActionsOffset
-    @AppStorage(MediaDetailHeroContentPositionSettings.synopsisOffsetKey) private var heroSynopsisOffset = MediaDetailHeroContentPositionSettings.defaultSynopsisOffset
-    @AppStorage(MediaDetailRatingNotesPositionSettings.portraitOffsetKey) private var portraitRatingNotesOffset = MediaDetailRatingNotesPositionSettings.defaultPortraitOffset
-    @AppStorage(MediaDetailRatingNotesPositionSettings.landscapeOffsetKey) private var landscapeRatingNotesOffset = MediaDetailRatingNotesPositionSettings.defaultLandscapeOffset
-    @AppStorage(LandscapeMediaDetailAppearanceSettings.logoPositionKey) private var landscapeTitleLogoPosition = LandscapeMediaDetailAppearanceSettings.defaultLogoPosition
-    @AppStorage(LandscapeMediaDetailAppearanceSettings.logoHorizontalPositionKey) private var landscapeTitleLogoHorizontalPosition = LandscapeMediaDetailAppearanceSettings.defaultLogoHorizontalPosition
-    @AppStorage(LandscapeMediaDetailAppearanceSettings.logoSizeKey) private var landscapeTitleLogoSize = LandscapeMediaDetailAppearanceSettings.defaultLogoSize
-    @AppStorage(LandscapeMediaDetailAppearanceSettings.logoWeightKey) private var landscapeTitleLogoWeight = LandscapeMediaDetailAppearanceSettings.defaultLogoWeight
-    @AppStorage(LandscapeMediaDetailAppearanceSettings.actionsOffsetKey) private var landscapeHeroActionsOffset = LandscapeMediaDetailAppearanceSettings.defaultActionsOffset
-    @AppStorage(LandscapeMediaDetailAppearanceSettings.synopsisOffsetKey) private var landscapeHeroSynopsisOffset = LandscapeMediaDetailAppearanceSettings.defaultSynopsisOffset
-    @AppStorage(LandscapeMediaDetailAppearanceSettings.contentHorizontalOffsetKey) private var landscapeContentHorizontalOffset = LandscapeMediaDetailAppearanceSettings.defaultContentHorizontalOffset
-    @AppStorage("mediaDetailPortraitHeroBleedIntensity") private var portraitHeroBleedIntensity = 1.0
-    @AppStorage("mediaDetailLandscapeHeroBleedIntensity") private var landscapeHeroBleedIntensity = LandscapeMediaDetailAppearanceSettings.defaultHeroBleedIntensity
-    @AppStorage(ImageDataSaverSettings.enabledKey, store: .standard) private var imageDataSaverEnabled = false
     @AppStorage(MediaDetailAgeRatingSettings.enabledKey) private var mediaDetailAgeRatingEnabled = MediaDetailAgeRatingSettings.defaultEnabled
     @AppStorage(MediaDetailSimilarTitlesSettings.enabledKey) private var mediaDetailSimilarTitlesEnabled = MediaDetailSimilarTitlesSettings.defaultEnabled
     @AppStorage(LibraryDisplaySettings.showBookmarksSectionKey) private var showsBookmarksSection = LibraryDisplaySettings.defaultShowBookmarksSection
@@ -359,17 +319,6 @@ struct AlternativeUIView: View {
     private var layoutAndDetailsSection: some View {
         Section {
             NavigationLink {
-                AppearanceSettingsSubpage(title: "Detail Pages", sectionKey: "details", initialSearchTarget: initialSearchTarget) {
-                    detailPagesSection
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Detail Pages",
-                    systemImage: "text.below.photo"
-                )
-            }
-
-            NavigationLink {
                 AppearanceSettingsSubpage(title: "Library", sectionKey: "library", initialSearchTarget: initialSearchTarget) {
                     librarySection
                 }
@@ -394,134 +343,6 @@ struct AlternativeUIView: View {
             Text("Layout & Details")
                 .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
                 .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-        }
-        .lunaSettingsCardRow()
-    }
-
-    private var episodeCardColorBinding: Binding<Color> {
-        Binding(
-            get: {
-                guard !episodeCardColorData.isEmpty,
-                      let archived = try? PortableColorArchive.color(from: episodeCardColorData) else {
-                    return Color.white.opacity(0.07)
-                }
-#if os(macOS)
-                return Color(nsColor: archived)
-#else
-                return Color(uiColor: archived)
-#endif
-            },
-            set: { color in
-#if os(macOS)
-                let archived = NSColor(color)
-#else
-                let archived = UIColor(color)
-#endif
-                if let data = try? PortableColorArchive.data(for: archived, requiringSecureCoding: true) {
-                    episodeCardColorData = data
-                }
-            }
-        )
-    }
-
-    private var detailPagesSection: some View {
-        Section {
-            toggleRow(
-                title: "Image Data Saver",
-                isOn: $imageDataSaverEnabled
-            )
-            .id(AppearanceSettingsSearchTarget.dataSaver.anchorID)
-            toggleRow(
-                title: "Alternative Season Menu",
-                isOn: $useSeasonMenu
-            )
-            .id(AppearanceSettingsSearchTarget.alternativeSeasonMenu.anchorID)
-            toggleRow(
-                title: "Horizontal Episode List",
-                isOn: $horizontalEpisodeList
-            )
-            .id(AppearanceSettingsSearchTarget.horizontalEpisodeList.anchorID)
-            ColorPicker("Episode Card Color", selection: episodeCardColorBinding, supportsOpacity: true)
-                .id(AppearanceSettingsSearchTarget.episodeCardColor.anchorID)
-            Text("Portrait Detail Page").font(KitsuneVisualTheme.kitsune.sectionHeadingFont).foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-            sliderRow(
-                title: "Title Logo Vertical Position",
-                value: $titleLogoVerticalPosition,
-                range: MediaDetailTitleLogoPositionSettings.supportedRange,
-                step: MediaDetailTitleLogoPositionSettings.step
-            )
-            .id(AppearanceSettingsSearchTarget.titleLogoPosition.anchorID)
-            sliderRow(
-                title: "Title Logo Size",
-                value: $titleLogoSize,
-                range: MediaDetailTitleLogoAppearanceSettings.sizeRange,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.titleLogoSize.anchorID)
-            sliderRow(
-                title: "Title Logo Weight",
-                value: $titleLogoWeight,
-                range: MediaDetailTitleLogoAppearanceSettings.weightRange,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.titleLogoWeight.anchorID)
-            sliderRow(
-                title: "Action Buttons Vertical Position",
-                value: $heroActionsOffset,
-                range: MediaDetailHeroContentPositionSettings.supportedRange,
-                step: MediaDetailHeroContentPositionSettings.step
-            )
-            .id(AppearanceSettingsSearchTarget.heroActionPosition.anchorID)
-            sliderRow(
-                title: "Synopsis Vertical Position",
-                value: $heroSynopsisOffset,
-                range: MediaDetailHeroContentPositionSettings.supportedRange,
-                step: MediaDetailHeroContentPositionSettings.step
-            )
-            .id(AppearanceSettingsSearchTarget.heroSynopsisPosition.anchorID)
-            sliderRow(
-                title: "Portrait Ratings & Notes Position",
-                value: $portraitRatingNotesOffset,
-                range: MediaDetailRatingNotesPositionSettings.supportedRange,
-                step: MediaDetailRatingNotesPositionSettings.step
-            )
-            sliderRow(
-                title: "Portrait Hero Color Bleed Intensity",
-                value: $portraitHeroBleedIntensity,
-                range: 0...2,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.portraitHeroBleedIntensity.anchorID)
-
-            GlassDivider(leadingInset: 0)
-            Text("Landscape Detail Page").font(KitsuneVisualTheme.kitsune.sectionHeadingFont).foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-            sliderRow(title: "Landscape Title Logo Vertical Position", value: $landscapeTitleLogoPosition, range: LandscapeMediaDetailAppearanceSettings.logoPositionRange, step: 0.05)
-                .id(AppearanceSettingsSearchTarget.landscapeTitleLogoPosition.anchorID)
-            sliderRow(title: "Landscape Title Logo Horizontal Position", value: $landscapeTitleLogoHorizontalPosition, range: LandscapeMediaDetailAppearanceSettings.logoHorizontalPositionRange, step: LandscapeMediaDetailAppearanceSettings.logoHorizontalPositionStep)
-                .id(AppearanceSettingsSearchTarget.landscapeTitleLogoHorizontalPosition.anchorID)
-            sliderRow(title: "Landscape Title Logo Size", value: $landscapeTitleLogoSize, range: LandscapeMediaDetailAppearanceSettings.logoSizeRange, step: 0.05)
-                .id(AppearanceSettingsSearchTarget.landscapeTitleLogoSize.anchorID)
-            sliderRow(title: "Landscape Title Logo Weight", value: $landscapeTitleLogoWeight, range: LandscapeMediaDetailAppearanceSettings.logoWeightRange, step: 0.05)
-                .id(AppearanceSettingsSearchTarget.landscapeTitleLogoWeight.anchorID)
-            sliderRow(title: "Landscape Action Buttons Vertical Position", value: $landscapeHeroActionsOffset, range: LandscapeMediaDetailAppearanceSettings.offsetRange, step: LandscapeMediaDetailAppearanceSettings.offsetStep)
-                .id(AppearanceSettingsSearchTarget.landscapeHeroActionPosition.anchorID)
-            sliderRow(title: "Landscape Synopsis Vertical Position", value: $landscapeHeroSynopsisOffset, range: LandscapeMediaDetailAppearanceSettings.offsetRange, step: LandscapeMediaDetailAppearanceSettings.offsetStep)
-                .id(AppearanceSettingsSearchTarget.landscapeHeroSynopsisPosition.anchorID)
-            sliderRow(title: "Landscape Content Horizontal Position", value: $landscapeContentHorizontalOffset, range: LandscapeMediaDetailAppearanceSettings.contentHorizontalOffsetRange, step: LandscapeMediaDetailAppearanceSettings.contentHorizontalOffsetStep)
-                .id(AppearanceSettingsSearchTarget.landscapeContentHorizontalPosition.anchorID)
-            sliderRow(
-                title: "Landscape Ratings & Notes Position",
-                value: $landscapeRatingNotesOffset,
-                range: MediaDetailRatingNotesPositionSettings.supportedRange,
-                step: MediaDetailRatingNotesPositionSettings.step
-            )
-            sliderRow(
-                title: "Landscape Hero Color Bleed Intensity",
-                value: $landscapeHeroBleedIntensity,
-                range: 0...3.5,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.landscapeHeroBleedIntensity.anchorID)
         }
         .lunaSettingsCardRow()
     }
@@ -841,7 +662,6 @@ struct AlternativeUIView: View {
         mediaDetailAgeRatingEnabled = MediaDetailAgeRatingSettings.defaultEnabled
         showUnairedEpisodes = MediaDetailEpisodeVisibilitySettings.defaultShowUnairedEpisodes
         hideEpisodesWithUnknownAirDates = MediaDetailEpisodeVisibilitySettings.defaultHideEpisodesWithUnknownAirDates
-        episodeCardColorData = Data()
         mediaDetailSimilarTitlesEnabled = MediaDetailSimilarTitlesSettings.defaultEnabled
         showsBookmarksSection = LibraryDisplaySettings.defaultShowBookmarksSection
         collectionLayoutRaw = LibraryCollectionLayout.defaultValue.rawValue
