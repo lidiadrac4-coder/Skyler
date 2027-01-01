@@ -614,7 +614,14 @@ private final class MPVPiPBridge {
             buffer,
             nil,
             GLenum(GL_TEXTURE_2D),
-            GLint(lunaMPVFBOInternalFormat(for: glContext)),
+            // CVOpenGLESTextureCache expects the unsized GL_RGBA
+            // internal format for BGRA pixel buffers; pairing the
+            // sized GL_RGBA8 with GL_BGRA is an invalid enum
+            // combination on GLES3 and left a stale INVALID_ENUM
+            // that libmpv_render then reported as "after creating
+            // texture" (repeat, user 2026-12-31 and 2027-01-01).
+            // The mpv FBO declaration below keeps GL_RGBA8.
+            GLint(GL_RGBA),
             GLsizei(width),
             GLsizei(height),
             lunaGLBGRA,
@@ -862,7 +869,7 @@ private final class MPVPiPBridge {
         let collectSnapshot = {
             let nsError = self.displayLayer.error.map { $0 as NSError }
             let errorText = nsError.map { "\($0.domain)#\($0.code)" } ?? "nil"
-            return "attempts=\(self.renderAttemptCount) ok=\(self.renderSuccessCount) failures=\(self.renderFailureCount) skips=\(self.renderSkipCount) allocFailures=\(self.allocationFailureCount) textureFailures=\(self.textureFailureCount) framebufferFailures=\(self.framebufferFailureCount) lastResult=\(self.lastRenderResult) source=\(String(format: "%.0fx%.0f", self.lastRenderSourceSize.width, self.lastRenderSourceSize.height)) target=\(String(format: "%.0fx%.0f", self.lastRenderTargetSize.width, self.lastRenderTargetSize.height)) lastRender=\(String(format: "%.2f", self.lastRenderTimestamp)) lastEnqueue=\(String(format: "%.2f", self.lastEnqueueTimestamp)) enqueued=\(self.enqueuedFrameCount) ready=\(self.displayLayer.isReadyForMoreMediaData) status=\(self.layerStatusName(self.displayLayer.status)) error=\(errorText) hidden=\(self.displayLayer.isHidden) opacity=\(String(format: "%.2f", self.displayLayer.opacity)) frame=\(String(format: "%.0fx%.0f", self.displayLayer.bounds.width, self.displayLayer.bounds.height)) timebase=\(self.displayLayer.controlTimebase != nil)"
+            return "attempts=\(self.renderAttemptCount) ok=\(self.renderSuccessCount) failures=\(self.renderFailureCount) skips=\(self.renderSkipCount) allocFailures=\(self.allocationFailureCount) textureFailures=\(self.textureFailureCount) framebufferFailures=\(self.framebufferFailureCount) lastResult=\(self.lastRenderResult) source=\(String(format: "%.0fx%.0f", self.lastRenderSourceSize.width, self.lastRenderSourceSize.height)) target=\(String(format: "%.0fx%.0f", self.lastRenderTargetSize.width, self.lastRenderTargetSize.height)) lastRender=\(String(format: "%.2f", self.lastRenderTimestamp)) lastEnqueue=\(String(format: "%.2f", self.lastEnqueueTimestamp)) pipEnqueued=\(self.enqueuedFrameCount) ready=\(self.displayLayer.isReadyForMoreMediaData) status=\(self.layerStatusName(self.displayLayer.status)) error=\(errorText) pipHidden=\(self.displayLayer.isHidden) pipOpacity=\(String(format: "%.2f", self.displayLayer.opacity)) frame=\(String(format: "%.0fx%.0f", self.displayLayer.bounds.width, self.displayLayer.bounds.height)) timebase=\(self.displayLayer.controlTimebase != nil)"
         }
         if Thread.isMainThread {
             return collectSnapshot()
@@ -1219,6 +1226,10 @@ final class MPVNativeRenderer: PlayerRenderer {
 
         isRunning = true
         currentMode = .openGL
+        // The OpenGL view is the visible surface in this mode;
+        // never inherit a hidden state from a previous PiP cycle.
+        glView.isHidden = false
+        glView.alpha = 1.0
         mpv_request_log_messages(handle, Logger.isEnabled ? "v" : "error")
         do {
             try createOpenGLRenderContext()
@@ -1701,7 +1712,7 @@ final class MPVNativeRenderer: PlayerRenderer {
         let subVisibility = mpv.flatMap { getStringProperty(handle: $0, name: "sub-visibility") } ?? "nil"
         let voConfigured = mpv.flatMap { getStringProperty(handle: $0, name: "vo-configured") } ?? "nil"
         let hwdec = mpv.flatMap { getStringProperty(handle: $0, name: "hwdec-current") } ?? "nil"
-        return "mode=\(currentMode) renderer=\(selectedRenderBackend) running=\(isRunning) stopping=\(isStopping) context=\(renderContext != nil) paused=\(isPaused) loading=\(isLoading) ready=\(isReadyToSeek) pos=\(String(format: "%.2f", cachedPosition))/\(String(format: "%.2f", cachedDuration)) video=\(String(format: "%.0fx%.0f", size.width, size.height)) glBounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight) vid=\(vid) sid=\(sid) subVisible=\(subVisibility) vo=\(voConfigured) hwdec=\(hwdec) tracksVideo=\(videoCount) selectedVideo=\(selectedVideo) tracksSub=\(subtitleCount) selectedSub=\(selectedSubtitle) selectedVideoMemory=\(selectedVideoTrackID.map(String.init) ?? "nil") trackPreview=\(trackPreview) bridge={\(pipBridge.debugSnapshot())}"
+        return "mode=\(currentMode) renderer=\(selectedRenderBackend) running=\(isRunning) stopping=\(isStopping) context=\(renderContext != nil) paused=\(isPaused) loading=\(isLoading) ready=\(isReadyToSeek) pos=\(String(format: "%.2f", cachedPosition))/\(String(format: "%.2f", cachedDuration)) video=\(String(format: "%.0fx%.0f", size.width, size.height)) glHidden=\(glView.isHidden) glAlpha=\(String(format: "%.2f", glView.alpha)) glBounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight) vid=\(vid) sid=\(sid) subVisible=\(subVisibility) vo=\(voConfigured) hwdec=\(hwdec) tracksVideo=\(videoCount) selectedVideo=\(selectedVideo) tracksSub=\(subtitleCount) selectedSub=\(selectedSubtitle) selectedVideoMemory=\(selectedVideoTrackID.map(String.init) ?? "nil") trackPreview=\(trackPreview) bridge={\(pipBridge.debugSnapshot())}"
     }
 
     private func createOpenGLRenderContext() throws {
@@ -3413,7 +3424,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private func effectiveRenderScaleMultiplier() -> CGFloat {
         let base = renderScaleMultiplier
         let targetHeight: CGFloat
-        switch Settings.shared.mpvUpscalingMode {
+        switch resolvedUpscalingMode {
         case .oneLevelAlways:
             targetHeight = CGFloat(oneTierAboveHeight(lastKnownSourceHeight))
         case .upscaleTo4K:
@@ -3586,9 +3597,39 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
     }
 
+    /// Per-category upscaling target: anime and TV/movies are
+    /// controlled separately (both default to 4K). Animation
+    /// content follows the anime setting.
+    var resolvedUpscalingMode: MPVUpscalingMode {
+        contentIsAnimation
+            ? Settings.shared.mpvAnimeUpscalingMode
+            : Settings.shared.mpvLiveUpscalingMode
+    }
+
+    /// Thermal guard independent of the quality profile: under
+    /// serious/critical thermal pressure the neural shader and
+    /// additional enhancement step down even on manual Sharp.
+    private var isThermallyPressured: Bool {
+        let state = ProcessInfo.processInfo.thermalState
+        return state == .serious || state == .critical
+    }
+
+    /// Render-target size the video is actually scaled to
+    /// (aspect-fit inside the drawable), for truthful overlay
+    /// Resolution. Capped by the panel; never claimed as 4K
+    /// unless the drawable really is.
+    var upscaledRenderSize: CGSize? {
+        guard lastKnownSourceWidth > 0, lastKnownSourceHeight > 0,
+              let scale = neuralOutputScale(), scale > 1.0 else { return nil }
+        return CGSize(
+            width: (Double(lastKnownSourceWidth) * scale).rounded(),
+            height: (Double(lastKnownSourceHeight) * scale).rounded()
+        )
+    }
+
     private func resolvedUpscalingScalers() -> MPVScalerSelection {
         MPVScalerPolicy.inlineScalers(
-            mode: Settings.shared.mpvUpscalingMode,
+            mode: resolvedUpscalingMode,
             neuralActive: eligibleNeuralUpscaler() != .off,
             isPad: UIDevice.current.userInterfaceIdiom == .pad,
             isLowHeat: qualityProfile.name == "Low Heat",
@@ -3597,13 +3638,18 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     }
 
     private func eligibleNeuralUpscaler() -> MPVNeuralUpscaler {
-        MPVScalerPolicy.eligibleInlineNeuralUpscaler(
+        // HDR/Dolby Vision sources above 1080p keep their native
+        // grade untouched by shader upscaling; sub-1080p HDR
+        // still benefits. Already-4K sources are excluded by
+        // the policy height guard.
+        if lastKnownOverlayIsHDR, lastKnownSourceHeight > 1080 { return .off }
+        return MPVScalerPolicy.eligibleInlineNeuralUpscaler(
             selected: Settings.shared.mpvNeuralUpscaler,
-            mode: Settings.shared.mpvUpscalingMode,
+            mode: resolvedUpscalingMode,
             isAnimation: contentIsAnimation,
             supportsConvolutional: MPVUserShaderLibrary.supportsConvolutionalUpscalers,
             isLowHeat: qualityProfile.name == "Low Heat",
-            isThermallyReduced: qualityProfile.isThermallyReduced,
+            isThermallyReduced: qualityProfile.isThermallyReduced || isThermallyPressured,
             sourceHeight: lastKnownSourceHeight
         )
     }
@@ -3611,11 +3657,11 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private func resolvedNeuralUpscaler() -> MPVNeuralUpscaler {
         MPVScalerPolicy.inlineNeuralUpscaler(
             selected: Settings.shared.mpvNeuralUpscaler,
-            mode: Settings.shared.mpvUpscalingMode,
+            mode: resolvedUpscalingMode,
             isAnimation: contentIsAnimation,
             supportsConvolutional: MPVUserShaderLibrary.supportsConvolutionalUpscalers,
             isLowHeat: qualityProfile.name == "Low Heat",
-            isThermallyReduced: qualityProfile.isThermallyReduced,
+            isThermallyReduced: qualityProfile.isThermallyReduced || isThermallyPressured,
             sourceHeight: lastKnownSourceHeight,
             outputScale: neuralOutputScale()
         )
@@ -3623,7 +3669,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
 
     var activeUpscalingStatus: MPVUpscalingStatus {
         MPVScalerPolicy.status(
-            mode: Settings.shared.mpvUpscalingMode,
+            mode: resolvedUpscalingMode,
             scalers: resolvedUpscalingScalers(),
             isLowHeat: qualityProfile.name == "Low Heat",
             sourceHeight: lastKnownSourceHeight
@@ -3641,13 +3687,13 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         return MPVScalerPolicy.neuralStatus(
             selected: selected,
             resolved: resolved,
-            mode: Settings.shared.mpvUpscalingMode,
+            mode: resolvedUpscalingMode,
             shaderLoaded: MPVUserShaderLibrary.shaderPath(for: resolved) != nil,
             shaderListAccepted: lastUserShaderCommandAccepted,
             executionConfirmed: false,
             isSupported: MPVUserShaderLibrary.supportsUpscaler(concrete),
             isLowHeat: qualityProfile.name == "Low Heat",
-            isThermallyReduced: qualityProfile.isThermallyReduced,
+            isThermallyReduced: qualityProfile.isThermallyReduced || isThermallyPressured,
             sourceHeight: lastKnownSourceHeight,
             outputScale: neuralOutputScale()
         )
@@ -3777,7 +3823,9 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private func applyGPUQualityScalers() {
         let s = resolvedUpscalingScalers()
         let qualityScaling = s.qualityScaling ? "yes" : "no"
-        let applied = "\(s.scale)/\(s.cscale)/\(s.dscale)/deband=\(s.deband)/quality=\(qualityScaling)"
+        let enhancement = Settings.shared.mpvAdditionalUpscalingEnabled
+            && s.qualityScaling && !isThermallyPressured
+        let applied = "\(s.scale)/\(s.cscale)/\(s.dscale)/deband=\(s.deband)/quality=\(qualityScaling)/enhance=\(enhancement)"
         if applied != lastAppliedScalers {
             let statuses = [
                 gpuRenderer.command(["set", "scale", s.scale]),
@@ -3786,7 +3834,17 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
                 gpuRenderer.command(["set", "deband", s.deband]),
                 gpuRenderer.command(["set", "sigmoid-upscaling", qualityScaling]),
                 gpuRenderer.command(["set", "correct-downscaling", qualityScaling]),
-                gpuRenderer.command(["set", "linear-downscaling", qualityScaling])
+                gpuRenderer.command(["set", "linear-downscaling", qualityScaling]),
+                // Additional enhancement: antiringing on luma/chroma
+                // scalers plus tuned debanding. Values are the
+                // conservative mpv-community defaults; disabled
+                // enhancement restores mpv defaults (0 / 1 / 32 / 16 / 0).
+                gpuRenderer.command(["set", "scale-antiring", enhancement ? "0.8" : "0"]),
+                gpuRenderer.command(["set", "cscale-antiring", enhancement ? "0.8" : "0"]),
+                gpuRenderer.command(["set", "deband-iterations", enhancement ? "2" : "1"]),
+                gpuRenderer.command(["set", "deband-threshold", enhancement ? "48" : "32"]),
+                gpuRenderer.command(["set", "deband-range", enhancement ? "20" : "16"]),
+                gpuRenderer.command(["set", "deband-grain", enhancement ? "8" : "0"])
             ]
             if statuses.allSatisfy({ $0 >= 0 }) {
                 lastAppliedScalers = applied
@@ -3797,7 +3855,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         let signature = "\(applied)/renderScale=\(String(format: "%.2f", renderScaleMultiplier))"
         if signature != lastLoggedScalers {
             lastLoggedScalers = signature
-            Logger.shared.log("[MPVGPUPlayerBridge] gpu-next upscaling=\(Settings.shared.mpvUpscalingMode.rawValue) scalers=\(signature) \(renderGeometryDescription())", type: "PlaybackTrace")
+            Logger.shared.log("[MPVGPUPlayerBridge] gpu-next upscaling=\(resolvedUpscalingMode.rawValue) category=\(contentIsAnimation ? "anime" : "live") scalers=\(signature) \(renderGeometryDescription())", type: "PlaybackTrace")
         }
     }
 
@@ -4276,7 +4334,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
             let active = outputWidth > sourceWidth + 1 && outputHeight > sourceHeight + 1
             upscaleLine = "upscaling \(active ? "YES" : "NO") source \(sourceWidth)x\(sourceHeight) → render \(outputWidth)x\(outputHeight)"
             let scalers = resolvedUpscalingScalers()
-            scalerLine = "spatial scaler \(lastAppliedScalers.isEmpty ? "pending" : scalers.scale) (mode \(Settings.shared.mpvUpscalingMode.rawValue))"
+            scalerLine = "spatial scaler \(lastAppliedScalers.isEmpty ? "pending" : scalers.scale) (mode \(resolvedUpscalingMode.rawValue))"
             let neural = resolvedNeuralUpscaler()
             if neural == .off {
                 neuralLine = "neural upscaler OFF"

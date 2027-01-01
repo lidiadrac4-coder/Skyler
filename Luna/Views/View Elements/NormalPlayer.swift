@@ -445,6 +445,9 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     /// HDR/DV display metadata applied and allow mono/stereo +
     /// multichannel spatialization (never disable spatial audio).
     static func configureDolbyPlayback(_ item: AVPlayerItem) {
+        // Allow the highest (up to 4K) HLS variant; AVPlayer
+        // scaling itself is system-provided, no shader upscaling.
+        item.preferredMaximumResolution = CGSize(width: 3840, height: 2160)
         item.appliesPerFrameHDRDisplayMetadata = true
         item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
     }
@@ -5025,6 +5028,9 @@ private final class IOSAVPlayerMediaControlsController {
             rows.append(("Stream", streamName.count > 52
                 ? String(streamName.prefix(51)) + "\u{2026}" : streamName))
         }
+        // AVPlayer has no shader upscaling; system scaling only.
+        // Say so instead of implying 4K upscaling is active.
+        rows.append(("Upscale", "System scaling (AVPlayer)"))
         rows.append(("Video", videoText))
         rows.append(("Dolby Vision", dolbyText))
 

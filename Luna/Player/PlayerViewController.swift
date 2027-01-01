@@ -6630,6 +6630,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if let diag {
             if diag.sourceSize.width > 0, diag.sourceSize.height > 0 {
                 resolutionText = "\(Int(diag.sourceSize.width.rounded()))\u{00D7}\(Int(diag.sourceSize.height.rounded()))"
+                // Truthful upscaling: source -> actual render
+                // target (panel-capped) in the same Resolution
+                // row, never a second Resolution row and never
+                // a claimed 4K the drawable does not reach.
+#if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
+                if let render = gpuMPVRenderer?.upscaledRenderSize,
+                   render.width > diag.sourceSize.width + 1 {
+                    resolutionText += " \u{2192} \(Int(render.width.rounded()))\u{00D7}\(Int(render.height.rounded()))"
+                }
+#endif
             }
             if let fps = diag.framesPerSecond, fps.isFinite, fps > 0 {
                 fpsText = abs(fps - fps.rounded()) < 0.01

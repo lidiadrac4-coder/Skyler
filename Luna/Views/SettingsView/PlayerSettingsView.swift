@@ -180,6 +180,18 @@ final class PlayerSettingsStore: ObservableObject {
         didSet { profileStore.set(mpvUpscalingMode.rawValue, forKey: "mpvUpscalingMode") }
     }
 
+    @Published var mpvAnimeUpscalingMode: MPVUpscalingMode {
+        didSet { profileStore.set(mpvAnimeUpscalingMode.rawValue, forKey: "mpvAnimeUpscalingMode") }
+    }
+
+    @Published var mpvLiveUpscalingMode: MPVUpscalingMode {
+        didSet { profileStore.set(mpvLiveUpscalingMode.rawValue, forKey: "mpvLiveUpscalingMode") }
+    }
+
+    @Published var mpvAdditionalUpscalingEnabled: Bool {
+        didSet { profileStore.set(mpvAdditionalUpscalingEnabled, forKey: "mpvAdditionalUpscalingEnabled") }
+    }
+
     @Published var mpvNeuralUpscaler: MPVNeuralUpscaler {
         didSet { profileStore.set(mpvNeuralUpscaler.rawValue, forKey: "mpvNeuralUpscaler") }
     }
@@ -437,6 +449,11 @@ final class PlayerSettingsStore: ObservableObject {
         self.mpvMetalQualityProfile = MPVMetalQualityProfile(rawValue: metalQualityRaw) ?? .defaultProfile
         let upscalingRaw = store.string(forKey: "mpvUpscalingMode") ?? MPVUpscalingMode.defaultMode.rawValue
         self.mpvUpscalingMode = MPVUpscalingMode(rawValue: upscalingRaw) ?? .defaultMode
+        let animeUpscalingRaw = store.string(forKey: "mpvAnimeUpscalingMode") ?? upscalingRaw
+        self.mpvAnimeUpscalingMode = MPVUpscalingMode(rawValue: animeUpscalingRaw) ?? .defaultMode
+        let liveUpscalingRaw = store.string(forKey: "mpvLiveUpscalingMode") ?? upscalingRaw
+        self.mpvLiveUpscalingMode = MPVUpscalingMode(rawValue: liveUpscalingRaw) ?? .defaultMode
+        self.mpvAdditionalUpscalingEnabled = store.object(forKey: "mpvAdditionalUpscalingEnabled") as? Bool ?? true
         let neuralUpscalerRaw = store.string(forKey: "mpvNeuralUpscaler") ?? MPVNeuralUpscaler.defaultUpscaler.rawValue
         self.mpvNeuralUpscaler = MPVNeuralUpscaler(rawValue: neuralUpscalerRaw) ?? .defaultUpscaler
         let neuralUpscalerTVRaw = store.string(forKey: "mpvNeuralUpscalerTV") ?? MPVNeuralUpscaler.defaultUpscaler.rawValue
@@ -2092,8 +2109,8 @@ private struct MPVPlayerSettingsPage: View {
                     GlassDivider(leadingInset: 16)
                     #endif
                     #if !os(tvOS)
-                    GlassDetailRow(title: "Upscaling") {
-                        Picker("", selection: $store.mpvUpscalingMode) {
+                    GlassDetailRow(title: "Anime Upscaling") {
+                        Picker("", selection: $store.mpvAnimeUpscalingMode) {
                             ForEach(MPVUpscalingMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
                             }
@@ -2102,7 +2119,24 @@ private struct MPVPlayerSettingsPage: View {
                     }
                     .id(PlayerSettingsSearchTarget.upscaling.anchorID)
 
-                    if MPVUserShaderLibrary.isAvailable, store.mpvUpscalingMode != .off {
+                    GlassDivider(leadingInset: 16)
+                    GlassDetailRow(title: "TV & Movies Upscaling") {
+                        Picker("", selection: $store.mpvLiveUpscalingMode) {
+                            ForEach(MPVUpscalingMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .playerSettingsMenuStyle()
+                    }
+
+                    GlassDivider(leadingInset: 16)
+                    settingsToggleRow(
+                        title: "Additional Enhancement",
+                        binding: $store.mpvAdditionalUpscalingEnabled
+                    )
+
+                    if MPVUserShaderLibrary.isAvailable,
+                       store.mpvAnimeUpscalingMode != .off || store.mpvLiveUpscalingMode != .off {
                         GlassDivider(leadingInset: 16)
                         GlassDetailRow(title: "Enhanced Upscaling") {
                             Picker("", selection: $store.mpvNeuralUpscaler) {

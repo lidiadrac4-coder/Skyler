@@ -712,7 +712,7 @@ enum MPVNeuralUpscaler: String, CaseIterable, Identifiable {
         }
     }
 
-    static let offeredUpscalers: [MPVNeuralUpscaler] = [.off, .automatic, .anime, .general]
+    static let offeredUpscalers: [MPVNeuralUpscaler] = [.off, .automatic, .anime, .animeLowBitrate, .general]
 
     static let defaultUpscaler: MPVNeuralUpscaler = .automatic
 }
@@ -6730,6 +6730,46 @@ class Settings: ObservableObject {
         set {
             ProfileSettingsStore.active.set(newValue.rawValue, forKey: "mpvUpscalingMode")
         }
+    }
+
+    /// Per-category upscaling targets (user order 2027-01-01:
+    /// anime to 4K and TV shows/movies to 4K, separately
+    /// controllable). First read seeds from the legacy single
+    /// `mpvUpscalingMode` value so existing installs keep their
+    /// chosen level in both categories; fresh installs default
+    /// to 4K for both.
+    var mpvAnimeUpscalingMode: MPVUpscalingMode {
+        get {
+            let raw = ProfileSettingsStore.active.string(forKey: "mpvAnimeUpscalingMode")
+                ?? ProfileSettingsStore.active.string(forKey: "mpvUpscalingMode")
+                ?? MPVUpscalingMode.defaultMode.rawValue
+            return MPVUpscalingMode(rawValue: raw) ?? .defaultMode
+        }
+        set {
+            ProfileSettingsStore.active.set(newValue.rawValue, forKey: "mpvAnimeUpscalingMode")
+        }
+    }
+
+    var mpvLiveUpscalingMode: MPVUpscalingMode {
+        get {
+            let raw = ProfileSettingsStore.active.string(forKey: "mpvLiveUpscalingMode")
+                ?? ProfileSettingsStore.active.string(forKey: "mpvUpscalingMode")
+                ?? MPVUpscalingMode.defaultMode.rawValue
+            return MPVUpscalingMode(rawValue: raw) ?? .defaultMode
+        }
+        set {
+            ProfileSettingsStore.active.set(newValue.rawValue, forKey: "mpvLiveUpscalingMode")
+        }
+    }
+
+    /// Additional enhancement beyond the scaler/shader chain:
+    /// antiringing plus tuned debanding (user order 2027-01-01
+    /// "additional upscaling"). Default on; thermal guards in
+    /// the renderer still step it down with the rest of the
+    /// quality pipeline.
+    var mpvAdditionalUpscalingEnabled: Bool {
+        get { ProfileSettingsStore.active.object(forKey: "mpvAdditionalUpscalingEnabled") as? Bool ?? true }
+        set { ProfileSettingsStore.active.set(newValue, forKey: "mpvAdditionalUpscalingEnabled") }
     }
 
     var mpvNeuralUpscaler: MPVNeuralUpscaler {

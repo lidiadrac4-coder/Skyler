@@ -2084,14 +2084,26 @@ final class ProgressManager: ObservableObject {
 
         var resolvedDuration = totalDuration
         if previousDuration.isFinite, previousDuration > 0 {
-            let shrinkTolerance = max(2.0, previousDuration * 0.005)
-            if totalDuration + shrinkTolerance < previousDuration {
+            // The stream-reported duration is authoritative. The
+            // stored previous duration can be stale metadata (user
+            // 2027-01-01: previous=6298s kept over a real 3938s
+            // stream, breaking scrubber/end/next-episode maths).
+            // Adopt the reported value when it differs materially
+            // (>60s and >2%); keep the old max() guard only for
+            // small shrink noise and transient partial reports
+            // (reported under a minute, or already past the
+            // reported end, which signals a partial playlist).
+            let materialDifference = abs(totalDuration - previousDuration) > max(60.0, previousDuration * 0.02)
+            let partialReport = totalDuration < 60 || currentTime > totalDuration
+            if materialDifference, !partialReport {
                 let warningKey = "\(label)|\(previousDuration.rounded())|\(totalDuration.rounded())"
                 if durationShrinkWarningKeys.insert(warningKey).inserted {
-                    Logger.shared.log("Ignoring shorter reported duration for \(label): previous=\(previousDuration), reported=\(totalDuration)", type: "Warning")
+                    Logger.shared.log("Adopting stream-reported duration for \(label): previous=\(previousDuration), reported=\(totalDuration)", type: "Warning")
                 }
+                resolvedDuration = totalDuration
+            } else {
+                resolvedDuration = max(resolvedDuration, previousDuration)
             }
-            resolvedDuration = max(resolvedDuration, previousDuration)
         }
 
         resolvedDuration = max(resolvedDuration, currentTime)

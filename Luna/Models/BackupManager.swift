@@ -411,6 +411,9 @@ struct BackupData: Codable {
     var mpvUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue
     var mpvNeuralUpscaler: String = MPVNeuralUpscaler.defaultUpscaler.rawValue
     var mpvNeuralUpscalerTV: String = MPVNeuralUpscaler.defaultUpscaler.rawValue
+    var mpvAnimeUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue
+    var mpvLiveUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue
+    var mpvAdditionalUpscalingEnabled: Bool = true
     var mpvPictureInPictureEnabled: Bool = true
     var mpvAppExitPictureInPictureEnabled: Bool = false
     var mpvHDRMode: String = MPVHDRMode.defaultMode.rawValue
@@ -952,7 +955,7 @@ struct BackupData: Codable {
         case tmdbLanguage, enableSubtitlesByDefault, defaultSubtitleLanguage, playerSubtitleAppearanceEnabled, enableVLCSubtitleEditMenu, preferredAutoAudioLanguage, preferredAnimeAudioLanguage, inAppPlayer, playerChoice
         case localNotificationSubscriptions, localNotificationEpisodeReminders, localNotificationEpisodeLeadTime, localNotificationSeasonLeadTime, localNotificationIncludeAnimeSpecials
         case defaultPlaybackSpeed, holdSpeedPlayer, externalPlayer, preferDownloadedMedia, alwaysLandscape, playerPlaybackLockEnabled, aniSkipEnabled, introDBEnabled, introDBAppEnabled, aniSkipAutoSkip, skip85sEnabled, skip85sAlwaysVisible, showNextEpisodeButton, showEpisodeBrowserButton, showVLCEpisodeBrowserButton, showPlayerServicesButton, showNextEpisodePosterButton, nextEpisodeThreshold, nextEpisodeSkipFillerEnabled, vlcHeaderProxyEnabled
-        case playerBrightnessGestureEnabled, playerVolumeGestureEnabled, vlcBrightnessGestureEnabled, vlcVolumeGestureEnabled, playerTwoFingerTapPlayPauseEnabled, playerCenterTapPlayPauseEnabled, playerDoubleTapSeekEnabled, vlcDoubleTapSeekEnabled, playerDoubleTapSeekSeconds, vlcDoubleTapSeekSeconds, playerOpenSubtitlesEnabled, vlcOpenSubtitlesEnabled, playerOpenSubtitlesAutoFallbackEnabled, vlcOpenSubtitlesAutoFallbackEnabled, playerPerformanceOverlayEnabled, mpvForegroundFPS, mpvRenderBackend, mpvMetalQualityProfile, mpvUpscalingMode, mpvNeuralUpscaler, mpvNeuralUpscalerTV, mpvPictureInPictureEnabled, mpvAppExitPictureInPictureEnabled, mpvHDRMode, mpvSurroundSoundEnabled, mpvDolbyAtmosEnabled, mpvDolbyVisionEnabled, smartInAppPlayerChoosingEnabled, experimentalMPVPreloadEnabled, experimentalMPVSmoothTransitionEnabled, experimentalMPVPreloadCellularEnabled, experimentalMPVPreloadWifiLimitMB, experimentalMPVPreloadCellularLimitMB, experimentalMPVShowRemainingTime, experimentalMPVPreciseProgress, experimentalMPVIgnoreSpecialSubtitleStyles, experimentalMPVPreloadAutoClear
+        case playerBrightnessGestureEnabled, playerVolumeGestureEnabled, vlcBrightnessGestureEnabled, vlcVolumeGestureEnabled, playerTwoFingerTapPlayPauseEnabled, playerCenterTapPlayPauseEnabled, playerDoubleTapSeekEnabled, vlcDoubleTapSeekEnabled, playerDoubleTapSeekSeconds, vlcDoubleTapSeekSeconds, playerOpenSubtitlesEnabled, vlcOpenSubtitlesEnabled, playerOpenSubtitlesAutoFallbackEnabled, vlcOpenSubtitlesAutoFallbackEnabled, playerPerformanceOverlayEnabled, mpvForegroundFPS, mpvRenderBackend, mpvMetalQualityProfile, mpvUpscalingMode, mpvNeuralUpscaler, mpvNeuralUpscalerTV, mpvAnimeUpscalingMode, mpvLiveUpscalingMode, mpvAdditionalUpscalingEnabled, mpvPictureInPictureEnabled, mpvAppExitPictureInPictureEnabled, mpvHDRMode, mpvSurroundSoundEnabled, mpvDolbyAtmosEnabled, mpvDolbyVisionEnabled, smartInAppPlayerChoosingEnabled, experimentalMPVPreloadEnabled, experimentalMPVSmoothTransitionEnabled, experimentalMPVPreloadCellularEnabled, experimentalMPVPreloadWifiLimitMB, experimentalMPVPreloadCellularLimitMB, experimentalMPVShowRemainingTime, experimentalMPVPreciseProgress, experimentalMPVIgnoreSpecialSubtitleStyles, experimentalMPVPreloadAutoClear
         case subtitleForegroundColor, subtitleStrokeColor, subtitleStrokeWidth, subtitleFontSize, subtitleVerticalOffset, subtitlesVisible
         case seasonMenu, horizontalEpisodeList, mediaDetailTitleArtworkEnabled, mediaDetailAlternatePosterEnabled, mediaDetailSimilarTitlesEnabled, appPerformanceOverlayEnabled, experimentalMediaDesignPreset, experimentalHeroBleedLevel, experimentalHeroHeightScale, experimentalHeroBleedStrength, experimentalHeroFadeDistanceScale, experimentalSectionSpacingScale, experimentalCardRadiusScale, experimentalMediaCardScale, experimentalGlassStrength, mediaDetailElementOrder, mediaDetailHiddenElements, mediaColumnsPortrait, mediaColumnsLandscape
         case autoClearCacheEnabled, autoClearCacheThresholdMB, highQualityThreshold, backgroundHLSPipelineEnabled, autoUpdateServicesEnabled, servicesAutoModeEnabled, servicesAutoSelectEpisodesEnabled, servicesAutoModeErrorIntelligenceEnabled, servicesAutoModeSourceIds, servicesAutoModeSourceOrderIds, servicesAutoModeQualityPreference, servicesResultMinimumSimilarity, servicesDropMismatchedResults, servicesIncludedStreamLanguages, servicesHiddenStreamLanguages, servicesHideStreamsWithoutLanguageData, servicesAssumeOriginalAudio, servicesTreatDubbedAnimeAsEnglish, servicesHiddenStreamQualities, servicesHideStreamsWithoutDetectedQuality, servicesExtraRulesSourceIds, githubReleaseAutoCheckEnabled, githubReleaseUpdateAvailable, githubReleaseLatestVersion, githubReleaseURL, githubReleaseShowAlertPending, githubReleaseLastPromptedVersion, filterHorrorContent = "filterHorror", selectedSimilarityAlgorithm
@@ -1191,6 +1194,9 @@ struct BackupData: Codable {
         mpvUpscalingMode = Self.sanitizedMPVUpscalingMode(try container.decodeIfPresent(String.self, forKey: .mpvUpscalingMode))
         mpvNeuralUpscaler = Self.sanitizedMPVNeuralUpscaler(try container.decodeIfPresent(String.self, forKey: .mpvNeuralUpscaler))
         mpvNeuralUpscalerTV = Self.sanitizedMPVNeuralUpscaler(try container.decodeIfPresent(String.self, forKey: .mpvNeuralUpscalerTV))
+        mpvAnimeUpscalingMode = Self.sanitizedMPVUpscalingMode(try container.decodeIfPresent(String.self, forKey: .mpvAnimeUpscalingMode) ?? mpvUpscalingMode)
+        mpvLiveUpscalingMode = Self.sanitizedMPVUpscalingMode(try container.decodeIfPresent(String.self, forKey: .mpvLiveUpscalingMode) ?? mpvUpscalingMode)
+        mpvAdditionalUpscalingEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvAdditionalUpscalingEnabled) ?? true
         mpvPictureInPictureEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvPictureInPictureEnabled) ?? true
         mpvAppExitPictureInPictureEnabled = try container.decodeIfPresent(Bool.self, forKey: .mpvAppExitPictureInPictureEnabled) ?? false
         mpvHDRMode = MPVHDRMode(rawValue: try container.decodeIfPresent(String.self, forKey: .mpvHDRMode) ?? MPVHDRMode.defaultMode.rawValue)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -1486,6 +1492,9 @@ struct BackupData: Codable {
         try container.encode(mpvUpscalingMode, forKey: .mpvUpscalingMode)
         try container.encode(mpvNeuralUpscaler, forKey: .mpvNeuralUpscaler)
         try container.encode(mpvNeuralUpscalerTV, forKey: .mpvNeuralUpscalerTV)
+        try container.encode(mpvAnimeUpscalingMode, forKey: .mpvAnimeUpscalingMode)
+        try container.encode(mpvLiveUpscalingMode, forKey: .mpvLiveUpscalingMode)
+        try container.encode(mpvAdditionalUpscalingEnabled, forKey: .mpvAdditionalUpscalingEnabled)
         try container.encode(mpvPictureInPictureEnabled, forKey: .mpvPictureInPictureEnabled)
         try container.encode(mpvAppExitPictureInPictureEnabled, forKey: .mpvAppExitPictureInPictureEnabled)
         try container.encode(mpvHDRMode, forKey: .mpvHDRMode)
@@ -1656,6 +1665,9 @@ struct BackupData: Codable {
         mpvUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue,
         mpvNeuralUpscaler: String = MPVNeuralUpscaler.defaultUpscaler.rawValue,
         mpvNeuralUpscalerTV: String = MPVNeuralUpscaler.defaultUpscaler.rawValue,
+        mpvAnimeUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue,
+        mpvLiveUpscalingMode: String = MPVUpscalingMode.defaultMode.rawValue,
+        mpvAdditionalUpscalingEnabled: Bool = true,
         mpvPictureInPictureEnabled: Bool = true,
         mpvAppExitPictureInPictureEnabled: Bool = false,
         mpvHDRMode: String = MPVHDRMode.defaultMode.rawValue,
@@ -1803,6 +1815,9 @@ struct BackupData: Codable {
         self.mpvUpscalingMode = Self.sanitizedMPVUpscalingMode(mpvUpscalingMode)
         self.mpvNeuralUpscaler = Self.sanitizedMPVNeuralUpscaler(mpvNeuralUpscaler)
         self.mpvNeuralUpscalerTV = Self.sanitizedMPVNeuralUpscaler(mpvNeuralUpscalerTV)
+        self.mpvAnimeUpscalingMode = Self.sanitizedMPVUpscalingMode(mpvAnimeUpscalingMode)
+        self.mpvLiveUpscalingMode = Self.sanitizedMPVUpscalingMode(mpvLiveUpscalingMode)
+        self.mpvAdditionalUpscalingEnabled = mpvAdditionalUpscalingEnabled
         self.mpvPictureInPictureEnabled = mpvPictureInPictureEnabled
         self.mpvAppExitPictureInPictureEnabled = mpvAppExitPictureInPictureEnabled
         self.mpvHDRMode = MPVHDRMode(rawValue: mpvHDRMode)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -5414,6 +5429,9 @@ private struct ScopedSettingsDefaults {
         let mpvUpscalingMode = BackupData.sanitizedMPVUpscalingMode(userDefaults.string(forKey: "mpvUpscalingMode"))
         let mpvNeuralUpscaler = BackupData.sanitizedMPVNeuralUpscaler(userDefaults.string(forKey: "mpvNeuralUpscaler"))
         let mpvNeuralUpscalerTV = BackupData.sanitizedMPVNeuralUpscaler(userDefaults.string(forKey: "mpvNeuralUpscalerTV"))
+        let mpvAnimeUpscalingMode = BackupData.sanitizedMPVUpscalingMode(userDefaults.string(forKey: "mpvAnimeUpscalingMode") ?? userDefaults.string(forKey: "mpvUpscalingMode"))
+        let mpvLiveUpscalingMode = BackupData.sanitizedMPVUpscalingMode(userDefaults.string(forKey: "mpvLiveUpscalingMode") ?? userDefaults.string(forKey: "mpvUpscalingMode"))
+        let mpvAdditionalUpscalingEnabled = userDefaults.object(forKey: "mpvAdditionalUpscalingEnabled") as? Bool ?? true
         let mpvPictureInPictureEnabled = userDefaults.object(forKey: "mpvPictureInPictureEnabled") as? Bool ?? true
         let mpvAppExitPictureInPictureEnabled = userDefaults.bool(forKey: "mpvAppExitPictureInPictureEnabled")
         let mpvHDRMode = MPVHDRMode(rawValue: userDefaults.string(forKey: "mpvHDRMode") ?? MPVHDRMode.defaultMode.rawValue)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -5706,6 +5724,9 @@ private struct ScopedSettingsDefaults {
             mpvUpscalingMode: mpvUpscalingMode,
             mpvNeuralUpscaler: mpvNeuralUpscaler,
             mpvNeuralUpscalerTV: mpvNeuralUpscalerTV,
+            mpvAnimeUpscalingMode: mpvAnimeUpscalingMode,
+            mpvLiveUpscalingMode: mpvLiveUpscalingMode,
+            mpvAdditionalUpscalingEnabled: mpvAdditionalUpscalingEnabled,
             mpvPictureInPictureEnabled: mpvPictureInPictureEnabled,
             mpvAppExitPictureInPictureEnabled: mpvAppExitPictureInPictureEnabled,
             mpvHDRMode: mpvHDRMode,
@@ -7178,6 +7199,9 @@ private struct ScopedSettingsDefaults {
         let mpvUpscalingMode = BackupData.sanitizedMPVUpscalingMode(json["mpvUpscalingMode"] as? String)
         let mpvNeuralUpscaler = BackupData.sanitizedMPVNeuralUpscaler(json["mpvNeuralUpscaler"] as? String)
         let mpvNeuralUpscalerTV = BackupData.sanitizedMPVNeuralUpscaler(json["mpvNeuralUpscalerTV"] as? String)
+        let mpvAnimeUpscalingMode = BackupData.sanitizedMPVUpscalingMode(json["mpvAnimeUpscalingMode"] as? String ?? json["mpvUpscalingMode"] as? String)
+        let mpvLiveUpscalingMode = BackupData.sanitizedMPVUpscalingMode(json["mpvLiveUpscalingMode"] as? String ?? json["mpvUpscalingMode"] as? String)
+        let mpvAdditionalUpscalingEnabled = json["mpvAdditionalUpscalingEnabled"] as? Bool ?? true
         let mpvPictureInPictureEnabled = json["mpvPictureInPictureEnabled"] as? Bool ?? true
         let mpvAppExitPictureInPictureEnabled = json["mpvAppExitPictureInPictureEnabled"] as? Bool ?? false
         let mpvHDRMode = MPVHDRMode(rawValue: json["mpvHDRMode"] as? String ?? MPVHDRMode.defaultMode.rawValue)?.rawValue ?? MPVHDRMode.defaultMode.rawValue
@@ -7389,6 +7413,9 @@ private struct ScopedSettingsDefaults {
             mpvUpscalingMode: mpvUpscalingMode,
             mpvNeuralUpscaler: mpvNeuralUpscaler,
             mpvNeuralUpscalerTV: mpvNeuralUpscalerTV,
+            mpvAnimeUpscalingMode: mpvAnimeUpscalingMode,
+            mpvLiveUpscalingMode: mpvLiveUpscalingMode,
+            mpvAdditionalUpscalingEnabled: mpvAdditionalUpscalingEnabled,
             mpvPictureInPictureEnabled: mpvPictureInPictureEnabled,
             mpvAppExitPictureInPictureEnabled: mpvAppExitPictureInPictureEnabled,
             mpvHDRMode: mpvHDRMode,
@@ -8254,6 +8281,9 @@ private struct ScopedSettingsDefaults {
         userDefaults.set(BackupData.sanitizedMPVUpscalingMode(backup.mpvUpscalingMode), forKey: "mpvUpscalingMode")
         userDefaults.set(BackupData.sanitizedMPVNeuralUpscaler(backup.mpvNeuralUpscaler), forKey: "mpvNeuralUpscaler")
         userDefaults.set(BackupData.sanitizedMPVNeuralUpscaler(backup.mpvNeuralUpscalerTV), forKey: "mpvNeuralUpscalerTV")
+        userDefaults.set(BackupData.sanitizedMPVUpscalingMode(backup.mpvAnimeUpscalingMode), forKey: "mpvAnimeUpscalingMode")
+        userDefaults.set(BackupData.sanitizedMPVUpscalingMode(backup.mpvLiveUpscalingMode), forKey: "mpvLiveUpscalingMode")
+        userDefaults.set(backup.mpvAdditionalUpscalingEnabled, forKey: "mpvAdditionalUpscalingEnabled")
         userDefaults.set(backup.mpvPictureInPictureEnabled, forKey: "mpvPictureInPictureEnabled")
         userDefaults.set(backup.mpvAppExitPictureInPictureEnabled, forKey: "mpvAppExitPictureInPictureEnabled")
         userDefaults.set(MPVHDRMode(rawValue: backup.mpvHDRMode)?.rawValue ?? MPVHDRMode.defaultMode.rawValue, forKey: "mpvHDRMode")
