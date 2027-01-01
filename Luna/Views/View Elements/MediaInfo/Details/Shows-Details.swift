@@ -710,7 +710,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                             Image(systemName: "diamond.fill")
                                 .font(.system(size: 7))
                                 .foregroundColor(KitsuneVisualTheme.kitsune.accent)
-                            Text("EPISODES")
+                            Text("SEASONS")
                                 .font(sectionTitleFont)
                                 .fontWeight(.bold)
                                 .tracking(3.2)
@@ -748,16 +748,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                                     episodePageMenu(for: activeSeasonDetail)
                                 }
 
-#if !os(tvOS)
-                                if activeSeasonDetail != nil && hasActiveSources {
-                                    Button(action: startDownloadAllSeason) {
-                                        Image(systemName: "arrow.down.circle")
-                                            .font(.title3)
-                                            .foregroundColor(.white)
-                                    }
-                                    .disabled(isDownloadingAll)
-                                }
-#endif
+
                             }
                         }
                         .animation(
@@ -1659,6 +1650,14 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     : .spring(response: 0.42, dampingFraction: 0.88),
                 value: episodeListIdentity
             )
+            .padding(.vertical, 10)
+            .lunaLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                tint: pandoraDarkGlassTint,
+                interactive: false,
+                realGlass: true
+            )
+            .padding(.horizontal, 12)
     }
 
     private var episodeListIdentity: String {
@@ -1700,7 +1699,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 28)
                     .padding(.horizontal)
-                } else if horizontalEpisodeList {
+                } else if horizontalEpisodeList && isTvOS {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .top, spacing: 15) {
