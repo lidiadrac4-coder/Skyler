@@ -753,7 +753,7 @@ final class SideloadingAppleAccountService: ObservableObject {
             return "Apple refused the verification request itself (HTTP 434) — this does not mean the code was wrong. Tap \u{201C}Send a new code\u{201D} and enter only the newest code."
         }
         if text.contains("20970") {
-            return "Apple rejected the sign-in request before checking your password (error -20970). This usually means the GrandSlam request is missing required client-app identity information, not that your password or anisette device identity is wrong. Update Pandora to a build with the Apple sign-in fix, then try again."
+            return "Apple rejected the GrandSlam sign-in request (error -20970) before checking your password. Pandora now injects the required Xcode client-app identity headers; this is not a wrong-password error. If this continues on the latest build, export the Logger diagnostics so the rejected request path can be identified."
         }
         if text.contains("no current certificates")
             || text.contains("matching the provided certificate") {
@@ -2963,6 +2963,17 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         } else if tier == .grandSlam {
             mutable.setValue(Self.defaultClientInfo,
                              forHTTPHeaderField: "X-MMe-Client-Info")
+        }
+        if tier == .grandSlam {
+            // Record only presence/shape flags, never header contents,
+            // credentials, cookies, or request bodies. This lets a
+            // -20970 report distinguish an interception gap from an
+            // Apple-side rejection after the identity was attached.
+            let hasClientInfo = mutable.value(forHTTPHeaderField: "X-MMe-Client-Info") != nil
+            let hasSerial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO") != nil
+            Logger.shared.breadcrumb(
+                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") != nil) bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") != nil) appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") != nil) xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial)"
+            )
         }
         let serial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO")?
             .trimmingCharacters(in: .whitespacesAndNewlines)
