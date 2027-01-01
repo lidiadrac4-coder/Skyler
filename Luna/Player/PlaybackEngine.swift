@@ -231,7 +231,7 @@ enum PlaybackEngine: String, CaseIterable, Codable, Identifiable {
 #elseif os(tvOS)
             return "Use MPV first and retry with AVPlayer if MPV cannot produce the first frame."
 #else
-            return "Use AVPlayer first on iPad and retry the same stream with MoltenVK if AVPlayer cannot start playback."
+            return "Use MPV by default on iPhone and iPad. Dolby Vision and Dolby Atmos stay in the MPV playback pipeline; no automatic AVPlayer switch."
 #endif
         case .mpv:
             return "Always use the MoltenVK MPV renderer."
@@ -372,10 +372,14 @@ struct PlaybackLaunchPlan: Equatable {
         case .avPlayer:
             return PlaybackLaunchPlan(primary: .avPlayer, preStartFallback: nil)
         case .automatic:
-            if deviceFamily == .pad || deviceFamily == .mac || deviceFamily == .other {
+            // On Apple mobile devices, keep the same MPV renderer for
+            // HDR/Dolby playback instead of silently routing iPad streams
+            // through AVPlayer. Desktop keeps its existing AVPlayer-first
+            // behavior; explicit AVPlayer selection remains available.
+            if deviceFamily == .mac || deviceFamily == .other {
                 return PlaybackLaunchPlan(primary: .avPlayer, preStartFallback: .mpv)
             }
-            return PlaybackLaunchPlan(primary: .mpv, preStartFallback: .avPlayer)
+            return PlaybackLaunchPlan(primary: .mpv, preStartFallback: nil)
         }
     }
 }
