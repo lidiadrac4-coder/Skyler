@@ -6,12 +6,12 @@
 //
 
 import SwiftUI
+import Network
 #if os(iOS)
 import UIKit
 #endif
 #if os(tvOS)
 import CoreImage.CIFilterBuiltins
-import Network
 #endif
 
 struct SettingsView: View {
