@@ -2196,7 +2196,8 @@ final class MPVNativeRenderer: PlayerRenderer {
         if let handle = mpv {
             let activeAudioOutput = getStringProperty(handle: handle, name: "current-ao") ?? "unavailable"
             let activeAudioCodec = getStringProperty(handle: handle, name: "audio-codec-name") ?? "unavailable"
-            logMPV("[MPVAudio] codec=\(activeAudioCodec) activeAO=\(activeAudioOutput) preferredOrder=\(PlaybackAudioOutputPolicy.driverList)")
+            let requestedPassthrough = MPVDolbyPlaybackSettings(defaults: ProfileSettingsStore.active).options["audio-spdif"] ?? "off"
+            logMPV("[MPVAudio] codec=\(activeAudioCodec) activeAO=\(activeAudioOutput) requestedSPDIF=\(requestedPassthrough) preferredOrder=\(PlaybackAudioOutputPolicy.driverList)")
         }
         logTrackSummaryIfChanged(reason: "file-loaded")
         startForegroundDisplayLink(reason: "file-loaded")
