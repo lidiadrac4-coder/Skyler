@@ -2200,6 +2200,15 @@ private struct MPVPlayerSettingsPage: View {
                 .id(PlayerSettingsSearchTarget.trueHDAtmos.anchorID)
             }
 
+#if os(iOS)
+            GlassDivider(leadingInset: 16)
+            settingsToggleRow(
+                title: "Dolby Atmos",
+                binding: $store.mpvDolbyAtmosEnabled
+            )
+            .id(PlayerSettingsSearchTarget.dolbyAtmos.anchorID)
+#endif
+
             GlassDivider(leadingInset: 16)
             GlassDetailRow(title: "Comfort Audio") {
                 Picker("Comfort Audio", selection: $store.audioComfortMode) {
