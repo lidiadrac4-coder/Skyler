@@ -1435,7 +1435,7 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     #endif
 
     func testDolbyVisionEnabledPreservesHDRMetadataAndDoesNotInstallRemovalFilter() throws {
-        let suite = "Pandora.DolbyVisionPreserve.\\(UUID().uuidString)"
+        let suite = "Pandora.DolbyVisionPreserve.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "mpvDolbyVisionEnabled")
@@ -1448,7 +1448,7 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     }
 
     func testDisablingDolbyVisionInstallsOnlyTheExplicitRemovalFilter() throws {
-        let suite = "Pandora.DolbyVisionDisabled.\\(UUID().uuidString)"
+        let suite = "Pandora.DolbyVisionDisabled.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: "mpvDolbyVisionEnabled")
@@ -1458,7 +1458,7 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     }
 
     func testTrueHDAtmosIsEnabledByDefaultForNewProfiles() throws {
-        let suite = "Pandora.TrueHDAtmosDefaults.\\(UUID().uuidString)"
+        let suite = "Pandora.TrueHDAtmosDefaults.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1467,7 +1467,11 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
         XCTAssertTrue(settings.atmosEnabled)
         XCTAssertTrue(settings.trueHDAtmosEnabled)
         XCTAssertTrue(settings.surroundEnabled)
+        #if os(iOS) || os(tvOS)
+        XCTAssertEqual(settings.options["audio-spdif"], "eac3")
+        #else
         XCTAssertEqual(settings.options["audio-spdif"], "eac3,truehd")
+        #endif
     }
 
     func testTrueHDAtmosAddsTrueHDAlongsideEAC3Passthrough() throws {
@@ -1479,7 +1483,11 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
         defaults.set(true, forKey: "mpvSurroundSoundEnabled")
 
         let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        #if os(iOS) || os(tvOS)
+        XCTAssertEqual(settings.options["audio-spdif"], "eac3")
+        #else
         XCTAssertEqual(settings.options["audio-spdif"], "eac3,truehd")
+        #endif
         XCTAssertEqual(settings.options["audio-channels"], "auto")
     }
 
