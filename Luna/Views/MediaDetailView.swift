@@ -990,7 +990,7 @@ struct MediaDetailContentView: View {
                 titleAliases: notificationTitleAliases,
                 animeMediaIDs: notificationAnimeRegularMediaIDs,
                 animeSpecialMediaIDs: notificationAnimeSpecialMediaIDs,
-                westernSeasonIDs: Set((tvShowDetail?.seasons ?? []).filter { $0.seasonNumber > 0 }.map(\\.id)),
+                westernSeasonIDs: Set((tvShowDetail?.seasons ?? []).filter { $0.seasonNumber > 0 }.map(\.id)),
                 episodeNotifications: isTurningOn,
                 futureSeasonNotifications: isTurningOn
             )
