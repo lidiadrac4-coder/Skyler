@@ -1412,6 +1412,19 @@ final class CastMediaPolicyTests: XCTestCase {
 
 
 final class MPVDolbyPlaybackSettingsTests: XCTestCase {
+    func testTrueHDAtmosIsEnabledByDefaultForNewProfiles() throws {
+        let suite = "Pandora.TrueHDAtmosDefaults.\\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        XCTAssertTrue(settings.visionEnabled)
+        XCTAssertTrue(settings.atmosEnabled)
+        XCTAssertTrue(settings.trueHDAtmosEnabled)
+        XCTAssertTrue(settings.surroundEnabled)
+        XCTAssertEqual(settings.options["audio-spdif"], "eac3,truehd")
+    }
+
     func testTrueHDAtmosAddsTrueHDAlongsideEAC3Passthrough() throws {
         let suite = "Pandora.TrueHDAtmos.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
