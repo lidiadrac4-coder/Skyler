@@ -262,7 +262,7 @@ struct EpisodeCell: View {
             .padding(12)
             // Real liquid glass (iOS 26 glassEffect, material
             // fallback below that), clear/uncoloured with the
-            // surface's own gold lining — same approach as the
+            // surface's own silver lining — independently outlining each episode like the
             // Settings first-page cards. The previous
             // applyLiquidGlassBackground(realGlass: false) was the
             // blur-free flat look. Non-interactive: this is a
