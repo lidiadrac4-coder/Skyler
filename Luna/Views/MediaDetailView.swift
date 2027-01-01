@@ -622,6 +622,61 @@ struct MediaDetailContentView: View {
     private var kitsuneGold: Color { KitsuneVisualTheme.kitsune.accent }
     private var kitsuneCream: Color { KitsuneVisualTheme.kitsune.primaryText }
 
+    // Pandora detail redesign (2027-01-01 video): brushed-gold
+    // gradient for the title / Play pill, and the dark translucent
+    // glass tint shared by action orbs, chips and cards. Surfaces
+    // keep clear liquid-glass texture with the single gold lining;
+    // no colour tint fills on episodes or buttons beyond this
+    // dark glass.
+    private var pandoraGoldGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(red: 0.98, green: 0.86, blue: 0.55),
+                kitsuneGold,
+                Color(red: 0.72, green: 0.52, blue: 0.22)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var pandoraDarkGlassTint: Color {
+        Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58)
+    }
+
+    /// Real tagline only (TMDB movie/show detail); nil hides the
+    /// quote block entirely — never fabricated.
+    private var detailTagline: String? {
+        let raw = searchResult.isMovie ? movieDetail?.tagline : tvShowDetail?.tagline
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed?.isEmpty == false) ? trimmed : nil
+    }
+
+    /// Inset hero-card metrics (model video): the banner is a
+    /// rounded-rectangle card with a thin light lining, inset from
+    /// the screen edges — never flush-top with a colour bleed.
+    private var heroCardHorizontalInset: CGFloat {
+        if isTvOS { return 60 }
+        if usesLandscapeDetailComposition { return 48 }
+        return usesWideDetailLayout ? 32 : 16
+    }
+
+    private var heroCardTopInset: CGFloat {
+        if isTvOS { return 48 }
+        if usesLandscapeDetailComposition { return 18 }
+        return usesWideDetailLayout ? 40 : 54
+    }
+
+    private var heroCardHeight: CGFloat {
+        let cardWidth = max(detailViewportWidth - heroCardHorizontalInset * 2, 1)
+        let aspectHeight = cardWidth * 9 / 16
+        if isTvOS { return min(aspectHeight, 620) }
+        if usesLandscapeDetailComposition {
+            return min(aspectHeight, max(detailViewportHeight * 0.66, 220))
+        }
+        return min(aspectHeight, usesWideDetailLayout ? 520 : 300)
+    }
+
     @ViewBuilder
     private var kitsuneOrnamentDivider: some View {
         HStack(spacing: 10) {
@@ -960,8 +1015,30 @@ struct MediaDetailContentView: View {
         Set(visibleMediaDetailElements)
     }
 
+    /// Model-video presentation order for the sections below the
+    /// header (2027-01-01 correction): episodes, stills, trailers,
+    /// cast, more like this. The element-order setting no longer
+    /// reorders the page — the model order wins — but the hide
+    /// toggles still apply through `visibleMediaDetailElements`,
+    /// as do the similar-titles and cast settings/data gates.
+    private var modelOrderedBodyElements: [MediaDetailElement] {
+        let modelOrder: [MediaDetailElement] = [
+            .episodes, .stills, .trailers, .cast, .similarTitles
+        ]
+        return modelOrder.filter { element in
+            guard visibleMediaDetailElements.contains(element) else { return false }
+            if element == .similarTitles {
+                return mediaDetailSimilarTitlesEnabled
+            }
+            if element == .cast {
+                return !castMembers.isEmpty
+            }
+            return true
+        }
+    }
+
     private var visibleBodyMediaDetailElements: [MediaDetailElement] {
-        return visibleMediaDetailElements.filter { !experimentalHeroElements.contains($0) }
+        modelOrderedBodyElements
     }
 
     private var shouldShowHeroActions: Bool {
@@ -1764,19 +1841,19 @@ struct MediaDetailContentView: View {
                 Button(action: {
                     presentationMode.wrappedValue.dismiss()
                 }) {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(size: 17, weight: .semibold))
-                        // Pandora gold.
-                        .foregroundColor(kitsuneGold)
+                    // Model video: × glass orb over the hero
+                    // card's top-left. No ••• orb: the detail page
+                    // has no existing overflow/menu actions to map
+                    // onto one, and none are invented.
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(kitsuneCream)
                         .frame(width: 44, height: 44)
-                        // Real interactive liquid glass (morphs under
-                        // the finger); the surface carries the single
-                        // gold lining, so no extra stroke overlay.
                         .background {
                             LunaLiquidGlassSurface(
                                 shape: Circle(),
-                                tint: Color(red: 0.08, green: 0.09, blue: 0.20)
-                                    .opacity(0.35),
+                                tint: Color(red: 0.03, green: 0.04, blue: 0.12)
+                                    .opacity(0.62),
                                 interactive: true
                             )
                         }
@@ -1785,7 +1862,8 @@ struct MediaDetailContentView: View {
 
                 Spacer()
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, heroCardHorizontalInset)
+            .padding(.top, 8)
 
             Spacer()
         }
@@ -1811,11 +1889,12 @@ struct MediaDetailContentView: View {
 #if os(macOS)
         macDetailLayout
 #else
-        if usesWideDetailLayout && !usesLandscapeDetailComposition {
-            iPadImmersiveDetailLayout
-        } else {
-            // In landscape, keep the same hero/actions/synopsis composition as
-            // portrait and let its content width expand to use the available space.
+        // One model-video composition in portrait, landscape and on
+        // iPad: inset hero card, then the centred header stack, then
+        // the model-ordered sections. (The former iPad immersive
+        // layout duplicated the title as a hero logo and reordered
+        // sections, so it is no longer used.)
+        Group {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
@@ -1830,31 +1909,13 @@ struct MediaDetailContentView: View {
                             )
                         }
                     )
-                    .heroBannerBleed(
-                        // Match Home: keep the colour field behind the complete
-                        // scroll content so its tail fades beneath the overview.
-                        // Portrait retains its existing experimental behaviour.
-                        // Landscape uses the single gradient painted over the
-                        // hero artwork below. A second scroll-content bleed layer
-                        // blended a different colour at the hero boundary and made
-                        // the landscape transition look like a horizontal line.
-                        color: usesLandscapeDetailComposition
-                            ? nil
-                            : mediaDetailHeroBleedColor,
-                        heroHeight: heroSectionHeight,
-                        tail: mediaDetailHeroBleedTail,
-                        strength: mediaDetailHeroBleedStrength,
-                        // Colour bleed only in the lower part where the
-                        // poster meets the background; never a wash
-                        // over/behind the upper artwork.
-                        startOffset: heroSectionHeight * 0.70
-                    )
+                    // No hero colour bleed: the model hero is an
+                    // inset card over the Pandora backdrop.
                 }
                 .lunaNoScrollEdgeBlur()
                 .coordinateSpace(name: "mediaDetailScroll")
-                // Disable elastic overscroll on the detail surface. The hero is
-                // edge-to-edge and should remain flush with the phone's top edge;
-                // rubber-banding was exposing a blank strip above the artwork.
+                // Disable elastic overscroll on the detail surface
+                // so the inset hero card keeps its resting inset.
                 .mediaDetailNoBounce()
                 .modifier(ScrollClipModifier())
                 // Apply edge-to-edge layout to the actual ScrollView, not only
@@ -1895,9 +1956,11 @@ struct MediaDetailContentView: View {
                         macDetailHero(contentWidth: contentWidth, viewportHeight: geometry.size.height)
 
                         VStack(alignment: .leading, spacing: max(28, designMetrics.sectionSpacing)) {
-                            ForEach(visibleMediaDetailElements.filter { !experimentalHeroElements.contains($0) }) { element in
+                            ForEach(modelOrderedBodyElements) { element in
                                 mediaDetailElementView(element)
                             }
+                            kitsuneOrnamentDivider
+                                .frame(maxWidth: .infinity)
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, 12)
@@ -1934,17 +1997,29 @@ struct MediaDetailContentView: View {
                 macDetailTitle(compact: compact)
 
                 if shouldShowHeroDetails {
-                    Text(detailMetadataValues.joined(separator: " · "))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.74))
+                    Text(detailMetadataValues.joined(separator: " ◆ ").uppercased())
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
+                        .tracking(1.6)
+                        .foregroundStyle(kitsuneCream.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     macDetailRatings
+                    if let tagline = detailTagline {
+                        Text("\u{201C}\(tagline)\u{201D}")
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
+                            .italic()
+                            .foregroundStyle(kitsuneCream.opacity(0.92))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 if shouldShowHeroActions {
                     macDetailActions
                         .padding(.top, 4)
+                }
+
+                if shouldShowHeroDetails && !detailGenres.isEmpty {
+                    pandoraGenreChips
                 }
 
                 if shouldShowHeroOverview, let overview = currentOverviewText {
@@ -2066,19 +2141,23 @@ struct MediaDetailContentView: View {
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder
     private func macDetailTitle(compact: Bool) -> some View {
-        EmptyView()
+        macDetailTitleText(compact: compact)
     }
 
     private func macDetailTitleText(compact: Bool) -> some View {
-        Text(searchResult.displayTitle)
-            .font(.system(size: compact ? 30 : 42, weight: .bold))
-            .foregroundStyle(.white)
+        // Gold-gradient Pandora serif, as in the model header;
+        // no logo/title is overlaid on the artwork.
+        Text(searchResult.displayTitle.uppercased())
+            .font(KitsuneVisualTheme.kitsune.headingFont(size: compact ? 30 : 42))
+            .fontWeight(.bold)
+            .tracking(2.0)
+            .foregroundStyle(pandoraGoldGradient)
             .lineLimit(3)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityLabel(searchResult.displayTitle)
     }
 
     private var macDetailRatings: some View {
@@ -2146,23 +2225,24 @@ struct MediaDetailContentView: View {
     }
 
     private var macDetailUtilityActions: some View {
+        // Model order: My List, Collections, Download, Rating,
+        // then Notifications for series.
         HStack(spacing: 8) {
-            macDetailAction("Add to Collection", systemName: "rectangle.stack.badge.plus") {
-                showingAddToCollection = true
-            }
             macDetailAction(
                 isBookmarked ? "Remove Bookmark" : "Bookmark",
                 systemName: isBookmarked ? "checkmark" : "plus",
                 tint: isBookmarked ? KitsuneVisualTheme.kitsune.accent : .white,
                 action: toggleBookmark
             )
+            macDetailAction("Add to Collection", systemName: "rectangle.on.rectangle") {
+                showingAddToCollection = true
+            }
+            macDetailAction("Download", systemName: downloadButtonIcon, tint: downloadButtonColor, action: downloadInServices)
+                .disabled(!hasActiveSources || isCurrentlyDownloading)
             if visibleMediaDetailElements.contains(.ratingNotes) {
                 ratingNotesActionButton(diameter: 40, showsLabel: false, cornerRadius: 10)
             }
-            if searchResult.isMovie {
-                macDetailAction("Download", systemName: downloadButtonIcon, tint: downloadButtonColor, action: downloadInServices)
-                    .disabled(!hasActiveSources || isCurrentlyDownloading)
-            } else {
+            if !searchResult.isMovie {
                 macDetailAction(
                     "Notifications",
                     systemName: isFollowingLocalNotifications ? "bell.fill" : "bell",
@@ -2528,75 +2608,47 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var heroImageSection: some View {
-
-        ZStack(alignment: .top) {
+        // Model video: inset hero card first, then the centred
+        // header stack (divider, title, metadata, tagline, Play,
+        // action orbs, genre chips, overview) below it. Nothing
+        // is overlaid on the artwork except the × orb, and no
+        // logo/title duplicates the serif title below.
+        VStack(spacing: 0) {
             heroBackdrop
-                .frame(height: heroSectionHeight)
-
-            VStack(spacing: 0) {
-                // Reserve the artwork area, then measure the real metadata
-                // stack. The backdrop and colour bleed use their combined
-                // height so neither ends while the controls are still visible.
-                Spacer(minLength: 0)
-                    .frame(height: heroArtworkReservationHeight)
-                headerSection
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.horizontal, usesLandscapeDetailComposition ? 0 : (usesWideDetailLayout ? 48 : 0))
-                    .background {
-                        GeometryReader { geometry in
-                            Color.clear.preference(
-                                key: MediaDetailHeroContentHeightPreferenceKey.self,
-                                value: geometry.size.height
-                            )
-                        }
-                    }
-            }
-            .frame(maxWidth: .infinity, alignment: .top)
+            headerSection
+                .frame(maxWidth: .infinity, alignment: .center)
         }
-        .onPreferenceChange(MediaDetailHeroContentHeightPreferenceKey.self) { height in
-            guard height.isFinite, height > 0,
-                  abs(measuredHeroHeaderContentHeight - height) > 1 else { return }
-            measuredHeroHeaderContentHeight = height
-        }
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private var heroBackdrop: some View {
-        ZStack(alignment: .bottom) {
-            let image = StretchyHeaderView(
-                backdropURL: detailHeroImageURL,
-                isMovie: searchResult.isMovie,
-                headerHeight: heroSectionHeight,
-                minHeaderHeight: max(380, heroSectionHeight * 0.58),
-                onAmbientColorExtracted: { color in
-                    ambientColor = color
-                },
-                // Decode at least Full HD so the original banner is
-                // rendered sharp, not downsampled to phone points.
-                imageDecodeSize: CGSize(
+        // Inset rounded-rectangle hero card with a thin light
+        // lining (model video). Artwork is the single Full/Ultra
+        // HD hero URL only — no lower-quality preview first, no
+        // bottom fade, no colour bleed, no logo overlay.
+        ZStack {
+            let image = ResilientArtworkImage(
+                urls: detailHeroImageURL.map { [$0] } ?? [],
+                // Decode at least Full HD so the banner renders
+                // sharp, not downsampled to phone points.
+                decodeSize: CGSize(
                     width: max(detailViewportWidth * LunaViewport.scale, 1920),
-                    height: max(heroSectionHeight * LunaViewport.scale, 1080)
+                    height: max(heroCardHeight * LunaViewport.scale, 1080)
                 ),
-                placeholderColor: shouldAnalyzeAlternatePoster ? .clear : Color.gray.opacity(0.3),
-                fallbackImageURLs: [],
-                preservesArtworkComposition: false,
-                showsBottomFade: true,
-                // Keep the stretchy hero tied to the same coordinate space as
-                // the detail ScrollView. Without this, upward overscroll moves
-                // the page content but leaves the hero at its resting height,
-                // exposing a blank strip above the artwork.
-                scrollCoordinateSpaceName: "mediaDetailScroll",
-                // Long blurred tail below the hero, fading to transparent
-                // over the backdrop behind synopsis/TMDB/actions.
-                bottomBlurTailHeight: usesLandscapeDetailComposition ? 120 : 180
-            )
-            // StretchyHeaderView offsets its artwork outside the original
-            // GeometryReader bounds during top overscroll. Clipping here cuts
-            // that translated artwork back to the unshifted frame and exposes
-            // a blank strip above the hero. Let the parent ScrollView provide
-            // the viewport clipping instead.
-            .frame(maxWidth: .infinity)
-            // Reset the retained image only when navigating to a different title;
-            // URL upgrades for this title keep the previous decoded backdrop visible.
+                contentMode: .fill,
+                onImageLoaded: { color in
+                    ambientColor = color
+                }
+            ) {
+                ZStack {
+                    Rectangle().fill(pandoraDarkGlassTint)
+                    Image(systemName: searchResult.isMovie ? "film" : "tv")
+                        .font(.largeTitle)
+                        .foregroundColor(kitsuneCream.opacity(0.45))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .id(searchResult.stableIdentity)
 #if DEBUG
             if ProcessInfo.processInfo.environment["LUNA_UI_POSTER_AUDIT"] == "1" {
@@ -2614,74 +2666,17 @@ struct MediaDetailContentView: View {
             image
 #endif
 
-            // Restore the dedicated landscape poster colour bleed. The
-            // detail hero previously stopped at the opaque page colour in
-            // landscape, removing the ambient wash that Home and the earlier
-            // detail composition provided.
-            if usesLandscapeDetailComposition {
-                landscapeHeroFadeOverlay
-            } else {
-                gradientOverlay
-            }
-
-            // Use only transparent title artwork. Never synthesize ordinary
-            // title text over a poster when a provider has no logo asset.
-            if let logoURL, !logoURL.isEmpty {
-                ResilientArtworkImage(
-                    urls: [logoURL],
-                    decodeSize: CGSize(
-                        width: max(detailViewportWidth * LunaViewport.scale * 0.9, 1),
-                        height: max(headerHeight * LunaViewport.scale * 0.3, 1)
-                    ),
-                    contentMode: .fit
-                ) {
-                    Color.clear
-                }
-                .frame(
-                    width: min(
-                        detailViewportWidth * 0.72 * CGFloat(activeTitleLogoSize),
-                        detailViewportWidth * (usesLandscapeDetailComposition ? 1.15 : 0.92)
-                    ),
-                    height: min(
-                        max(headerHeight * 0.26 * CGFloat(activeTitleLogoSize), 72),
-                        headerHeight * (usesLandscapeDetailComposition ? 0.72 : 0.55)
-                    )
-                )
-                // Logo weight now adjusts opacity only; the previous
-                // offset second copy rendered as a ghost duplicate title.
-                .opacity(min(max(0.85 + activeTitleLogoWeight * 0.15, 0), 1))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                // The position is user-adjustable in Appearance → Detail Pages.
-                .offset(x: detailViewportWidth * CGFloat(activeTitleLogoHorizontalPosition), y: headerHeight * CGFloat(activeTitleLogoPosition - 0.5))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
         }
-        // Match Home's full-bleed colour transition. The gradient is anchored
-        // to the hero's top edge, holds the extracted artwork colour through
-        // the poster, then fades it out over a separate tail below the poster.
-        // Keeping it behind the hero lets the content below blend smoothly
-        // without painting an opaque strip over the artwork itself.
-        .heroBannerBleed(
-            // Landscape keeps one extended bleed background attached to the
-            // hero artwork. The ScrollView-level modifier is disabled in this
-            // orientation so the colour wash is not doubled. The separate
-            // bottom fade above blends the image into this background.
-            // Portrait: the ScrollView-level bleed owns the tail (it
-            // extends behind the content below); rendering this second
-            // copy too would double-darken the backdrop. Landscape has
-            // no scroll-level bleed, so it keeps this one.
-            color: usesLandscapeDetailComposition ? mediaDetailHeroBleedColor : nil,
-            heroHeight: heroSectionHeight,
-            tail: mediaDetailHeroBleedTail,
-            strength: mediaDetailHeroBleedStrength,
-            startOffset: heroSectionHeight * 0.70
-        )
-        // The containing ScrollView is the single owner of the edge-to-edge
-        // safe-area extension. Extending this child again shifts the artwork
-        // relative to its measured viewport (down in portrait and sideways in
-        // landscape), which creates the persistent top/side gutters.
         .frame(maxWidth: .infinity)
+        .frame(height: heroCardHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.38), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+        .padding(.horizontal, heroCardHorizontalInset)
+        .padding(.top, heroCardTopInset)
     }
 
     @ViewBuilder
@@ -2691,23 +2686,20 @@ struct MediaDetailContentView: View {
                 alignment: .leading,
                 spacing: max(18, designMetrics.sectionSpacing * 0.62)
             ) {
-                if visibleBodyMediaDetailElements.isEmpty {
-                    detailUtilityActionsSection
-                }
-                ForEach(Array(visibleBodyMediaDetailElements.enumerated()), id: \.element.id) { index, element in
-                    // The action row (Collection / My List / Rating /
-                    // Notifications) sits at the Rating & Notes
-                    // element's ordered position; when that element is
-                    // hidden the row (without the star) leads the body
-                    // so no action is lost.
-                    if index == 0
-                        && !visibleBodyMediaDetailElements.contains(.ratingNotes) {
-                        detailUtilityActionsSection
-                    }
+                // Fixed model order: episodes, stills, trailers,
+                // cast, more like this (hide toggles still apply).
+                // The action-orbs row lives in the header under
+                // Play, so it is not repeated here.
+                ForEach(modelOrderedBodyElements) { element in
                     mediaDetailElementView(element)
                 }
 
-                Spacer(minLength: 50)
+                // Closing gold diamond divider (2027-01-01 video),
+                // clear of the floating bottom bar.
+                kitsuneOrnamentDivider
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 10)
+                Spacer(minLength: 72)
             }
             .frame(maxWidth: usesLandscapeDetailComposition ? wideDetailContentMaxWidth : (usesWideDetailLayout ? 900 : .infinity))
             .background(
@@ -2953,12 +2945,10 @@ struct MediaDetailContentView: View {
     }
     @ViewBuilder
     private var tvAwareHeroImageSection: some View {
-#if os(tvOS)
+        // The inset hero card carries its own horizontal inset on
+        // every platform, tvOS included; the former negative
+        // safe-area padding was for the flush-top hero.
         heroImageSection
-            .padding(.horizontal, -Self.tvHorizontalSafeInset)
-#else
-        heroImageSection
-#endif
     }
 
 #if os(tvOS)
@@ -2977,89 +2967,85 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var experimentalHeaderSection: some View {
-        VStack(alignment: .center, spacing: isTvOS ? 20 : (usesWideDetailLayout ? 13 : 10)) {
-            // Keep the genre/metadata line and action row in one positioned
-            // group. Previously only the buttons received the offset, leaving
-            // genres behind when users moved the actions slider.
-            VStack(alignment: .center, spacing: isTvOS ? 20 : (usesWideDetailLayout ? 13 : 10)) {
-                kitsuneOrnamentDivider
-                if shouldShowHeroDetails, let metadata = detailMetadataLine {
-                    Text(metadata)
-                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 27 : (usesWideDetailLayout ? 19 : 15)))
-                        .foregroundColor(kitsuneCream)
-                        .lineLimit(showFullMetadata ? nil : 1)
-                        .minimumScaleFactor(showFullMetadata ? 1 : 0.72)
-                        .fixedSize(horizontal: false, vertical: showFullMetadata)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, isTvOS ? 60 : (usesWideDetailLayout ? 36 : 20))
-                        .shadow(color: .black.opacity(0.70), radius: 8, x: 0, y: 3)
-                        .contentShape(Rectangle())
-#if !os(tvOS)
-                        .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                showFullMetadata.toggle()
-                            }
-                        }
-                        .accessibilityHint("Tap to expand or collapse media details")
-#endif
-                }
-
-                if shouldShowHeroDetails && !detailGenres.isEmpty {
-                    HStack(spacing: 8) {
-                        ForEach(Array(detailGenres.prefix(4)), id: \.id) { genre in
-                            Text(genre.name)
-                                .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
-                                .foregroundColor(kitsuneCream)
-                                .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .lunaLiquidGlass(in: Capsule(), tint: KitsuneVisualTheme.kitsune.card.opacity(0.55))
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-
-                if shouldShowHeroActions {
-                    experimentalPlayAndBookmarkSection
-                        .padding(.top, isTvOS ? 16 : (usesWideDetailLayout ? 6 : 2))
-                }
+        // Model order exactly: gold diamond divider, centred
+        // gold-gradient serif title, letterspaced metadata,
+        // italic tagline quote (real data only), brushed-gold
+        // Play pill, action orbs, genre chips, overview card.
+        // The former hero actions/synopsis position offsets and
+        // landscape content offset no longer move this stack —
+        // the model layout wins over those settings.
+        VStack(alignment: .center, spacing: isTvOS ? 22 : (usesWideDetailLayout ? 15 : 12)) {
+            kitsuneOrnamentDivider
+            titleText
+                .padding(.horizontal, isTvOS ? 80 : 24)
+            if shouldShowHeroDetails {
+                pandoraMetadataSection
+                pandoraTaglineSection
             }
-            .offset(y: CGFloat(activeHeroActionsOffset))
 
-            // Ratings share the synopsis position, so changing the synopsis
-            // offset moves both elements together in portrait and landscape.
-            if shouldShowHeroOverview || shouldShowHeroDetails {
-                VStack(alignment: .center, spacing: isTvOS ? 12 : (usesWideDetailLayout ? 8 : 6)) {
-                    if shouldShowHeroOverview {
-                        experimentalHeroSynopsisSection
-                    }
-                    if shouldShowHeroDetails {
-                        detailRatingChips
-                    }
-                }
-                .padding(.top, isTvOS ? 12 : (usesWideDetailLayout ? 2 : 0))
-                .offset(y: CGFloat(activeHeroSynopsisOffset))
+            if shouldShowHeroActions {
+                experimentalPlayAndBookmarkSection
+                    .padding(.top, isTvOS ? 10 : 4)
+            }
+
+            detailUtilityActionsSection
+
+            if shouldShowHeroDetails && !detailGenres.isEmpty {
+                pandoraGenreChips
+            }
+
+            if shouldShowHeroOverview {
+                experimentalHeroSynopsisSection
+                    .padding(.top, isTvOS ? 8 : 2)
             }
         }
         .frame(
             maxWidth: usesLandscapeDetailComposition
                 ? wideDetailContentMaxWidth
-                : (usesWideDetailLayout ? 520 : .infinity),
+                : (usesWideDetailLayout ? 760 : .infinity),
             alignment: .center
         )
         .frame(maxWidth: .infinity, alignment: .center)
-        .offset(x: usesLandscapeDetailComposition ? CGFloat(landscapeContentHorizontalOffset) : 0)
-        .padding(.top, usesWideDetailLayout ? 52 : 64)
-        .padding(.bottom, isTvOS ? 60 : (usesWideDetailLayout ? 30 : 42))
-        .background {
-            if usesWideDetailLayout && !usesLandscapeDetailComposition {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                    )
+        .padding(.top, isTvOS ? 36 : 22)
+        .padding(.bottom, isTvOS ? 36 : 14)
+    }
+
+    /// Letterspaced gold serif genre chips in dark glass capsules.
+    @ViewBuilder
+    private var pandoraGenreChips: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(detailGenres.prefix(4)), id: \.id) { genre in
+                Text(genre.name.uppercased())
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 20 : 12))
+                    .tracking(1.6)
+                    .foregroundColor(kitsuneGold)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .lunaLiquidGlass(in: Capsule(), tint: pandoraDarkGlassTint, interactive: false)
             }
+        }
+        .minimumScaleFactor(0.68)
+        .padding(.horizontal, 16)
+    }
+
+    /// Italic serif tagline quote between ornament dividers;
+    /// real TMDB tagline only, hidden when absent.
+    @ViewBuilder
+    private var pandoraTaglineSection: some View {
+        if let tagline = detailTagline {
+            VStack(spacing: 8) {
+                kitsuneOrnamentDivider
+                Text("\u{201C}\(tagline)\u{201D}")
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 28 : 16))
+                    .italic()
+                    .foregroundColor(kitsuneCream.opacity(0.94))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, isTvOS ? 80 : 32)
+                kitsuneOrnamentDivider
+            }
+            .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
         }
     }
 
@@ -3072,14 +3058,179 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var titleText: some View {
-        Text(searchResult.displayTitle)
-            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 72 : (usesWideDetailLayout ? 44 : 40)))
-            .fontWeight(.bold)
-            .foregroundColor(kitsuneCream)
-            .lineLimit(3)
-            .multilineTextAlignment(.center)
-            .shadow(color: .black.opacity(0.5), radius: 4, x: 0, y: 2)
-            .frame(maxWidth: .infinity, alignment: .center)
+        // Centred gold-gradient Pandora serif; a natural ": "
+        // split puts the subtitle on a smaller letterspaced
+        // cream serif second line.
+        let parts = searchResult.displayTitle
+            .components(separatedBy: ": ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        VStack(spacing: 4) {
+            Text((parts.first ?? searchResult.displayTitle).uppercased())
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 72 : (usesWideDetailLayout ? 46 : 38)))
+                .fontWeight(.bold)
+                .tracking(2.2)
+                .foregroundStyle(pandoraGoldGradient)
+                .lineLimit(3)
+                .minimumScaleFactor(0.62)
+                .multilineTextAlignment(.center)
+                .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
+            if parts.count > 1 {
+                Text(parts.dropFirst().joined(separator: ": ").uppercased())
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 34 : (usesWideDetailLayout ? 24 : 19)))
+                    .tracking(4.5)
+                    .foregroundColor(kitsuneCream)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .multilineTextAlignment(.center)
+                    .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(searchResult.displayTitle)
+    }
+
+    /// Diamond-separated letterspaced cream serif metadata (real
+    /// data only): year ◆ ★ rating; genres; seasons ◆ episodes ◆
+    /// [age box]. Remaining real values (status, runtime, format,
+    /// next episode, tags) appear on tap-to-expand, as before.
+    /// The tagline quote follows in `pandoraTaglineSection`.
+    @ViewBuilder
+    private var pandoraMetadataSection: some View {
+        VStack(spacing: isTvOS ? 14 : 8) {
+            pandoraDiamondLine(pandoraYearRatingValues)
+            if !detailGenres.isEmpty {
+                pandoraDiamondLine(detailGenres.prefix(4).map { $0.name.uppercased() })
+            }
+            pandoraCountsAgeLine
+            if showFullMetadata, let extra = pandoraExtraMetadataLine {
+                Text(extra)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 22 : 13))
+                    .tracking(1.2)
+                    .foregroundColor(kitsuneCream.opacity(0.82))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, isTvOS ? 60 : 24)
+            }
+        }
+        .shadow(color: .black.opacity(0.70), radius: 8, x: 0, y: 3)
+        .contentShape(Rectangle())
+#if !os(tvOS)
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                showFullMetadata.toggle()
+            }
+        }
+        .accessibilityHint("Tap to expand or collapse media details")
+#endif
+    }
+
+    private func pandoraDiamondLine(_ values: [String]) -> some View {
+        Group {
+            if !values.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                        if index > 0 {
+                            Image(systemName: "diamond.fill")
+                                .font(.system(size: 6))
+                                .foregroundColor(kitsuneGold)
+                        }
+                        Text(value)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 26 : (usesWideDetailLayout ? 18 : 15)))
+                            .tracking(2.0)
+                            .foregroundColor(kitsuneCream)
+                            .lineLimit(1)
+                    }
+                }
+                .minimumScaleFactor(0.68)
+                .padding(.horizontal, isTvOS ? 60 : 20)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var pandoraCountsAgeLine: some View {
+        let age = mediaDetailAgeRatingEnabled ? detailAgeRating : nil
+        let realAge = (age == "Loading\u{2026}" || age == "Not rated") ? nil : age
+        if !pandoraCountValues.isEmpty || realAge != nil {
+            HStack(spacing: 10) {
+                ForEach(Array(pandoraCountValues.enumerated()), id: \.offset) { index, value in
+                    if index > 0 {
+                        Image(systemName: "diamond.fill")
+                            .font(.system(size: 6))
+                            .foregroundColor(kitsuneGold)
+                    }
+                    Text(value)
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 26 : (usesWideDetailLayout ? 18 : 15)))
+                        .tracking(2.0)
+                        .foregroundColor(kitsuneCream)
+                        .lineLimit(1)
+                }
+                if let realAge {
+                    if !pandoraCountValues.isEmpty {
+                        Image(systemName: "diamond.fill")
+                            .font(.system(size: 6))
+                            .foregroundColor(kitsuneGold)
+                    }
+                    Text(realAge)
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 24 : 14))
+                        .tracking(1.4)
+                        .foregroundColor(kitsuneCream)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .stroke(kitsuneGold.opacity(0.85), lineWidth: 0.9)
+                        )
+                }
+            }
+            .minimumScaleFactor(0.68)
+            .padding(.horizontal, isTvOS ? 60 : 20)
+        }
+    }
+
+    private var pandoraYearRatingValues: [String] {
+        var values: [String] = []
+        if let detailDate, detailDate.count >= 4 {
+            values.append(String(detailDate.prefix(4)))
+        }
+        if let rating = detailVoteAverage, rating > 0 {
+            values.append("\u{2605} \(String(format: "%.1f", rating))")
+        }
+        if isAnimeShow, let animeRating, animeRating.source == .aniList {
+            values.append("ANILIST \(String(format: "%.1f", animeRating.value))")
+        }
+        return values
+    }
+
+    private var pandoraCountValues: [String] {
+        var values: [String] = []
+        if searchResult.isMovie {
+            if let runtime = movieDetail?.runtime, runtime > 0,
+               let runtimeText = movieDetail?.runtimeFormatted, !runtimeText.isEmpty {
+                values.append(runtimeText.uppercased())
+            }
+        } else if let tvShowDetail {
+            if let seasons = tvShowDetail.numberOfSeasons, seasons > 0 {
+                values.append(seasons == 1 ? "1 SEASON" : "\(seasons) SEASONS")
+            }
+            if let episodes = tvShowDetail.numberOfEpisodes, episodes > 0 {
+                values.append(episodes == 1 ? "1 EPISODE" : "\(episodes) EPISODES")
+            }
+        }
+        return values
+    }
+
+    private var pandoraExtraMetadataLine: String? {
+        let shown = Set(pandoraYearRatingValues + pandoraCountValues
+            + detailGenres.prefix(5).map(\.name))
+        let extra = detailMetadataValues.filter { value in
+            !shown.contains(value)
+                && !shown.contains(value.uppercased())
+                && value != detailDate
+        }
+        return extra.isEmpty ? nil : extra.joined(separator: " \u{25C6} ")
     }
 
     private var detailMetadataLine: String? {
@@ -3405,72 +3556,65 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var experimentalSynopsisSection: some View {
-        if let overviewText = currentOverviewText {
-            VStack(spacing: isTvOS ? 20 : 10) {
-                Text(showFullSynopsis ? overviewText : String(overviewText.prefix(240)) + (overviewText.count > 240 ? "..." : ""))
-                    .font(.system(size: isTvOS ? 29 : (usesWideDetailLayout ? 21 : 18), weight: .regular))
-                    .foregroundColor(.white.opacity(0.90))
-                    .lineLimit(showFullSynopsis ? nil : 4)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .shadow(color: .black.opacity(0.42), radius: 6, x: 0, y: 3)
-#if !os(tvOS)
-                    .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            showFullSynopsis.toggle()
-                        }
-                    }
-#endif
-#if os(tvOS)
-                if overviewText.count > 240 {
-                    tvSynopsisToggleButton
-                }
-#endif
-            }
-            .frame(maxWidth: .infinity)
-
-            .padding(.horizontal, isTvOS ? 300 : (usesWideDetailLayout ? 80 : 28))
-        }
+        pandoraOverviewCard
     }
 
     @ViewBuilder
     private var experimentalHeroSynopsisSection: some View {
+        pandoraOverviewCard
+    }
+
+    /// Overview in a large dark translucent rounded card, serif
+    /// body, READ MORE glass capsule expand/collapse
+    /// (2027-01-01 video).
+    @ViewBuilder
+    private var pandoraOverviewCard: some View {
         if let overviewText = currentOverviewText {
-
             let canExpand = overviewText.count > 150
-#if os(tvOS)
-            VStack(spacing: 24) {
+            VStack(spacing: isTvOS ? 22 : 14) {
                 Text(overviewText)
-                    .font(.system(size: 29, weight: .regular))
-                    .foregroundColor(.white.opacity(0.92))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 29 : (usesWideDetailLayout ? 19 : 17)))
+                    .foregroundColor(kitsuneCream.opacity(0.95))
+                    .lineSpacing(4)
                     .lineLimit(showFullSynopsis ? nil : 4)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-
-                    .padding(.horizontal, 300)
-                    .shadow(color: .black.opacity(0.60), radius: 7, x: 0, y: 3)
-
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if canExpand {
+#if os(tvOS)
                     tvSynopsisToggleButton
+#else
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.28)) {
+                            showFullSynopsis.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(showFullSynopsis ? "READ LESS" : "READ MORE")
+                                .font(KitsuneVisualTheme.kitsune.headingFont(size: 12))
+                                .tracking(2.2)
+                            Image(systemName: showFullSynopsis ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundColor(kitsuneGold)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .lunaLiquidGlass(in: Capsule(), tint: pandoraDarkGlassTint, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showFullSynopsis ? "Read less" : "Read more")
+#endif
                 }
             }
-#else
-            Text(overviewText)
-                .font(KitsuneVisualTheme.kitsune.headingFont(size: 16))
-                .foregroundColor(kitsuneCream.opacity(0.94))
-                .lineLimit(showFullSynopsis ? nil : 4)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, usesWideDetailLayout ? 40 : 28)
-                .shadow(color: .black.opacity(0.60), radius: 7, x: 0, y: 3)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard canExpand else { return }
-                    withAnimation(.easeInOut(duration: 0.28)) {
-                        showFullSynopsis.toggle()
-                    }
-                }
-#endif
+            .padding(isTvOS ? 36 : 22)
+            .frame(maxWidth: .infinity)
+            .lunaLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                tint: pandoraDarkGlassTint,
+                interactive: false,
+                realGlass: true
+            )
+            .padding(.horizontal, isTvOS ? 120 : (usesWideDetailLayout ? 36 : 20))
         }
     }
 
@@ -3526,43 +3670,42 @@ struct MediaDetailContentView: View {
                 searchInServices()
 #endif
             }) {
-                HStack(spacing: 14) {
+                // Full-width brushed-gold pill, dark letterspaced
+                // serif label (2027-01-01 video). Label logic is
+                // the existing playButtonText (Play / Play S1E1 /
+                // Play E1 / No Sources).
+                HStack(spacing: 12) {
                     Image(systemName: canUseMainPlayButton ? "play.fill" : "exclamationmark.triangle")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(kitsuneGold)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(Color.clear))
-                        .overlay(Circle().stroke(kitsuneGold.opacity(0.8), lineWidth: 1.2))
-                        .shadow(color: kitsuneGold.opacity(0.35), radius: 8)
-                    Text(canUseMainPlayButton ? playButtonText : "No Sources")
-                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 32 : (usesWideDetailLayout ? 25 : 23)))
+                        .font(.system(size: isTvOS ? 24 : 15, weight: .bold))
+                    Text((canUseMainPlayButton ? playButtonText : "No Sources").uppercased())
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 32 : (usesWideDetailLayout ? 24 : 21)))
+                        .fontWeight(.bold)
+                        .tracking(3.0)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.76)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(kitsuneGold)
+                        .minimumScaleFactor(0.7)
                 }
-                .foregroundColor(kitsuneCream)
+                .foregroundColor(Color(red: 0.10, green: 0.07, blue: 0.02))
                 .padding(.horizontal, 18)
                 .frame(maxWidth: .infinity)
-                .frame(height: isTvOS ? 80 : (usesWideDetailLayout ? 58 : 56))
-                // Real interactive liquid glass instead of the flat
-                // material + dark card fill: the capsule blubs/morphs
-                // under the finger and the single gold lining (drawn
-                // inside the glass shape by lunaLiquidGlass) morphs
-                // with it — no separate overlay stroke left behind.
-                .lunaLiquidGlass(
-                    in: RoundedRectangle(
-                        cornerRadius: isTvOS ? 40 : (usesWideDetailLayout ? 29 : 28),
-                        style: .continuous
-                    ),
-                    // Uncoloured clear glass under Pandora (user
-                    // 2026-12-30): texture + gold lining only.
-                    tint: Color.clear,
-                    interactive: true
-                )
-                .shadow(color: kitsuneGold.opacity(0.22), radius: 14, y: 4)
+                .frame(height: isTvOS ? 80 : (usesWideDetailLayout ? 60 : 58))
+                .background {
+                    Capsule(style: .continuous)
+                        .fill(pandoraGoldGradient)
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .fill(LinearGradient(
+                                    colors: [Color.white.opacity(0.35), Color.clear, Color.black.opacity(0.18)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ))
+                        }
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color(red: 0.98, green: 0.88, blue: 0.58).opacity(0.9), lineWidth: 1)
+                        }
+                }
+                .opacity(canUseMainPlayButton ? 1 : 0.55)
+                .shadow(color: kitsuneGold.opacity(0.35), radius: 16, y: 5)
             }
 #if os(tvOS)
             .buttonStyle(TVMediaCardButtonStyle())
@@ -3581,7 +3724,7 @@ struct MediaDetailContentView: View {
 #endif
 
         }
-        .padding(.horizontal, isTvOS ? 60 : (usesWideDetailLayout ? 36 : 28))
+        .padding(.horizontal, isTvOS ? 120 : (usesWideDetailLayout ? 36 : 20))
 
 #if os(tvOS)
         .frame(maxWidth: 900)
@@ -3607,32 +3750,24 @@ struct MediaDetailContentView: View {
         )
     }
 
-    /// Action row order: Collection, My List, Rating & Notes star,
-    /// then Notifications (series) or Download (movies). The row
-    /// sits at the Rating & Notes element's ordered position.
+    /// Action orbs in model order: + My List, Collections,
+    /// Download (cloud), Rating & Notes star, and — for series —
+    /// Notifications as a fifth orb in the same style, so it stays
+    /// accessible without a ••• menu. Download now shows for
+    /// series too (`downloadInServices` targets the selected or
+    /// first episode, as before); tvOS has no download or
+    /// notification sheet, so those two orbs are omitted there.
+    /// Hiding Rating & Notes removes only the star orb.
     @ViewBuilder
     private var detailUtilityActionsSection: some View {
         detailUtilityActionsRow
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 16)
     }
 
     @ViewBuilder
     private var detailUtilityActionsRow: some View {
-            HStack(spacing: isTvOS ? 44 : (usesWideDetailLayout ? 30 : 18)) {
-                experimentalActionButton(
-                    systemName: "rectangle.stack.badge.plus",
-                    foregroundColor: .white,
-                    title: "Add to Collection",
-                    hint: "Opens the collection picker."
-                ) {
-                    showingAddToCollection = true
-                }
-#if os(tvOS)
-                .focused($tvDetailFocus, equals: .collection)
-                .accessibilityIdentifier("tv.detail.collection")
-#endif
-
+            HStack(spacing: isTvOS ? 44 : (usesWideDetailLayout ? 28 : 8)) {
                 experimentalActionButton(
                     systemName: isBookmarked ? "checkmark" : "plus",
                     foregroundColor: .white,
@@ -3646,9 +3781,35 @@ struct MediaDetailContentView: View {
                 .focused($tvDetailFocus, equals: .bookmark)
 #endif
 
+                experimentalActionButton(
+                    systemName: "rectangle.on.rectangle",
+                    foregroundColor: .white,
+                    title: "Add to Collection",
+                    hint: "Opens the collection picker."
+                ) {
+                    showingAddToCollection = true
+                }
+#if os(tvOS)
+                .focused($tvDetailFocus, equals: .collection)
+                .accessibilityIdentifier("tv.detail.collection")
+#endif
+
+#if !os(tvOS)
+                experimentalActionButton(
+                    systemName: downloadButtonIcon,
+                    foregroundColor: downloadButtonColor,
+                    title: "Download",
+                    hint: "Finds a downloadable stream.",
+                    selectionState: isAlreadyDownloaded
+                ) {
+                    downloadInServices()
+                }
+                .disabled(!hasActiveSources || isCurrentlyDownloading)
+#endif
+
                 if visibleMediaDetailElements.contains(.ratingNotes) {
                     ratingNotesActionButton(
-                        diameter: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56),
+                        diameter: isTvOS ? 84 : (usesWideDetailLayout ? 68 : 54),
                         showsLabel: true,
                         cornerRadius: nil
                     )
@@ -3669,18 +3830,6 @@ struct MediaDetailContentView: View {
                         showingNotificationOptions = true
                     }
                 }
-
-                if searchResult.isMovie {
-                    experimentalActionButton(
-                        systemName: downloadButtonIcon,
-                        foregroundColor: downloadButtonColor,
-                        title: "Download",
-                        hint: "Finds a downloadable stream."
-                    ) {
-                        downloadInServices()
-                    }
-                    .disabled(!hasActiveSources || isCurrentlyDownloading)
-                }
 #endif
             }
     }
@@ -3694,24 +3843,29 @@ struct MediaDetailContentView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
+                // Large circular dark-glass orb, thin gold lining
+                // from the glass surface itself, no tint fill
+                // beyond the dark glass (2027-01-01 video).
                 Image(systemName: systemName)
-                    .font(.system(size: isTvOS ? 34 : (usesWideDetailLayout ? 27 : 23), weight: .semibold))
-                    .foregroundColor(kitsuneCream)
-                    .frame(width: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56), height: isTvOS ? 72 : (usesWideDetailLayout ? 58 : 56))
+                    .font(.system(size: isTvOS ? 38 : (usesWideDetailLayout ? 29 : 22), weight: .semibold))
+                    .foregroundColor(selectionState == true ? kitsuneGold : kitsuneCream)
+                    .frame(width: isTvOS ? 84 : (usesWideDetailLayout ? 68 : 54), height: isTvOS ? 84 : (usesWideDetailLayout ? 68 : 54))
                     .background {
                         LunaLiquidGlassSurface(
                             shape: Circle(),
-                            tint: Color.clear,
+                            tint: pandoraDarkGlassTint,
                             interactive: true
                         )
                     }
-                    // Gold lining is the glass surface's own.
                     .shadow(color: kitsuneGold.opacity(0.25), radius: 8, x: 0, y: 2)
-                Text(title == "Bookmark" ? "My List" : (title == "Add to Collection" ? "Collection" : title))
-                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
+                Text(title == "Bookmark" ? "My List" : (title == "Add to Collection" ? "Collections" : title))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 20 : (usesWideDetailLayout ? 12 : 11)))
+                    .tracking(isTvOS || usesWideDetailLayout ? 1.2 : 0.6)
                     .foregroundColor(kitsuneCream)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .frame(width: isTvOS || usesWideDetailLayout ? nil : 64)
             }
             .contentShape(Rectangle())
         }
@@ -3902,13 +4056,11 @@ struct MediaDetailContentView: View {
         case .similarTitles:
             similarTitlesSection
         case .ratingNotes:
-            // Pandora: the full action row (Collection / My List /
-            // Rating star / Notifications) at this element's
-            // ordered position. (Removed a dangling `} else if`
-            // left by the Classic-theme strip, which did not
-            // compile.)
+            // The action-orbs row lives in the header under Play
+            // in model order; this case is retained only so the
+            // element switch stays exhaustive. The rating-notes
+            // position offset no longer moves it.
             detailUtilityActionsSection
-                .offset(y: CGFloat(usesLandscapeDetailComposition ? landscapeRatingNotesOffset : portraitRatingNotesOffset))
         case .episodes:
             episodesSection
                 .id(Self.notificationEpisodesAnchor)
@@ -3918,7 +4070,6 @@ struct MediaDetailContentView: View {
             experimentalTrailersSection
         }
         }
-        .offset(x: usesLandscapeDetailComposition ? CGFloat(landscapeContentHorizontalOffset) : 0)
     }
 
     private func originalTitleForSearchSheet(_ episode: TMDBEpisode?) -> String? {
@@ -4278,9 +4429,13 @@ struct MediaDetailContentView: View {
 
     private func experimentalSectionTitle(_ title: String, isLoading: Bool) -> some View {
         HStack(spacing: 10) {
-            Text(title)
-                .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
+            Image(systemName: "diamond.fill")
+                .font(.system(size: 7))
+                .foregroundColor(kitsuneGold)
+            Text(title.uppercased())
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 30 : 20))
                 .fontWeight(.bold)
+                .tracking(3.2)
                 .foregroundColor(kitsuneCream)
                 .shadow(color: .black.opacity(0.5), radius: 5, y: 2)
 
@@ -4364,14 +4519,17 @@ struct MediaDetailContentView: View {
     }
 
     private var similarTitlesSectionTitle: String {
-        searchResult.isMovie ? "Similar Movies" : "Similar Shows"
+        "More Like This"
     }
 
     private func similarTitleCard(_ item: TMDBSearchResult) -> some View {
         let posterWidth: CGFloat = isTvOS ? 180 : (usesWideDetailLayout ? 132 : 104)
         let posterHeight: CGFloat = posterWidth * 1.5
 
-        return VStack(alignment: .leading, spacing: 8) {
+        // Poster card with gradient fade, serif caps title
+        // overlay bottom-left, year • genre italic beneath it
+        // (2027-01-01 video; real data only).
+        return ZStack(alignment: .bottomLeading) {
             KFImage(URL(string: item.fullPosterURL ?? ""))
                 .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: posterWidth, height: posterHeight)))
                 .placeholder {
@@ -4383,30 +4541,39 @@ struct MediaDetailContentView: View {
                 .resizable()
                 .aspectRatio(2/3, contentMode: .fill)
                 .frame(width: posterWidth, height: posterHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(kitsuneGold.opacity(0.5), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.24), radius: 8, x: 0, y: 4)
 
-            Text(item.displayTitle)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.white)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: posterWidth, alignment: .leading)
+            LinearGradient(
+                colors: [.clear, Color(red: 0.02, green: 0.03, blue: 0.10).opacity(0.92)],
+                startPoint: .center,
+                endPoint: .bottom
+            )
 
-            if let metadata = similarTitleMetadata(item) {
-                Text(metadata)
-                    .font(.caption)
-                    .foregroundColor(.white.opacity(0.58))
-                    .lineLimit(1)
-                    .frame(width: posterWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.displayTitle.uppercased())
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 22 : 14))
+                    .fontWeight(.bold)
+                    .tracking(1.0)
+                    .foregroundColor(kitsuneCream)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let metadata = similarTitleMetadata(item) {
+                    Text(metadata)
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 18 : 12))
+                        .italic()
+                        .foregroundColor(kitsuneGold.opacity(0.92))
+                        .lineLimit(1)
+                }
             }
+            .padding(10)
+            .frame(width: posterWidth, alignment: .leading)
         }
-        .frame(width: posterWidth, alignment: .leading)
+        .frame(width: posterWidth, height: posterHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(kitsuneGold.opacity(0.55), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.24), radius: 8, x: 0, y: 4)
 
 #if os(tvOS)
         .padding(.vertical, 20)
@@ -4418,54 +4585,66 @@ struct MediaDetailContentView: View {
         if !item.displayDate.isEmpty {
             parts.append(String(item.displayDate.prefix(4)))
         }
-        if let voteAverage = item.voteAverage, voteAverage > 0 {
-            parts.append(String(format: "%.1f TMDB", voteAverage))
+        if let genre = item.genreNames?.first, !genre.isEmpty {
+            parts.append(genre)
+        } else if let voteAverage = item.voteAverage, voteAverage > 0 {
+            parts.append(String(format: "\u{2605} %.1f", voteAverage))
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " - ")
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{2022} ")
     }
 
     @ViewBuilder
     private var castSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Cast")
-                .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
-                .fontWeight(.bold)
-                .foregroundColor(kitsuneCream)
-                .padding(.horizontal)
+            experimentalSectionTitle("Cast & Characters", isLoading: false)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 16) {
                     ForEach(Array(castMembers.prefix(20).enumerated()), id: \.offset) { index, member in
                         VStack(spacing: 8) {
-                            if let url = member.fullProfileURL {
-                                KFImage(URL(string: url))
-
-                                    .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: isTvOS ? 140 : 80, height: isTvOS ? 140 : 80)))
-                                    .placeholder {
-                                        castPlaceholder
+                            // Circular portrait, double gold ring +
+                            // diamond (2027-01-01 video); initials
+                            // monogram when no profile image.
+                            ZStack(alignment: .bottom) {
+                                Group {
+                                    if let url = member.fullProfileURL {
+                                        KFImage(URL(string: url))
+                                            .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: isTvOS ? 140 : 84, height: isTvOS ? 140 : 84)))
+                                            .placeholder {
+                                                castMonogram(member.name)
+                                            }
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fill)
+                                    } else {
+                                        castMonogram(member.name)
                                     }
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                                    .frame(width: isTvOS ? 140 : 80, height: isTvOS ? 140 : 80)
-                                    .clipShape(Circle())
-                            } else {
-                                castPlaceholder
+                                }
+                                .frame(width: isTvOS ? 140 : 84, height: isTvOS ? 140 : 84)
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(kitsuneGold.opacity(0.9), lineWidth: 1.4))
+                                .overlay(Circle().stroke(kitsuneGold.opacity(0.45), lineWidth: 0.8).padding(4))
+                                Image(systemName: "diamond.fill")
+                                    .font(.system(size: 7))
+                                    .foregroundColor(kitsuneGold)
+                                    .offset(y: 4)
                             }
 
                             Text(member.name)
-                                .font(isTvOS ? .system(size: 23) : .caption)
-                                .fontWeight(.medium)
-                                .foregroundColor(.white)
+                                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 23 : 14))
+                                .foregroundColor(kitsuneCream)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.8)
 
                             if let character = member.character, !character.isEmpty {
                                 Text(character)
-                                    .font(isTvOS ? .system(size: 23) : .caption2)
-                                    .foregroundColor(.white.opacity(0.5))
+                                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 21 : 12))
+                                    .italic()
+                                    .foregroundColor(kitsuneGold.opacity(0.85))
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                             }
                         }
-                        .frame(width: isTvOS ? 180 : 85)
+                        .frame(width: isTvOS ? 180 : 96)
 #if os(tvOS)
                         .focusable()
                         .focused($tvFocusedCastIndex, equals: index)
@@ -4483,15 +4662,20 @@ struct MediaDetailContentView: View {
         .padding(.top, 8)
     }
 
-    private var castPlaceholder: some View {
-        Circle()
-            .fill(Color.white.opacity(0.08))
-            .frame(width: isTvOS ? 140 : 80, height: isTvOS ? 140 : 80)
-            .overlay(
-                Image(systemName: "person.fill")
-                    .font(isTvOS ? .largeTitle : .title2)
-                    .foregroundColor(.white.opacity(0.3))
-            )
+    private func castMonogram(_ name: String) -> some View {
+        let initials = name
+            .split(separator: " ")
+            .prefix(2)
+            .compactMap { $0.first }
+            .map(String.init)
+            .joined()
+            .uppercased()
+        return ZStack {
+            Circle().fill(pandoraDarkGlassTint)
+            Text(initials.isEmpty ? "?" : initials)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 44 : 28))
+                .foregroundColor(kitsuneGold)
+        }
     }
 
     @ViewBuilder
@@ -4523,19 +4707,15 @@ struct MediaDetailContentView: View {
                 .padding(.horizontal)
 
                 if !animeSpecialEntries.isEmpty {
-                    if useSeasonMenu {
-                        specialsOVAMenu
-                            .padding(.horizontal)
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
-                                ForEach(animeSpecialEntries) { entry in
-                                    specialEntryButton(entry)
-                                }
+                    // Model presentation: cards, not a compact menu.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(animeSpecialEntries) { entry in
+                                specialEntryButton(entry)
                             }
-                            .padding(.horizontal)
-                            .padding(.vertical, 6)
                         }
+                        .padding(.horizontal)
+                        .padding(.vertical, 6)
                     }
                 }
             }
@@ -5827,7 +6007,8 @@ struct MediaDetailContentView: View {
         } else if isCurrentlyDownloading {
             return "arrow.down"
         }
-        return "arrow.down"
+        // Model download-cloud orb when idle.
+        return "icloud.and.arrow.down"
     }
 
     private var downloadButtonColor: Color {
@@ -6754,7 +6935,7 @@ struct MediaDetailContentView: View {
         // the header renders, so the swap-in hits the cache.
         let decodeSize = CGSize(
             width: max(LunaViewport.bounds.width * LunaViewport.scale, 1920),
-            height: max(heroSectionHeight * LunaViewport.scale, 1080)
+            height: max(heroCardHeight * LunaViewport.scale, 1080)
         )
         KingfisherManager.shared.retrieveImage(
             with: url,

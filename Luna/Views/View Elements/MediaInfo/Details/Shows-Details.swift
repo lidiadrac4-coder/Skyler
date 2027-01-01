@@ -319,7 +319,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     /// Detail section titles (Seasons / Episodes / specials) in the
     /// Kitsune serif, matching Stills/Trailers/Similar headings.
     private var sectionTitleFont: Font {
-        KitsuneVisualTheme.kitsune.headingFont(size: 24)
+        KitsuneVisualTheme.kitsune.headingFont(size: 20)
     }
     private var sectionTitleColor: Color {
         KitsuneVisualTheme.kitsune.primaryText
@@ -689,11 +689,20 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #else
                     let regularSeasons = tvShow.seasons.filter { $0.seasonNumber > 0 }
                     let showSeasonSwitcher = shouldShowSeasonSwitcher(for: regularSeasons)
-                    if showSeasonSwitcher && !useSeasonMenu {
-                        HStack {
-                            Text("Seasons")
+                    // Model video: EPISODES heading, season capsule
+                    // with the selected season as a gold pill, then
+                    // the italic season subtitle. The compact
+                    // season-menu setting no longer replaces the
+                    // capsule on iOS/tvOS (macOS keeps its menu).
+                    if showSeasonSwitcher {
+                        HStack(spacing: 10) {
+                            Image(systemName: "diamond.fill")
+                                .font(.system(size: 7))
+                                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                            Text("EPISODES")
                                 .font(sectionTitleFont)
                                 .fontWeight(.bold)
+                                .tracking(3.2)
                             Spacer()
                         }
                         .foregroundColor(sectionTitleColor)
@@ -704,9 +713,14 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         seasonSelectorInsertedContent
 
                         HStack {
-                            Text(specialEpisodeContext?.title ?? "Episodes")
-                                .font(sectionTitleFont)
-                                .fontWeight(.bold)
+                            // Italic serif season subtitle when the
+                            // season has a real distinct name.
+                            if let subtitle = specialEpisodeContext?.title ?? pandoraSeasonSubtitle {
+                                Text(subtitle)
+                                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 16))
+                                    .italic()
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.92))
+                            }
 
                             Spacer()
 
@@ -1049,17 +1063,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
     @ViewBuilder
     private var episodesSectionHeader: some View {
-        let regularSeasons = tvShow?.seasons.filter { $0.seasonNumber > 0 } ?? []
-        let showSeasonSwitcher = shouldShowSeasonSwitcher(for: regularSeasons)
+        VStack(alignment: .leading, spacing: 6) {
         HStack {
-            HStack(spacing: 8) {
-                Text(specialEpisodeContext?.title ?? "Episodes")
-                    .font(sectionTitleFont)
-                    .fontWeight(.bold)
-                Text("✿")
-                    .font(.system(size: 20))
+            HStack(spacing: 10) {
+                Image(systemName: "diamond.fill")
+                    .font(.system(size: 7))
                     .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     .accessibilityHidden(true)
+                Text((specialEpisodeContext?.title ?? "Episodes").uppercased())
+                    .font(sectionTitleFont)
+                    .fontWeight(.bold)
+                    .tracking(3.2)
             }
             .foregroundColor(sectionTitleColor)
 
@@ -1086,9 +1100,15 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             }
 #endif
 
-            if let tvShow = tvShow, showSeasonSwitcher && useSeasonMenu {
-                seasonMenu(for: tvShow)
-            }
+        }
+        // Italic serif season subtitle when the single season has
+        // a real distinct name (specials already title the heading).
+        if specialEpisodeContext == nil, let subtitle = pandoraSeasonSubtitle {
+            Text(subtitle)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 16))
+                .italic()
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.92))
+        }
         }
         .padding(.horizontal)
         .padding(.top)
@@ -1169,19 +1189,73 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     @ViewBuilder
+    /// Distinct season name for the italic subtitle; generic
+    /// "Season N" names are already on the selector pill.
+    private var pandoraSeasonSubtitle: String? {
+        guard let name = selectedSeason?.name.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty,
+              name.lowercased() != "season \(selectedSeason?.seasonNumber ?? -1)"
+        else { return nil }
+        return name
+    }
+
     private var seasonSelectorStyled: some View {
+        // One dark glass capsule; selected season is a filled
+        // gold pill with dark text (2027-01-01 video). Selection
+        // logic/accessibility identifiers unchanged.
         if let tvShow = tvShow {
             let seasons = tvShow.seasons.filter { $0.seasonNumber > 0 }
             if shouldShowSeasonSwitcher(for: seasons) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 6) {
                         ForEach(seasons) { season in
-                            seasonCard(season, tvShow: tvShow)
+                            let isSelected = specialEpisodeContext == nil && selectedSeason?.id == season.id
+                            Button {
+                                selectSeason(season, tvShowId: tvShow.id)
+                            } label: {
+                                Text("Season \(season.seasonNumber)")
+                                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 24 : 15))
+                                    .tracking(1.0)
+                                    .foregroundColor(isSelected
+                                        ? Color(red: 0.10, green: 0.07, blue: 0.02)
+                                        : KitsuneVisualTheme.kitsune.primaryText.opacity(0.85))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, isTvOS ? 14 : 10)
+                                    .background {
+                                        if isSelected {
+                                            Capsule(style: .continuous)
+                                                .fill(LinearGradient(
+                                                    colors: [
+                                                        Color(red: 0.98, green: 0.86, blue: 0.55),
+                                                        KitsuneVisualTheme.kitsune.accent,
+                                                        Color(red: 0.72, green: 0.52, blue: 0.22)
+                                                    ],
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                ))
+                                        }
+                                    }
+                            }
+#if os(tvOS)
+                            .buttonStyle(TVMediaCardButtonStyle())
+#else
+                            .buttonStyle(PlainButtonStyle())
+#endif
+                            .accessibilityIdentifier("mediaDetail.season.\(season.seasonNumber)")
+                            .accessibilityValue(isSelected ? "Selected" : "")
                         }
                     }
-                    .padding(.horizontal)
-                    .padding(.vertical, 6)
+                    .padding(6)
                 }
+                .lunaLiquidGlass(
+                    in: Capsule(style: .continuous),
+                    tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
+                    interactive: false,
+                    realGlass: true
+                )
+                .padding(.horizontal)
+                .padding(.vertical, 6)
             } else {
                 EmptyView()
             }

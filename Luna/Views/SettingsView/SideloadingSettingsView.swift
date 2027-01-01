@@ -39,10 +39,11 @@ final class SideloadingAppleAccountService: ObservableObject {
     @Published var signingStatus = "No signing certificate or provisioning profile created."
     @Published var isUpdatingLuna = false
     /// Which in-place install is running, so the Update and Refresh App
-    /// buttons can each show their own progress state. Both share the
-    /// download -> verify -> sign -> install pipeline; refresh
-    /// additionally forces fresh provisioning profiles so the signing
-    /// expiry actually moves.
+    /// buttons can each show their own progress state. Only Update
+    /// downloads the latest release; Refresh re-signs the cached copy
+    /// of the already installed build and never fetches a newer one.
+    /// Both then share the sign -> install pipeline with fresh
+    /// provisioning profiles so the signing expiry actually moves.
     enum LunaInstallMode: Equatable {
         case update
         case refresh
@@ -1156,6 +1157,332 @@ final class SideloadingAppleAccountService: ObservableObject {
     }
 
 
+    // MARK: - Cached installed IPA (Refresh App source)
+    //
+    // Refresh App must re-sign the already installed build, so the
+    // unsigned IPA that produced the current installation is kept in
+    // Application Support (excluded from backup; roughly 60 MB):
+    //   cached.ipa / cached.json   - the installed build's unsigned IPA
+    //   pending.ipa / pending.json - an update/import being installed
+    // The pending pair is written before signing (so it survives iOS
+    // closing Pandora while replacing it) and promoted to cached only
+    // after a successful install, so a failed update never evicts the
+    // installed build's cache. Only these two pairs are kept; anything
+    // else in the folder is pruned. Caching failures are logged (when
+    // the logger is enabled) and never fail an install.
+
+    struct LunaCachedIPAMetadata: Codable {
+        let version: String
+        let build: String
+        let bundleID: String
+        let sha256: String
+        let cachedAt: Date
+    }
+
+    private enum LunaCachedIPALookup {
+        case ready(Data, LunaCachedIPAMetadata)
+        case missing
+        case corrupt
+    }
+
+    nonisolated private static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated private func cachedIPADirectory(create: Bool) throws -> URL {
+        guard let support = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        ).first else {
+            throw NSError(domain: "LunaCachedIPA", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Application Support is unavailable."])
+        }
+        let directory = support.appendingPathComponent("PandoraCachedIPA", isDirectory: true)
+        if create {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            excludeFromBackup(directory)
+        }
+        return directory
+    }
+
+    nonisolated private func excludeFromBackup(_ url: URL) {
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
+    }
+
+    /// Temp-file-then-replace within the cache folder, so a crash
+    /// mid-write never leaves a truncated IPA/metadata in place.
+    nonisolated private func atomicReplaceCachedFile(temp: URL, destination: URL) throws {
+        if FileManager.default.fileExists(atPath: destination.path) {
+            _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp)
+        } else {
+            try FileManager.default.moveItem(at: temp, to: destination)
+        }
+        excludeFromBackup(destination)
+    }
+
+    nonisolated private func pruneCachedIPADirectory(_ directory: URL) {
+        let keep: Set<String> = ["cached.ipa", "cached.json", "pending.ipa", "pending.json"]
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        )) ?? []
+        for item in contents where !keep.contains(item.lastPathComponent) {
+            try? FileManager.default.removeItem(at: item)
+        }
+    }
+
+    /// Version/build/bundle ID read from the IPA's own
+    /// Payload/<App>.app/Info.plist; nil when the archive does not
+    /// contain exactly one readable app bundle.
+    nonisolated private static func ipaIdentity(
+        from data: Data
+    ) -> (version: String, build: String, bundleID: String)? {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Pandora-identity-\(UUID().uuidString).ipa")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        guard (try? data.write(to: tempURL, options: .atomic)) != nil,
+              let archive = ZIPFoundation.Archive(url: tempURL, accessMode: .read) else {
+            return nil
+        }
+        let plistEntries = archive.filter { entry in
+            let components = entry.path.split(separator: "/")
+            return components.count == 3
+                && components[0] == "Payload"
+                && components[1].hasSuffix(".app")
+                && components[2] == "Info.plist"
+        }
+        guard plistEntries.count == 1, let entry = plistEntries.first else { return nil }
+        var plistData = Data()
+        do {
+            _ = try archive.extract(
+                entry, bufferSize: 64 * 1024, skipCRC32: false, progress: nil
+            ) { chunk in
+                plistData.append(chunk)
+                if plistData.count > 16 * 1024 * 1024 {
+                    throw NSError(domain: "LunaCachedIPA", code: 2,
+                                  userInfo: [NSLocalizedDescriptionKey: "IPA Info.plist is implausibly large."])
+                }
+            }
+        } catch {
+            return nil
+        }
+        guard let rawPlist = try? PropertyListSerialization.propertyList(
+                from: plistData, options: [], format: nil
+              ),
+              let plist = rawPlist as? [String: Any],
+              let version = plist["CFBundleShortVersionString"] as? String,
+              let bundleID = plist["CFBundleIdentifier"] as? String else {
+            return nil
+        }
+        let build: String
+        if let buildString = plist["CFBundleVersion"] as? String {
+            build = buildString
+        } else if let buildNumber = plist["CFBundleVersion"] as? NSNumber {
+            build = buildNumber.stringValue
+        } else {
+            return nil
+        }
+        return (version: version, build: build, bundleID: bundleID)
+    }
+
+    /// Stages an unsigned Pandora IPA as pending before signing.
+    /// Returns false (logging only) when the IPA is not Pandora or
+    /// cannot be cached; the install itself proceeds regardless.
+    @discardableResult
+    nonisolated func stagePendingCachedIPA(data: Data, sha256 knownSHA256: String? = nil) -> Bool {
+        do {
+            guard let identity = Self.ipaIdentity(from: data),
+                  identity.bundleID == (Bundle.main.bundleIdentifier ?? "") else {
+                Logger.shared.log("Cached IPA staging skipped: IPA identity is not Pandora.", type: "Sideloading")
+                return false
+            }
+            let directory = try cachedIPADirectory(create: true)
+            let tempIPA = directory.appendingPathComponent(".pending-\(UUID().uuidString).tmp")
+            try data.write(to: tempIPA)
+            try atomicReplaceCachedFile(
+                temp: tempIPA,
+                destination: directory.appendingPathComponent("pending.ipa")
+            )
+            let metadata = LunaCachedIPAMetadata(
+                version: identity.version,
+                build: identity.build,
+                bundleID: identity.bundleID,
+                sha256: knownSHA256 ?? Self.sha256Hex(data),
+                cachedAt: Date()
+            )
+            let tempMetadata = directory.appendingPathComponent(".pending-\(UUID().uuidString).tmp")
+            try JSONEncoder().encode(metadata).write(to: tempMetadata)
+            try atomicReplaceCachedFile(
+                temp: tempMetadata,
+                destination: directory.appendingPathComponent("pending.json")
+            )
+            pruneCachedIPADirectory(directory)
+            return true
+        } catch {
+            Logger.shared.log("Cached IPA staging failed: \(error.localizedDescription)", type: "Sideloading")
+            return false
+        }
+    }
+
+    /// Promotes the pending pair to cached after a successful install.
+    /// Metadata is replaced before the IPA; the refresh lookup knows
+    /// how to recover if the process dies between the two replaces.
+    nonisolated func promotePendingCachedIPA() {
+        do {
+            let directory = try cachedIPADirectory(create: false)
+            let pendingIPA = directory.appendingPathComponent("pending.ipa")
+            let pendingMetadata = directory.appendingPathComponent("pending.json")
+            guard FileManager.default.fileExists(atPath: pendingIPA.path),
+                  FileManager.default.fileExists(atPath: pendingMetadata.path) else {
+                discardPendingCachedIPA()
+                return
+            }
+            try atomicReplaceCachedFile(
+                temp: pendingMetadata,
+                destination: directory.appendingPathComponent("cached.json")
+            )
+            try atomicReplaceCachedFile(
+                temp: pendingIPA,
+                destination: directory.appendingPathComponent("cached.ipa")
+            )
+            pruneCachedIPADirectory(directory)
+        } catch {
+            Logger.shared.log("Cached IPA promotion failed: \(error.localizedDescription)", type: "Sideloading")
+        }
+    }
+
+    nonisolated func discardPendingCachedIPA() {
+        guard let directory = try? cachedIPADirectory(create: false) else { return }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("pending.ipa"))
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("pending.json"))
+    }
+
+    nonisolated private func deleteCachedIPA() {
+        guard let directory = try? cachedIPADirectory(create: false) else { return }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("cached.ipa"))
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("cached.json"))
+    }
+
+    /// Loads and fully verifies (metadata match, SHA256, and the
+    /// IPA's own Info.plist) one cached pair. Returns nil when the
+    /// pair is absent or describes a different build, and throws
+    /// only for a pair that claims to be the installed build but is
+    /// damaged.
+    nonisolated private func verifiedCachedIPA(
+        ipaURL: URL,
+        metadataURL: URL,
+        installedVersion: String,
+        installedBuild: String,
+        installedBundleID: String
+    ) throws -> (Data, LunaCachedIPAMetadata)? {
+        let fileManager = FileManager.default
+        let hasIPA = fileManager.fileExists(atPath: ipaURL.path)
+        let hasMetadata = fileManager.fileExists(atPath: metadataURL.path)
+        guard hasIPA || hasMetadata else { return nil }
+        guard hasIPA, hasMetadata,
+              let metadataData = try? Data(contentsOf: metadataURL),
+              let metadata = try? JSONDecoder().decode(LunaCachedIPAMetadata.self, from: metadataData) else {
+            throw NSError(domain: "LunaCachedIPA", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "Cached IPA metadata is unreadable."])
+        }
+        guard metadata.version == installedVersion,
+              metadata.build == installedBuild,
+              metadata.bundleID == installedBundleID else {
+            return nil
+        }
+        guard let data = try? Data(contentsOf: ipaURL, options: [.mappedIfSafe]),
+              !data.isEmpty, data.count <= 1_500_000_000,
+              Self.sha256Hex(data) == metadata.sha256.lowercased(),
+              let identity = Self.ipaIdentity(from: data),
+              identity.version == metadata.version,
+              identity.build == metadata.build,
+              identity.bundleID == metadata.bundleID else {
+            throw NSError(domain: "LunaCachedIPA", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "Cached IPA failed verification."])
+        }
+        return (data, metadata)
+    }
+
+    /// The unsigned IPA of the already installed build, for Refresh
+    /// App. Never touches the network. A pending pair matching the
+    /// installed build means an install landed but the process died
+    /// before promotion, so it is promoted and used. A damaged cache
+    /// is deleted and reported as corrupt; there is deliberately no
+    /// latest-release download fallback.
+    nonisolated private func loadCachedIPAForInstalledBuild() -> LunaCachedIPALookup {
+        let installedVersion = Bundle.main.appVersion
+        let installedBuild = Bundle.main.buildNumber
+        let installedBundleID = Bundle.main.bundleIdentifier ?? ""
+        guard let directory = try? cachedIPADirectory(create: false) else {
+            return .missing
+        }
+        let cachedIPA = directory.appendingPathComponent("cached.ipa")
+        let cachedMetadata = directory.appendingPathComponent("cached.json")
+        let pendingIPA = directory.appendingPathComponent("pending.ipa")
+        let pendingMetadata = directory.appendingPathComponent("pending.json")
+
+        // Pending pair matching the installed build: promote and use.
+        // (A lone pending.ipa is an interrupted promotion, handled
+        // below, so it must not be discarded here.)
+        do {
+            if FileManager.default.fileExists(atPath: pendingIPA.path),
+               FileManager.default.fileExists(atPath: pendingMetadata.path),
+               let (data, metadata) = try verifiedCachedIPA(
+                ipaURL: pendingIPA, metadataURL: pendingMetadata,
+                installedVersion: installedVersion,
+                installedBuild: installedBuild,
+                installedBundleID: installedBundleID
+            ) {
+                promotePendingCachedIPA()
+                return .ready(data, metadata)
+            }
+        } catch {
+            discardPendingCachedIPA()
+        }
+
+        // Interrupted promotion: cached.json already describes the
+        // installed build and pending.ipa still holds its IPA.
+        if !FileManager.default.fileExists(atPath: pendingMetadata.path),
+           FileManager.default.fileExists(atPath: pendingIPA.path),
+           let metadataData = try? Data(contentsOf: cachedMetadata),
+           let metadata = try? JSONDecoder().decode(LunaCachedIPAMetadata.self, from: metadataData),
+           metadata.version == installedVersion,
+           metadata.build == installedBuild,
+           metadata.bundleID == installedBundleID,
+           let data = try? Data(contentsOf: pendingIPA, options: [.mappedIfSafe]),
+           Self.sha256Hex(data) == metadata.sha256.lowercased() {
+            try? atomicReplaceCachedFile(temp: pendingIPA, destination: cachedIPA)
+            pruneCachedIPADirectory(directory)
+            return .ready(data, metadata)
+        }
+
+        do {
+            if let (data, metadata) = try verifiedCachedIPA(
+                ipaURL: cachedIPA, metadataURL: cachedMetadata,
+                installedVersion: installedVersion,
+                installedBuild: installedBuild,
+                installedBundleID: installedBundleID
+            ) {
+                // Any pending pair left over is a stale failed attempt.
+                discardPendingCachedIPA()
+                return .ready(data, metadata)
+            }
+        } catch {
+            deleteCachedIPA()
+            discardPendingCachedIPA()
+            Logger.shared.log("Cached IPA was damaged and has been removed.", type: "Sideloading")
+            return .corrupt
+        }
+
+        // No usable cache for the installed build (never cached, or
+        // the cache holds a different build from an external
+        // install). Drop stale pending data; keep a valid cached
+        // pair untouched for the next update to replace.
+        discardPendingCachedIPA()
+        return .missing
+    }
+
     private func makeLunaUpdateSession(delegate: LunaUpdateDownloadDelegate) -> URLSession {
         let configuration = URLSessionConfiguration.default
         // Explicitly permit cellular downloads; users can opt out in settings.
@@ -1195,57 +1522,77 @@ final class SideloadingAppleAccountService: ObservableObject {
         throw lastError ?? URLError(.unknown)
     }
 
+    /// Update: the only path that downloads the latest release.
     func updateLunaFromLatestBuild() async {
-        await installLatestLuna(mode: .update)
+        await installLatestLunaUpdate()
     }
 
-    /// Refresh App: re-sign and reinstall Luna in place to extend the
-    /// signing expiry, without needing a newer build. Reuses the update
-    /// pipeline (download current release -> checksum -> fresh
-    /// provisioning profiles -> sign -> authenticated install over
-    /// Loopback); if a newer build exists it is installed too. The
-    /// installed bundle cannot be re-signed in place, so the current
-    /// release IPA is the source, exactly as for an update.
+    /// Refresh App: re-sign and reinstall the ALREADY INSTALLED build
+    /// in place to extend the signing expiry. The source is the
+    /// cached unsigned IPA of the installed version/build (stored by
+    /// the last successful in-app update/install); Refresh never
+    /// checks for or downloads a newer release. The release is a
+    /// single rolling `luna-sideload-latest` tag with no per-version
+    /// assets, so when no matching cache exists (first refresh after
+    /// an external sideload) it stops and asks for one Update first
+    /// instead of silently downloading the latest build.
     func refreshApp() async {
-        await installLatestLuna(mode: .refresh)
+        guard !isUpdatingLuna else { return }
+        // Refresh is meaningless without the full install chain, so
+        // fail fast with the exact missing piece.
+        guard authenticatedSession != nil, selectedTeam != nil else {
+            signingStatus = "Refresh App needs your Apple Account: sign in above and select your team first."
+            return
+        }
+        let hasRemotePairing = ((try? await SideloadingPairingVault.shared.loadRemotePairingRecord()) ?? nil)?.isPaired == true
+        let hasPairing: Bool
+        if hasRemotePairing {
+            hasPairing = true
+        } else {
+            hasPairing = ((try? await SideloadingPairingVault.shared.loadRecord()) ?? nil) != nil
+        }
+        guard hasPairing else {
+            signingStatus = "Refresh App needs pairing: create the on-device pairing file or import a Lockdown pairing file in Pairing and connection below first."
+            return
+        }
+        guard !SideloadingLoopbackVPNStatus.detectTransports().isEmpty else {
+            signingStatus = "Refresh App needs the Loopback tunnel: enable the Loopback tunnel in WireGuard (on Wi-Fi) or LocalDevVPN, then return to Pandora and tap Refresh App again."
+            return
+        }
+        isUpdatingLuna = true
+        activeInstallMode = .refresh
+        updateDownloadProgress = nil
+        signingStatus = "Refreshing Pandora v\(Bundle.main.appVersion): re-signing the installed build…"
+        defer {
+            isUpdatingLuna = false
+            activeInstallMode = nil
+            updateDownloadProgress = nil
+        }
+        switch loadCachedIPAForInstalledBuild() {
+        case .ready(let ipaData, let metadata):
+            do {
+                try await signAndInstallInPlace(
+                    unsignedData: ipaData, mode: .refresh, sha256: metadata.sha256
+                )
+            } catch {
+                signingStatus = "Refresh App stopped safely: \(Self.userFacingAppleMessage(for: error))"
+            }
+        case .missing:
+            signingStatus = "Refresh App re-signs the installed Pandora v\(Bundle.main.appVersion) (build \(Bundle.main.buildNumber)), but no cached copy of it is stored yet. Tap Update once so Pandora can cache it; after that, Refresh works without downloading."
+        case .corrupt:
+            signingStatus = "The cached copy of Pandora v\(Bundle.main.appVersion) was damaged and has been removed, so Refresh App cannot re-sign it. Tap Update once to store a fresh copy."
+        }
     }
 
-    private func installLatestLuna(mode: LunaInstallMode) async {
+    private func installLatestLunaUpdate() async {
         guard !isUpdatingLuna else { return }
-        if mode == .refresh {
-            // Refresh is meaningless without the full install chain, so
-            // fail fast with the exact missing piece instead of after a
-            // several-hundred-MB download. (Update keeps its
-            // download-first behaviour below.)
-            guard authenticatedSession != nil, selectedTeam != nil else {
-                signingStatus = "Refresh App needs your Apple Account: sign in above and select your team first."
-                return
-            }
-            let hasRemotePairing = ((try? await SideloadingPairingVault.shared.loadRemotePairingRecord()) ?? nil)?.isPaired == true
-            let hasPairing: Bool
-            if hasRemotePairing {
-                hasPairing = true
-            } else {
-                hasPairing = ((try? await SideloadingPairingVault.shared.loadRecord()) ?? nil) != nil
-            }
-            guard hasPairing else {
-                signingStatus = "Refresh App needs pairing: create the on-device pairing file or import a Lockdown pairing file in Pairing and connection below first."
-                return
-            }
-            guard !SideloadingLoopbackVPNStatus.detectTransports().isEmpty else {
-                signingStatus = "Refresh App needs the Loopback tunnel: enable the Loopback tunnel in WireGuard (on Wi-Fi) or LocalDevVPN, then return to Pandora and tap Refresh App again."
-                return
-            }
-        }
         // Downloading/verifying the update must not require sign-in:
         // only signing/installing does. Refusing up front looked like
         // Luna rejecting its own version and blocked the download.
         isUpdatingLuna = true
-        activeInstallMode = mode
+        activeInstallMode = .update
         updateDownloadProgress = nil
-        signingStatus = mode == .refresh
-            ? "Refreshing Pandora: checking the current official Pandora build to re-sign and reinstall…"
-            : "Checking the latest official Pandora build…"
+        signingStatus = "Checking the latest official Pandora build…"
         defer {
             isUpdatingLuna = false
             activeInstallMode = nil
@@ -1275,17 +1622,14 @@ final class SideloadingAppleAccountService: ObservableObject {
                               userInfo: [NSLocalizedDescriptionKey: "The Pandora release checksum could not be read. Try again in a few minutes."])
             }
             // Compare versions for the status line only. Never refuse:
-            // reinstalling the same version is how signing expiry is
-            // refreshed, and a stale/misparsed release version must not
-            // block the download.
+            // Update reinstalling the same version is harmless, and a
+            // stale/misparsed release version must not block it.
             let outcome = await GitHubReleaseChecker.checkForUpdates(force: true)
             switch outcome {
             case .updateAvailable(let version):
-                signingStatus = mode == .refresh
-                    ? "Pandora \(version) is available (installed: \(Bundle.main.appVersion)); refresh will install it and extend signing. Downloading…"
-                    : "Pandora \(version) is available (installed: \(Bundle.main.appVersion)). Downloading…"
+                signingStatus = "Pandora \(version) is available (installed: \(Bundle.main.appVersion)). Downloading…"
             case .upToDate(let version):
-                signingStatus = "Installed Pandora \(version) is current; reinstalling the latest build to refresh signing…"
+                signingStatus = "Installed Pandora \(version) is current; reinstalling the latest build…"
             case .failed, .skipped:
                 signingStatus = "Downloading the latest Pandora build over Wi-Fi or cellular…"
             }
@@ -1306,8 +1650,33 @@ final class SideloadingAppleAccountService: ObservableObject {
             signingStatus = "Checksum verified. Creating fresh signing profiles so the expiry extends…"
             guard authenticatedSession != nil, selectedTeam != nil else {
                 throw NSError(domain: "LunaSelfUpdate", code: 26,
-                              userInfo: [NSLocalizedDescriptionKey: "The latest Pandora build downloaded and verified successfully. Sign in to your Apple Account and select your team above, then tap \(mode == .refresh ? "Refresh App" : "Update") again to sign and install it."])
+                              userInfo: [NSLocalizedDescriptionKey: "The latest Pandora build downloaded and verified successfully. Sign in to your Apple Account and select your team above, then tap Update again to sign and install it."])
             }
+            try await signAndInstallInPlace(
+                unsignedData: ipaData, mode: .update, sha256: expected
+            )
+        } catch {
+            signingStatus = "Pandora update stopped safely: \(Self.userFacingAppleMessage(for: error))"
+        }
+    }
+
+    /// Shared sign -> install tail for Update (downloaded latest IPA)
+    /// and Refresh App (cached installed-build IPA). Fresh profiles
+    /// are forced on every in-place install, with the error-35
+    /// certificate recovery inside createOrRenewSigningIdentity, and
+    /// signedIPAIfConfigured keeps the zip-slip/bundle checks. For an
+    /// update the unsigned IPA is staged as the pending cache before
+    /// signing and promoted only after a successful install, so the
+    /// cache always holds the installed build; a refresh leaves the
+    /// cache exactly as it was.
+    private func signAndInstallInPlace(
+        unsignedData: Data,
+        mode: LunaInstallMode,
+        sha256: String?
+    ) async throws {
+        let stagedPendingCache = mode == .update
+            && stagePendingCachedIPA(data: unsignedData, sha256: sha256)
+        do {
             let connection = SideloadingRemotePairingConnection.shared
             await connection.listInstalledApps()
             let lunaBundleID = Bundle.main.bundleIdentifier ?? "app.luna.player"
@@ -1339,27 +1708,34 @@ final class SideloadingAppleAccountService: ObservableObject {
                 // signedIPAIfConfigured performs the expiry checks.
                 signingStatus = "Device UDID is unavailable through RemotePairing and no manual UDID is saved. Reusing the saved signing identity if it is still valid…"
             }
-            let signedData = try await signedIPAIfConfigured(data: ipaData)
+            let signedData = try await signedIPAIfConfigured(data: unsignedData)
             signingStatus = mode == .refresh
-                ? "Reinstalling Pandora with the fresh signing profiles. iOS will validate the signature before replacing Pandora…"
+                ? "Reinstalling Pandora v\(Bundle.main.appVersion) with the fresh signing profiles. iOS will validate the signature before replacing Pandora…"
                 : "Installing the verified update. iOS will validate the signature before replacing Pandora…"
             let installed = await SideloadingRemotePairingConnection.shared.installIPA(data: signedData)
             if installed {
+                if stagedPendingCache {
+                    promotePendingCachedIPA()
+                }
                 refreshSigningExpiryStatus()
                 if mode == .refresh {
                     signingStatus = reusedStoredProfiles
-                        ? "Pandora was reinstalled in place, but no device UDID was available, so the stored signing profiles were reused and the expiry may not have extended. \(signingExpiryStatus) Paste your UDID in Pairing and connection, then tap Refresh App again. Your data is preserved; reopen Pandora if iOS closed it during replacement."
-                        : "App refreshed: Pandora was re-signed with fresh provisioning profiles and reinstalled in place, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Pandora if iOS closed it during replacement."
+                        ? "Pandora v\(Bundle.main.appVersion) was reinstalled in place, but no device UDID was available, so the stored signing profiles were reused and the expiry may not have extended. \(signingExpiryStatus) Paste your UDID in Pairing and connection, then tap Refresh App again. Your data is preserved; reopen Pandora if iOS closed it during replacement."
+                        : "App refreshed: Pandora v\(Bundle.main.appVersion) was re-signed with fresh provisioning profiles and reinstalled in place, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Pandora if iOS closed it during replacement."
                 } else {
                     signingStatus = "Pandora updated in place. iOS upgraded the existing bundle without uninstalling it, so its app container and locally stored preferences, collections, bookmarks and ratings are preserved. \(signingExpiryStatus) Reopen Pandora if iOS closed it during replacement."
                 }
             } else {
+                if stagedPendingCache {
+                    discardPendingCachedIPA()
+                }
                 signingStatus = SideloadingRemotePairingConnection.shared.installStatus
             }
         } catch {
-            signingStatus = mode == .refresh
-                ? "Refresh App stopped safely: \(Self.userFacingAppleMessage(for: error))"
-                : "Pandora update stopped safely: \(Self.userFacingAppleMessage(for: error))"
+            if stagedPendingCache {
+                discardPendingCachedIPA()
+            }
+            throw error
         }
     }
 
@@ -1730,7 +2106,8 @@ struct SideloadingSettingsView: View {
     private var allowCellularUpdates = true
 
     /// Why Refresh App cannot run right now, shown under its button.
-    /// The service re-checks the same conditions before downloading.
+    /// The service re-checks the same conditions before re-signing
+    /// the cached installed build (Refresh never downloads).
     private var refreshDisabledReasons: [String] {
         var reasons: [String] = []
         if appleAccount.authenticatedSession == nil || appleAccount.selectedTeam == nil {
@@ -1880,7 +2257,7 @@ struct SideloadingSettingsView: View {
                         Button {
                             Task { await appleAccount.refreshApp() }
                         } label: {
-                            Label(appleAccount.activeInstallMode == .refresh ? "Refreshing app…" : "Refresh App (extend signing expiry)",
+                            Label(appleAccount.activeInstallMode == .refresh ? "Refreshing app…" : "Refresh App — re-sign v\(Bundle.main.appVersion)",
                                   systemImage: appleAccount.activeInstallMode == .refresh ? "hourglass" : "clock.arrow.circlepath")
                                 .frame(maxWidth: .infinity)
                         }
@@ -2308,11 +2685,25 @@ struct SideloadingSettingsView: View {
                                 deviceUDID: appleAccount.effectiveDeviceUDID(connectionUDID: connection.deviceUDID)
                             )
                         }
+                        // Stage the unsigned IPA as the pending cache
+                        // before signing/installing (a no-op for
+                        // non-Pandora IPAs) and promote it only on a
+                        // successful install, so Refresh App can later
+                        // re-sign exactly this build.
+                        let stagedPendingCache = appleAccount.stagePendingCachedIPA(data: data)
+                        let installed: Bool
                         if appleAccount.authenticatedSession != nil, appleAccount.selectedTeam != nil {
                             let signedData = try await appleAccount.signedIPAIfConfigured(data: data)
-                            await connection.installIPA(data: signedData)
+                            installed = await connection.installIPA(data: signedData)
                         } else {
-                            await connection.installIPA(data: data)
+                            installed = await connection.installIPA(data: data)
+                        }
+                        if stagedPendingCache {
+                            if installed {
+                                appleAccount.promotePendingCachedIPA()
+                            } else {
+                                appleAccount.discardPendingCachedIPA()
+                            }
                         }
                     } catch {
                         await MainActor.run { connection.reportInstallStatus(SideloadingAppleAccountService.userFacingAppleMessage(for: error)) }

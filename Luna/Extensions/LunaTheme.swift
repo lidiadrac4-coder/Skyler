@@ -367,8 +367,8 @@ extension View {
                 in: shape,
                 tint: tint,
                 interactive: interactive,
-                realGlass: realGlass,
                 showsLining: showsLining,
+                realGlass: realGlass,
                 fallbackSheen: fallbackSheen
             )
         } else if interactive || realGlass {

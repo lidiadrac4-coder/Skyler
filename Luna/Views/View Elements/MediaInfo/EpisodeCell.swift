@@ -106,7 +106,29 @@ struct EpisodeCell: View {
 #endif
     }
     private var horizontalTitleHeight: CGFloat { 18 }
-    private var horizontalDetailsHeight: CGFloat { 44 }
+    // Title row, episode title and a two-line synopsis.
+    private var horizontalDetailsHeight: CGFloat { 88 }
+
+    /// Real episode synopsis only (TMDB/AniList overview carried
+    /// on the episode); nil hides the block — never fabricated.
+    private var episodeSynopsis: String? {
+        let trimmed = episode.overview?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed?.isEmpty == false) ? trimmed : nil
+    }
+
+    @ViewBuilder
+    private func synopsisText(size: CGFloat, lineLimit: Int) -> some View {
+        if let episodeSynopsis {
+            Text(episodeSynopsis)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: size))
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.84))
+                .lineSpacing(2)
+                .lineLimit(lineLimit)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
     private var horizontalCellHeight: CGFloat { horizontalImageHeight + 8 + horizontalDetailsHeight }
 
     private struct EpisodePlayButtonModifier: ViewModifier {
@@ -215,8 +237,14 @@ struct EpisodeCell: View {
                         Spacer(minLength: 8)
 
                         if let runtime = episode.runtime, runtime > 0 {
-                            Text(episode.runtimeFormatted)
-                                .foregroundColor(.white.opacity(0.72))
+                            HStack(spacing: 4) {
+                                Image(systemName: "clock")
+                                    .font(.system(size: 11))
+                                Text(episode.runtimeFormatted)
+                                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
+                                    .italic()
+                            }
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.92))
                         }
                     }
                     .font(.caption2)
@@ -229,6 +257,7 @@ struct EpisodeCell: View {
                             .multilineTextAlignment(.leading)
                     }
 
+                    synopsisText(size: 14, lineLimit: 3)
                 }
                 .padding(.horizontal, 2)
             }
@@ -355,14 +384,16 @@ struct EpisodeCell: View {
                         Spacer()
 
                         HStack {
-                            HStack(spacing: 2) {
-
+                            HStack(spacing: 4) {
                                 if let runtime = episode.runtime, runtime > 0 {
+                                    Image(systemName: "clock")
+                                        .font(.system(size: 10))
                                     Text(episode.runtimeFormatted)
-                                        .font(.caption2)
-                                        .foregroundColor(.white)
+                                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 12))
+                                        .italic()
                                 }
                             }
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.92))
                         }
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
@@ -388,6 +419,7 @@ struct EpisodeCell: View {
                             .frame(height: horizontalTitleHeight)
                     }
 
+                    synopsisText(size: 13, lineLimit: 2)
                 }
                 .frame(width: horizontalCellWidth, height: horizontalDetailsHeight, alignment: .topLeading)
             }
@@ -440,127 +472,86 @@ struct EpisodeCell: View {
         Group {
             VStack(alignment: .leading, spacing: isTvOS ? 10 : 0) {
         Button(action: onTap) {
-            HStack(spacing: isTvOS ? 20 : 12) {
-                ZStack {
-                    KFImage(URL(string: episode.fullStillURL ?? ""))
-
-                        .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: isTvOS ? 300 : 120 * iPadScaleSmall, height: isTvOS ? 170 : 68 * iPadScaleSmall)))
-                        .placeholder {
-                            Rectangle()
-                                .fill(Color.white.opacity(0.08))
-                                .overlay(
-                                    Image(systemName: "tv")
-                                        .font(.title2)
-                                        .foregroundColor(.white.opacity(0.7))
-                                )
+            // Model episode card: circled episode number left,
+            // serif title, clock + italic runtime, synopsis
+            // (real overview, ~3 lines), circular glass play
+            // button right. Downloaded/watched marks preserved.
+            HStack(alignment: .top, spacing: isTvOS ? 24 : 16) {
+                ZStack(alignment: .topTrailing) {
+                    Text("\(episode.episodeNumber)")
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 34 : 22))
+                        .fontWeight(.bold)
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                        .frame(width: isTvOS ? 84 : 56, height: isTvOS ? 84 : 56)
+                        .background {
+                            LunaLiquidGlassSurface(
+                                shape: Circle(),
+                                tint: Color.clear,
+                                interactive: false
+                            )
                         }
-                        .resizable()
-                        .aspectRatio(16/9, contentMode: .fill)
-                        .frame(width: isTvOS ? 300 : 120 * iPadScaleSmall, height: isTvOS ? 170 : 68 * iPadScaleSmall)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(
-                            // Same gold lining as Stills/Trailers.
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 1)
-                        )
-
-                    if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
-                        VStack {
-                            Spacer()
-                            ProgressView(value: progressValue)
-                                .progressViewStyle(LinearProgressViewStyle(tint: .accentColor))
-                                .frame(height: 3)
-                                .padding(.horizontal, 4)
-                                .padding(.bottom, 4)
-                        }
-                        .frame(width: isTvOS ? 300 : 120 * iPadScaleSmall, height: isTvOS ? 170 : 68 * iPadScaleSmall)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    }
-
-                    if isDownloaded || isWatched {
-                        HStack {
-                            if isDownloaded {
-                                VStack {
-                                    Image(systemName: "arrow.down.circle.fill")
-                                        .foregroundColor(.green)
-                                        .shadow(radius: 2)
-                                    Spacer()
-                                }
-                            }
-                            Spacer()
-                            if isWatched {
-                                VStack {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.blue)
-                                        .shadow(radius: 2)
-                                    Spacer()
-                                }
-                            }
-                        }
-                        .padding(6)
+                    if isDownloaded {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.green)
+                            .offset(x: 4, y: -4)
+                    } else if isWatched {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                            .offset(x: 4, y: -4)
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Episode \(episode.episodeNumber)")
-                            .font(isTvOS ? .system(size: 24) : .caption)
-                            .foregroundColor(.secondary)
+                    if !displayEpisodeTitle.isEmpty {
+                        Text(displayEpisodeTitle)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 30 : 19))
                             .fontWeight(.medium)
-
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                    }
+                    HStack(spacing: 8) {
+                        if let runtime = episode.runtime, runtime > 0 {
+                            HStack(spacing: 4) {
+                                Image(systemName: "clock")
+                                    .font(.system(size: isTvOS ? 18 : 12))
+                                Text(episode.runtimeFormatted)
+                                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 22 : 14))
+                                    .italic()
+                            }
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.92))
+                        }
                         dubLanguageBadges
-
                         if showsClassificationBadge {
                             fillerBadge
                         }
+                    }
+                    synopsisText(size: isTvOS ? 20 : 14, lineLimit: 3)
+                    if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
+                        ProgressView(value: progressValue)
+                            .progressViewStyle(LinearProgressViewStyle(tint: KitsuneVisualTheme.kitsune.accent))
+                            .frame(height: 3)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Spacer()
-
-                        HStack {
-                            HStack(spacing: 2) {
-
-                                if let runtime = episode.runtime, runtime > 0 {
-                                    Text(episode.runtimeFormatted)
-                                        .font(isTvOS ? .system(size: 24) : .caption2)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                        // Clear real liquid glass + gold lining,
-                        // matching the episode card; no tint fill.
-                        .lunaLiquidGlass(
-                            in: Capsule(style: .continuous),
+                Image(systemName: "play.fill")
+                    .font(.system(size: isTvOS ? 22 : 15, weight: .bold))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                    .offset(x: 1)
+                    .frame(width: isTvOS ? 72 : 50, height: isTvOS ? 72 : 50)
+                    .background {
+                        LunaLiquidGlassSurface(
+                            shape: Circle(),
                             tint: Color.clear,
-                            fallbackMaterial: .ultraThinMaterial,
-                            interactive: false,
-                            realGlass: true
+                            interactive: true
                         )
                     }
-
-                    if !displayEpisodeTitle.isEmpty {
-                        Text(displayEpisodeTitle)
-                            .font(!isTvOS ? KitsuneVisualTheme.kitsune.headingFont(size: 17) : (isTvOS ? .system(size: 29) : .subheadline))
-                            .fontWeight(isTvOS ? .semibold : .medium)
-                            .lineLimit(2)
-                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                    }
-
-                }
-
-                if !isTvOS {
-                    Spacer(minLength: 0)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                        .frame(width: 44, height: 44)
-                        .background {
-                            LunaLiquidGlassSurface(shape: Circle(), tint: Color.clear, interactive: true)
-                        }
-                        .accessibilityHidden(true)
-                }
+                    .accessibilityHidden(true)
             }
-            .padding(isTvOS ? 20 : 12)
+            .padding(isTvOS ? 24 : 18)
             // Real liquid glass, clear/uncoloured: no tint fill
             // over artwork or text, background stays visible
             // through the glass, gold lining is the surface's own

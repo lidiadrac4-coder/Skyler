@@ -61,7 +61,7 @@ struct StarRatingView: View {
         Button {
             isExpanded = true
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 Image(systemName: currentRating > 0 ? "star.fill" : "star")
                     .font(.system(size: buttonDiameter * 0.4, weight: .semibold))
                     .foregroundColor(KitsuneVisualTheme.kitsune.accent)
@@ -69,10 +69,15 @@ struct StarRatingView: View {
                     .background { ratingButtonBackground }
                     .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.30), radius: 8, y: 2)
                 if showsButtonLabel {
+                    // Matches the other model action-orb labels,
+                    // including the compact five-orb phone row.
                     Text("Rating")
-                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: buttonDiameter >= 80 ? 20 : (buttonDiameter >= 60 ? 12 : 11)))
+                        .tracking(buttonDiameter >= 60 ? 1.2 : 0.6)
                         .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .frame(width: buttonDiameter < 60 ? 64 : nil)
                 }
             }
             .contentShape(Rectangle())
@@ -110,16 +115,18 @@ struct StarRatingView: View {
     private var ratingButtonBackground: some View {
         // Real interactive liquid glass: the gold lining is part of
         // the glass shape, so it morphs with the button under a finger.
+        // Dark-glass orb matching the other detail action orbs
+        // (2027-01-01 redesign); gold lining from the surface.
         if let buttonCornerRadius {
             LunaLiquidGlassSurface(
                 shape: RoundedRectangle(cornerRadius: buttonCornerRadius, style: .continuous),
-                tint: Color.clear,
+                tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
                 interactive: true
             )
         } else {
             LunaLiquidGlassSurface(
                 shape: Circle(),
-                tint: Color.clear,
+                tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
                 interactive: true
             )
         }
