@@ -59,10 +59,87 @@ enum AVPlayerMediaSelectionAdapter {
               let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
               !Task.isCancelled,
               isStillCurrent(),
-              let option = preferredOption(in: group, preferredLanguage: preferredLanguage) else {
+              let option = preferredAudioOption(in: group, preferredLanguage: preferredLanguage) else {
             return
         }
         item.select(option, in: group)
+    }
+
+    /// Language stays primary; among renditions matching the
+    /// preferred language, prefer Dolby Atmos (E-AC-3 JOC), then
+    /// E-AC-3, so an Atmos rendition is not passed over for a
+    /// stereo AAC rendition of the same language. AVPlayer then
+    /// renders the Atmos/spatial audio itself.
+    private static func preferredAudioOption(
+        in group: AVMediaSelectionGroup,
+        preferredLanguage: String
+    ) -> AVMediaSelectionOption? {
+        let descriptors = group.options.map {
+            PlaybackLanguageSelectionPolicy.Option(
+                languageTag: $0.extendedLanguageTag ?? $0.locale?.identifier,
+                displayName: $0.displayName
+            )
+        }
+        let languageMatches = descriptors.indices.filter { index in
+            PlaybackLanguageSelectionPolicy.preferredIndex(
+                in: [descriptors[index]],
+                preferredLanguage: preferredLanguage
+            ) != nil
+        }
+        guard !languageMatches.isEmpty else {
+            return preferredOption(in: group, preferredLanguage: preferredLanguage)
+        }
+        let exactMatches = languageMatches.filter {
+            PlaybackMediaSelectionIntent.normalizedLanguage(descriptors[$0].languageTag)
+                == PlaybackMediaSelectionIntent.normalizedLanguage(preferredLanguage)
+        }
+        let ranked = exactMatches.isEmpty ? languageMatches : exactMatches
+        func qualityRank(_ option: AVMediaSelectionOption) -> Int {
+            if isDolbyAtmos(option) { return 5 }
+            let codec = mediaSubtype(of: option)
+            if ["ec-3", "eac3"].contains(codec) { return 4 }
+            if codec == "ac-3" { return 3 }
+            return 1
+        }
+        guard let bestIndex = ranked.max(by: {
+            qualityRank(group.options[$0]) < qualityRank(group.options[$1])
+        }) else { return nil }
+        return group.options[bestIndex]
+    }
+
+    static func mediaSubtype(of option: AVMediaSelectionOption) -> String {
+        option.mediaSubTypes.first.flatMap { value -> String? in
+            let code = value.uint32Value
+            let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
+            return String(bytes: bytes, encoding: .ascii)?.lowercased()
+        } ?? ""
+    }
+
+    /// Dolby Atmos only from real evidence: the ec+3 JOC codec,
+    /// or a JOC/ATMOS marker in the rendition's property list
+    /// (HLS CHANNELS=".../JOC" when AVFoundation exposes it).
+    /// Plain E-AC-3 without JOC is not Atmos.
+    static func isDolbyAtmos(_ option: AVMediaSelectionOption) -> Bool {
+        if mediaSubtype(of: option) == "ec+3" { return true }
+        guard ["ec-3", "eac3"].contains(mediaSubtype(of: option)) else { return false }
+        return propertyListIndicatesJOC(option.propertyList)
+    }
+
+    private static func propertyListIndicatesJOC(_ value: Any?) -> Bool {
+        switch value {
+        case let text as String:
+            let upper = text.uppercased()
+            return upper.contains("/JOC") || upper == "JOC" || upper.contains("ATMOS")
+        case let dictionary as [AnyHashable: Any]:
+            return dictionary.contains { key, nested in
+                propertyListIndicatesJOC(String(describing: key))
+                    || propertyListIndicatesJOC(nested)
+            }
+        case let array as [Any]:
+            return array.contains { propertyListIndicatesJOC($0) }
+        default:
+            return false
+        }
     }
 
     private static func preferredOption(

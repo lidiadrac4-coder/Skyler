@@ -97,7 +97,11 @@ private struct DownloadedContentBanner: View {
         }
         .aspectRatio(UnifiedPosterGridLayout.aspectRatio, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+        // Silver lining, identical to Browse/Library posters
+        // (same gradient, 1.2pt width, 14pt radius); size unchanged.
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
         .accessibilityLabel(title)
         .task(id: "\(tmdbId)-\(isMovie)") {
             // Do not display the stored poster URL unless its title language and
@@ -803,10 +807,11 @@ struct DownloadsView: View {
             .aspectRatio(2/3, contentMode: .fill)
             .frame(width: size.width * iPadScaleSmall, height: size.width * 1.5 * iPadScaleSmall)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            )
+            // Silver lining, same gradient/width as Browse/Library
+            // posters; corner radius matches this poster's clip.
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
     }
 
     private struct ShowGroup: Identifiable {

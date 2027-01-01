@@ -912,6 +912,14 @@ final class MPVNativeRenderer: PlayerRenderer {
         let sourceTitle: String
         let lang: String
         let codec: String
+        /// FFmpeg codec profile string from track-list, e.g.
+        /// "Dolby Digital Plus + Dolby Atmos" for E-AC-3 JOC.
+        let codecProfile: String
+        /// MPV track-list `dolby-vision-profile`/`-level` (mpv
+        /// >= 0.39, from the demuxed DV configuration record);
+        /// 0 when the track carries no Dolby Vision config.
+        let dolbyVisionProfile: Int
+        let dolbyVisionLevel: Int
         let external: Bool
         let defaultTrack: Bool
         let forced: Bool
@@ -950,6 +958,8 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var lastKnownOverlayHardwareDecoder: String?
     private var lastKnownOverlayRangeText: String?
     private var lastKnownOverlayIsHDR = false
+    private var lastKnownOverlayDolbyVisionProfile: Int?
+    private var lastKnownOverlayBitDepth: Int?
     private var cachedDuration: Double = 0
     private var cachedPosition: Double = 0
     private var isPaused = true
@@ -1268,6 +1278,8 @@ final class MPVNativeRenderer: PlayerRenderer {
         lastKnownOverlayHardwareDecoder = nil
         lastKnownOverlayRangeText = nil
         lastKnownOverlayIsHDR = false
+        lastKnownOverlayDolbyVisionProfile = nil
+        lastKnownOverlayBitDepth = nil
         isReadyToSeek = false
         loadGeneration += 1
         playbackEndGeneration = nil
@@ -1350,6 +1362,21 @@ final class MPVNativeRenderer: PlayerRenderer {
     /// video-params/gamma|primaries|sig-peak for HDR, the selected
     /// video track's codec (dvhe/dvh1/... for Dolby Vision) and
     /// hwdec-current. Nothing is fabricated: unknown stays nil/zero.
+    /// Source bit depth from the real pixel format / codec
+    /// profile only (p010/yuv420p10le = 10, "Main 10" = 10,
+    /// yuv420p/nv12 = 8). Unknown formats return nil so the
+    /// overlay shows no bit depth instead of inventing one.
+    private static func bitDepth(pixelFormat: String, codecProfile: String?) -> Int? {
+        let format = pixelFormat.lowercased()
+        if format.contains("p016") || format.contains("16le") || format.contains("16be") { return 16 }
+        if format.contains("p012") || format.contains("12le") || format.contains("12be") { return 12 }
+        if format.contains("p010") || format.contains("10le") || format.contains("10be") { return 10 }
+        if let codecProfile, codecProfile.lowercased().contains("main 10") { return 10 }
+        if ["yuv420p", "yuvj420p", "nv12", "yuv422p", "yuv444p", "bgra", "rgba", "gray"]
+            .contains(where: { format == $0 || format.hasPrefix($0 + "_") }) { return 8 }
+        return nil
+    }
+
     func currentPlaybackDiagnostics() -> MetalPlaybackDiagnostics? {
         guard let handle = mpv else { return nil }
         func intProperty(_ names: [String]) -> Int64 {
@@ -1413,24 +1440,54 @@ final class MPVNativeRenderer: PlayerRenderer {
                 || gamma.contains("pq") || gamma.contains("2084") || gamma.contains("hlg")
                 || primaries.contains("2020")
             lastKnownOverlayIsHDR = isHDR
-            lastKnownOverlayRangeText = isHDR ? (gamma.contains("hlg") ? "HDR HLG" : "HDR PQ") : "SDR"
+            // Distinguish HLG from PQ/HDR10; unknown stays unknown
+            // (em dash below) instead of a fabricated "SDR".
+            if gamma.contains("hlg") {
+                lastKnownOverlayRangeText = "HDR HLG"
+            } else if gamma.contains("pq") || gamma.contains("2084") {
+                lastKnownOverlayRangeText = primaries.contains("2020") ? "HDR10" : "HDR PQ"
+            } else {
+                lastKnownOverlayRangeText = isHDR ? "HDR" : "SDR"
+            }
         }
         let pixelFormat = (getStringProperty(handle: handle, name: "video-params/pixelformat") ?? "").lowercased()
+        if let bitDepth = Self.bitDepth(pixelFormat: pixelFormat, codecProfile: videoTrack?.codecProfile) {
+            lastKnownOverlayBitDepth = bitDepth
+        }
+        // Dolby Vision from the selected video track's real DV
+        // configuration (track-list dolby-vision-profile, profiles
+        // 5/7/8 included) or a DV fourCC. Plain HEVC with neither
+        // is honestly "not detected"; no track data yet is unknown.
+        let dolbyVisionProfile = [videoTrack?.dolbyVisionProfile ?? 0,
+                                  tracks.first(where: { $0.type == "video" && $0.dolbyVisionProfile > 0 })?.dolbyVisionProfile ?? 0]
+            .max() ?? 0
+        if dolbyVisionProfile > 0 {
+            lastKnownOverlayDolbyVisionProfile = dolbyVisionProfile
+        }
+        let hasDolbyVision: Bool?
+        if lastKnownOverlayDolbyVisionProfile != nil
+            || MPVDolbyVisionDetectionPolicy.codecIndicatesDolbyVision(lastKnownOverlayCodec) {
+            hasDolbyVision = true
+        } else if videoTrack != nil || lastKnownOverlayCodec != nil {
+            hasDolbyVision = false
+        } else {
+            hasDolbyVision = nil
+        }
 
         return MetalPlaybackDiagnostics(
             sourceSize: lastKnownOverlaySize,
             framesPerSecond: lastKnownOverlayFPS,
             renderSize: lastKnownOverlaySize,
             isHDR: lastKnownOverlayIsHDR,
-            dynamicRangeText: lastKnownOverlayRangeText ?? "SDR",
+            dynamicRangeText: lastKnownOverlayRangeText ?? "\u{2014}",
             videoCodec: lastKnownOverlayCodec,
-            videoHasDolbyVisionRPU: nil,
-            highBitDepthActive: lastKnownOverlayIsHDR
-                || pixelFormat.contains("10") || pixelFormat.contains("12")
-                || pixelFormat.contains("16"),
+            videoHasDolbyVisionRPU: hasDolbyVision,
+            highBitDepthActive: (lastKnownOverlayBitDepth ?? 8) > 8,
             subtitleCodec: tracks.first(where: { $0.type == "sub" && $0.selected })?.codec,
             hardwareDecoder: lastKnownOverlayHardwareDecoder,
-            pictureInPictureBackingText: "Software"
+            pictureInPictureBackingText: "Software",
+            dolbyVisionProfile: lastKnownOverlayDolbyVisionProfile,
+            bitDepth: lastKnownOverlayBitDepth
         )
     }
 
@@ -2336,7 +2393,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     private func ensureAudioSessionActive() {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .moviePlayback)
+            try session.setCategory(.playback, mode: .moviePlayback, routeSharingPolicy: .longFormAudio)
             try session.setActive(true)
             lunaApplyPreferredOutputChannels(log: { [weak self] in self?.logMPV($0) })
             LunaAudioRouteWatcher.shared.ensureInstalled()
@@ -2629,6 +2686,9 @@ final class MPVNativeRenderer: PlayerRenderer {
             var title = ""
             var lang = ""
             var codec = ""
+            var codecProfile = ""
+            var dolbyVisionProfile = 0
+            var dolbyVisionLevel = 0
             var audioChannelLayout = ""
             var audioChannelCount = 0
             var external = false
@@ -2661,6 +2721,22 @@ final class MPVNativeRenderer: PlayerRenderer {
                 case "codec":
                     if value.format == MPV_FORMAT_STRING, let cString = value.u.string {
                         codec = String(cString: cString)
+                    }
+                case "codec-profile":
+                    if value.format == MPV_FORMAT_STRING, let cString = value.u.string {
+                        codecProfile = String(cString: cString)
+                    }
+                case "dolby-vision-profile":
+                    if value.format == MPV_FORMAT_INT64 {
+                        dolbyVisionProfile = Int(clamping: value.u.int64)
+                    } else if value.format == MPV_FORMAT_STRING, let cString = value.u.string {
+                        dolbyVisionProfile = Int(String(cString: cString)) ?? 0
+                    }
+                case "dolby-vision-level":
+                    if value.format == MPV_FORMAT_INT64 {
+                        dolbyVisionLevel = Int(clamping: value.u.int64)
+                    } else if value.format == MPV_FORMAT_STRING, let cString = value.u.string {
+                        dolbyVisionLevel = Int(String(cString: cString)) ?? 0
                     }
                 case "demux-channels":
                     if value.format == MPV_FORMAT_STRING, let cString = value.u.string {
@@ -2697,13 +2773,17 @@ final class MPVNativeRenderer: PlayerRenderer {
                 type: type,
                 title: type == "audio" ? PlaybackAudioTrackLabel.title(
                     id: id, title: title, language: lang, codec: codec,
-                    channelLayout: audioChannelLayout, channelCount: audioChannelCount
+                    channelLayout: audioChannelLayout, channelCount: audioChannelCount,
+                    codecProfile: codecProfile
                 ) : type == "sub" ? PlaybackSubtitleTrackLabel.title(
                     id: id, title: title, language: lang, isForced: forced, isExternal: external
                 ) : displayTitle(title: title, lang: lang, fallbackId: id),
                 sourceTitle: title,
                 lang: lang,
                 codec: codec,
+                codecProfile: codecProfile,
+                dolbyVisionProfile: dolbyVisionProfile,
+                dolbyVisionLevel: dolbyVisionLevel,
                 external: external,
                 defaultTrack: defaultTrack,
                 forced: forced,
@@ -3037,6 +3117,15 @@ struct MetalPlaybackDiagnostics {
     let hardwareDecoder: String?
 
     let pictureInPictureBackingText: String
+
+    /// Real Dolby Vision profile (5/7/8...) when the renderer
+    /// exposes it; nil when unknown. Compatibility ID is only set
+    /// when parsed from a dvcC/dvvC box, so "8.1" is never guessed.
+    var dolbyVisionProfile: Int? = nil
+    var dolbyVisionCompatibilityID: Int? = nil
+    /// Real source bit depth (8/10/12) when known; nil otherwise.
+    /// The overlay must not claim "16-bit" for a 10-bit source.
+    var bitDepth: Int? = nil
 }
 
 #if LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
@@ -4303,7 +4392,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
             lastKnownOverlayRangeText = isHDR ? (transfer.contains("hlg") ? "HDR HLG" : "HDR PQ") : "SDR"
         }
         let isHDR = lastKnownOverlayIsHDR
-        let rangeText = lastKnownOverlayRangeText ?? "SDR"
+        let rangeText = lastKnownOverlayRangeText ?? "\u{2014}"
         let pixelFormat = d.videoPixelFormat.lowercased()
         let highBitDepth = isHDR
             || pixelFormat.contains("10")
@@ -5396,7 +5485,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private func ensureAudioSessionActive() {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .moviePlayback)
+            try session.setCategory(.playback, mode: .moviePlayback, routeSharingPolicy: .longFormAudio)
             try session.setActive(true)
             lunaApplyPreferredOutputChannels(log: { Logger.shared.log("[MPVGPUPlayerBridge] \($0)", type: "MPV") })
             LunaAudioRouteWatcher.shared.ensureInstalled()
@@ -6250,7 +6339,7 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
             framesPerSecond: measuredOverlayFPS,
             renderSize: lastKnownOverlayFrameSize,
             isHDR: lastKnownOverlayIsHDR,
-            dynamicRangeText: lastKnownOverlayRangeText ?? "SDR",
+            dynamicRangeText: lastKnownOverlayRangeText ?? "\u{2014}",
             videoCodec: nil,
             videoHasDolbyVisionRPU: nil,
             highBitDepthActive: diag.highBitDepthRenderingActive,

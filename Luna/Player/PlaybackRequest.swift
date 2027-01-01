@@ -100,7 +100,17 @@ struct MPVDolbyPlaybackSettings {
             "audio-spdif": passthroughCodecs,
             "audio-channels": surroundEnabled ? "auto" : "stereo"
         ]
-        if !visionEnabled {
+        if visionEnabled {
+            // Keep the HDR/Dolby Vision pipeline intact: no format
+            // filter stripping DV metadata (that is only added when
+            // the user disables Dolby Vision), no forced SDR target,
+            // and real peak detection so PQ/HLG/DV base layers are
+            // tone-mapped from their actual metadata instead of a
+            // fixed SDR curve. Rendering limits of the OpenGL
+            // renderer itself are documented at the overlay.
+            values["tone-mapping"] = "auto"
+            values["hdr-compute-peak"] = "yes"
+        } else {
             values["vf"] = videoFilterChain
         }
         return values
@@ -129,7 +139,8 @@ enum PlaybackAudioTrackLabel {
         language: String,
         codec: String = "",
         channelLayout: String = "",
-        channelCount: Int = 0
+        channelCount: Int = 0,
+        codecProfile: String = ""
     ) -> String {
         let suppliedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let placeholder = suppliedTitle.isEmpty
@@ -146,7 +157,7 @@ enum PlaybackAudioTrackLabel {
         }
         if parts.isEmpty { parts.append("Audio \(id)") }
 
-        let codecName = codecName(codec)
+        let codecName = codecName(codec, codecProfile: codecProfile)
         if !codecName.isEmpty,
            !containsTerm(codecName, in: suppliedTitle),
            !containsTerm(codec, in: suppliedTitle) {
@@ -176,7 +187,23 @@ enum PlaybackAudioTrackLabel {
             ?? normalized.uppercased()
     }
 
-    private static func codecName(_ codec: String) -> String {
+    /// Dolby Atmos only from real object-audio evidence: FFmpeg's
+    /// codec profile for an E-AC-3/TrueHD stream with the Atmos
+    /// object layer ("Dolby Digital Plus + Dolby Atmos"), the
+    /// ec+3 JOC fourCC, or an explicit JOC marker. A plain E-AC-3
+    /// track stays "E-AC-3" — never labelled Atmos from its title.
+    static func isDolbyAtmos(codec: String, codecProfile: String) -> Bool {
+        let normalizedCodec = codec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedProfile = codecProfile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalizedCodec == "ec+3" { return true }
+        guard ["eac3", "e-ac3", "ec-3", "truehd"].contains(normalizedCodec) else { return false }
+        return normalizedProfile.contains("atmos") || normalizedProfile.contains("joc")
+    }
+
+    private static func codecName(_ codec: String, codecProfile: String = "") -> String {
+        if isDolbyAtmos(codec: codec, codecProfile: codecProfile) {
+            return "Dolby Atmos"
+        }
         let normalized = codec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch normalized {
         case "", "unknown", "und": return ""
@@ -1188,5 +1215,26 @@ enum MPVDolbyVisionDetectionPolicy {
     static func status(bitstreamHasDolbyVisionRPU: Bool?) -> MPVDolbyVisionDetectionStatus {
         guard let bitstreamHasDolbyVisionRPU else { return .unavailable }
         return bitstreamHasDolbyVisionRPU ? .detected : .notDetected
+    }
+
+    /// Dolby Vision fourCCs (dvhe/dvh1 = HEVC, dvav/dva1 = AV1).
+    /// A plain hevc/hvc1 codec is not Dolby Vision evidence.
+    static func codecIndicatesDolbyVision(_ codec: String?) -> Bool {
+        let normalized = (codec ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard !normalized.isEmpty else { return false }
+        return ["dvhe", "dvh1", "dvav", "dva1"].contains(where: { normalized.contains($0) })
+    }
+
+    /// "Profile 8.1" only when the compatibility ID was really
+    /// parsed (dvcC/dvvC); a bare profile number from MPV's
+    /// track-list is shown as "Profile 8", never guessed into 8.1.
+    static func profileLabel(profile: Int?, compatibilityID: Int?) -> String? {
+        guard let profile, profile > 0 else { return nil }
+        if profile == 8, let compatibilityID, [1, 2, 4].contains(compatibilityID) {
+            return "Profile 8.\(compatibilityID)"
+        }
+        return "Profile \(profile)"
     }
 }

@@ -145,9 +145,13 @@ struct DownloadedShowDetailView: View {
                 .aspectRatio(2/3, contentMode: .fill)
                 .frame(width: 120 * iPadScaleSmall, height: 180 * iPadScaleSmall)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                // Silver lining, same gradient/width as Browse/Library
+                // posters; corner radius matches this poster's clip
+                // and the poster size is unchanged.
                 .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.65), lineWidth: 0.9)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(LinearGradient(
+                        colors: [Color.white.opacity(0.95), Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75), Color.white.opacity(0.55)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
                         .allowsHitTesting(false)
                 }
                 .shadow(radius: 8)
@@ -177,17 +181,6 @@ struct DownloadedShowDetailView: View {
                     .lineLimit(3)
                     .accessibilityAddTraits(.isHeader)
 
-                let totalEps = seasons.reduce(0) { $0 + $1.episodes.count }
-                let totalSeasons = seasons.count
-
-                Text("\(totalSeasons) season\(totalSeasons == 1 ? "" : "s") • \(totalEps) episode\(totalEps == 1 ? "" : "s")")
-                    .font(KitsuneVisualTheme.kitsune.descriptionFont)
-                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
-
-                let totalSize = seasons.flatMap(\.episodes).reduce(Int64(0)) { $0 + $1.totalBytes }
-                Text(DownloadByteCountFormatter.string(fromByteCount: totalSize))
-                    .font(.caption)
-                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
 
             }
 

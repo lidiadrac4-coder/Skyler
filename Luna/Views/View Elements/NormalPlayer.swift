@@ -248,7 +248,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private var activeProfileWillChangeCancellable: AnyCancellable?
     private var reportedAbandonedProfileWrites: Set<String> = []
     private var isHandingOffPlaybackEngine = false
-    private var pendingPlaybackFailureAlert: UIAlertController?
+    private var pendingPlaybackFailureAlert: PandoraPlaybackFailureViewController?
     private weak var playerInterfaceWindowScene: UIWindowScene?
     private let playerInterfaceCoverageIdentifier = UUID().uuidString
     var isCoordinatorEngineFallback = false
@@ -379,6 +379,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
            ) {
             headerProxyURL = proxyURL
             let item = AVPlayerItem(asset: AVURLAsset(url: proxyURL))
+            Self.configureDolbyPlayback(item)
             item.textStyleRules = PlayerSubtitleAppearance().avTextStyleRules
             if let player {
                 player.replaceCurrentItem(with: item)
@@ -394,12 +395,22 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
 #endif
         let backedItem = AVPlayerResourceLoader.makeItem(url: url, headers: headers)
         resourceLoader = backedItem.loader
+        Self.configureDolbyPlayback(backedItem.item)
         backedItem.item.textStyleRules = PlayerSubtitleAppearance().avTextStyleRules
         if let player {
             player.replaceCurrentItem(with: backedItem.item)
         } else {
             player = makeAVPlayer(item: backedItem.item)
         }
+    }
+
+    /// AVPlayer is the path that can really render Dolby Vision
+    /// (profile 5/8 HLS/MP4/MOV) and Dolby Atmos: keep per-frame
+    /// HDR/DV display metadata applied and allow mono/stereo +
+    /// multichannel spatialization (never disable spatial audio).
+    static func configureDolbyPlayback(_ item: AVPlayerItem) {
+        item.appliesPerFrameHDRDisplayMetadata = true
+        item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
     }
 
     private func makeAVPlayer(item: AVPlayerItem) -> AVPlayer {
@@ -1612,41 +1623,36 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     }
 
     private func showCoordinatorFallbackFailureAlert(_ report: PlaybackFailureReport) {
-        let alert = UIAlertController(
-            title: "Playback Failed in Both Players",
-            message: "AVPlayer could not start this stream after Molten failed. \(report.message)",
-            preferredStyle: .alert
+        // Both players failed. Same short card: Retry retries this
+        // stream; Cancel closes, handing the failure back to Auto
+        // Mode (another source) when that callback is armed.
+        let failure = PandoraPlaybackFailureViewController(
+            logDetail: report.message,
+            onRetry: { [weak self] in self?.retryPlaybackAfterFailure() },
+            onCancel: { [weak self] in
+                guard let self else { return }
+                if self.onPlaybackStartupFailure != nil {
+                    self.dismissAndReportPlaybackFailure(report)
+                } else {
+                    self.closeAVPlayer()
+                }
+            }
         )
-        alert.addAction(UIAlertAction(title: "Retry AVPlayer", style: .default) { [weak self] _ in
-            self?.retryPlaybackAfterFailure()
-        })
-        if onPlaybackStartupFailure != nil {
-            alert.addAction(UIAlertAction(title: "Try Another Source", style: .default) { [weak self] _ in
-                self?.dismissAndReportPlaybackFailure(report)
-            })
-        }
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
-            self?.closeAVPlayer()
-        })
-        presentPlaybackFailureAlert(alert)
+        presentPlaybackFailureAlert(failure)
     }
 
     private func showManualPlaybackFailureAlert(_ report: PlaybackFailureReport) {
-        let alert = UIAlertController(
-            title: "Playback Failed",
-            message: "\(report.context.sourceName) could not start playback. \(report.message)",
-            preferredStyle: .alert
+        // Only "Playback Failed" + Cancel/Retry is shown; the raw
+        // message (which can contain the stream URL) is logged only.
+        let failure = PandoraPlaybackFailureViewController(
+            logDetail: report.message,
+            onRetry: { [weak self] in self?.retryPlaybackAfterFailure() },
+            onCancel: { [weak self] in self?.closeAVPlayer() }
         )
-        alert.addAction(UIAlertAction(title: "Retry", style: .default) { [weak self] _ in
-            self?.retryPlaybackAfterFailure()
-        })
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
-            self?.closeAVPlayer()
-        })
-        presentPlaybackFailureAlert(alert)
+        presentPlaybackFailureAlert(failure)
     }
 
-    private func presentPlaybackFailureAlert(_ alert: UIAlertController) {
+    private func presentPlaybackFailureAlert(_ alert: PandoraPlaybackFailureViewController) {
         guard !hasFinalizedPlaybackSession,
               !isBeingDismissed else { return }
         guard viewIfLoaded?.window != nil else {
@@ -1927,30 +1933,32 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
             handlePlaybackStartupFailure(message, isSourceFailure: true)
             return
         }
-        let alert = UIAlertController(
-            title: "Playback Stopped",
-            message: message,
-            preferredStyle: .alert
+        // Runtime failure after playback started: same short card.
+        // Retry first tries the other player when that handoff is
+        // armed (the previous "Try Other Player" path), otherwise
+        // it retries this stream in AVPlayer; Cancel closes.
+        let failure = PandoraPlaybackFailureViewController(
+            logDetail: message,
+            onRetry: { [weak self] in
+                guard let self else { return }
+                if let context = self.effectiveFailureContext(),
+                   let onAutomaticPlaybackFallback = self.onAutomaticPlaybackFallback {
+                    let report = PlaybackFailureReport(
+                        context: context, message: message, isSourceFailure: false
+                    )
+                    self.persistCurrentProgressForAccountBoundary()
+                    ProgressManager.shared.flushPendingSave()
+                    self.onAutomaticPlaybackFallback = nil
+                    self.isHandingOffPlaybackEngine = true
+                    onAutomaticPlaybackFallback(report)
+                } else {
+                    self.retryPlaybackAfterFailure()
+                }
+            },
+            onCancel: { [weak self] in self?.closeAVPlayer() }
         )
-        if let context = effectiveFailureContext(),
-           let onAutomaticPlaybackFallback {
-            let report = PlaybackFailureReport(context: context, message: message, isSourceFailure: false)
-            alert.addAction(UIAlertAction(title: "Try Other Player", style: .default) { [weak self] _ in
-                self?.persistCurrentProgressForAccountBoundary()
-                ProgressManager.shared.flushPendingSave()
-                self?.onAutomaticPlaybackFallback = nil
-                self?.isHandingOffPlaybackEngine = true
-                onAutomaticPlaybackFallback(report)
-            })
-        }
-        alert.addAction(UIAlertAction(title: "Retry", style: .default) { [weak self] _ in
-            self?.retryPlaybackAfterFailure()
-        })
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
-            self?.closeAVPlayer()
-        })
         if presentedViewController == nil {
-            present(alert, animated: true)
+            present(failure, animated: true)
         }
     }
 
@@ -1976,13 +1984,24 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     func setupAudioSession() {
         do {
             let audioSession = AVAudioSession.sharedInstance()
-#if os(iOS)
-            try audioSession.setCategory(.playback, mode: .moviePlayback)
+            // Long-form movie audio: keeps multichannel/Atmos
+            // routing (AirPods spatial, HomePod, HDMI) available
+            // instead of a stereo-only session.
+            try audioSession.setCategory(
+                .playback, mode: .moviePlayback, routeSharingPolicy: .longFormAudio
+            )
+            let surroundEnabled = Settings.shared.mpvSurroundSoundEnabled
+            if #available(iOS 15.0, tvOS 15.0, *),
+               audioSession.supportsMultichannelContent != surroundEnabled {
+                try? audioSession.setSupportsMultichannelContent(surroundEnabled)
+            }
+            let maximumChannels = audioSession.maximumOutputNumberOfChannels
+            if let desiredChannels = PlaybackAudioOutputPolicy.preferredChannelCount(
+                maximum: maximumChannels, surroundEnabled: surroundEnabled
+            ), desiredChannels != audioSession.preferredOutputNumberOfChannels {
+                try? audioSession.setPreferredOutputNumberOfChannels(desiredChannels)
+            }
             try audioSession.setActive(true)
-#elseif os(tvOS)
-            try audioSession.setCategory(.playback, mode: .moviePlayback)
-            try audioSession.setActive(true)
-#endif
         } catch {
             Logger.shared.log("Failed to set up AVAudioSession: \(error)")
         }
@@ -3380,6 +3399,11 @@ private final class IOSAVPlayerMediaControlsController {
     private var performanceFrameRate: Float = 0
     private var performanceNaturalSize: CGSize = .zero
     private var performanceHasDolbyVision: Bool?
+    private var performanceDolbyVisionProfile: Int?
+    private var performanceDolbyVisionCompatibilityID: Int?
+    private var performanceRangeText: String?
+    private var performanceCodecName: String?
+    private var performanceBitDepth: Int?
     private var performanceTrackLoadInFlight = false
     var performanceStreamName: String?
     private var lastCPUProcessTime: TimeInterval?
@@ -4396,18 +4420,16 @@ private final class IOSAVPlayerMediaControlsController {
     private func loadPerformanceTrackInfoIfNeeded() {
         guard let item = player?.currentItem,
               !performanceTrackLoadInFlight else { return }
-        if performanceTrackItem === item,
-           performanceFrameRate > 0,
-           performanceHasDolbyVision != nil,
-           performanceNaturalSize.width > 0,
-           performanceNaturalSize.height > 0 {
-            return
-        }
         if performanceTrackItem !== item {
             performanceTrackItem = item
             performanceFrameRate = 0
             performanceNaturalSize = .zero
             performanceHasDolbyVision = nil
+            performanceDolbyVisionProfile = nil
+            performanceDolbyVisionCompatibilityID = nil
+            performanceRangeText = nil
+            performanceCodecName = nil
+            performanceBitDepth = nil
         }
         // Synchronous scan first: once the item's tracks exist this
         // usually resolves FPS/Dolby Vision immediately, without
@@ -4455,8 +4477,9 @@ private final class IOSAVPlayerMediaControlsController {
                     self.performanceNaturalSize = size
                 }
                 if !formatDescriptions.isEmpty {
-                    self.performanceHasDolbyVision =
-                        Self.formatDescriptionsIndicateDolbyVision(formatDescriptions)
+                    self.applyPerformanceVideoInfo(
+                        Self.performanceVideoInfo(from: formatDescriptions)
+                    )
                 }
             }
             if self.performanceFrameRate <= 0 {
@@ -4468,10 +4491,10 @@ private final class IOSAVPlayerMediaControlsController {
                     self.performanceFrameRate = Float(1.0 / minDuration.seconds)
                 }
             }
-            if self.performanceHasDolbyVision == nil,
-               !track.formatDescriptions.isEmpty {
-                self.performanceHasDolbyVision =
-                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
+            if !track.formatDescriptions.isEmpty {
+                self.applyPerformanceVideoInfo(
+                    Self.performanceVideoInfo(from: track.formatDescriptions)
+                )
             }
             if self.isPerformanceOverlayShown {
                 self.performanceLabel.attributedText = self.performanceOverlayText()
@@ -4508,9 +4531,10 @@ private final class IOSAVPlayerMediaControlsController {
                     performanceNaturalSize = size
                 }
             }
-            if performanceHasDolbyVision == nil, !track.formatDescriptions.isEmpty {
-                performanceHasDolbyVision =
-                    Self.formatDescriptionsIndicateDolbyVision(track.formatDescriptions)
+            if !track.formatDescriptions.isEmpty {
+                applyPerformanceVideoInfo(
+                    Self.performanceVideoInfo(from: track.formatDescriptions)
+                )
             }
             if performanceFrameRate > 0, performanceHasDolbyVision != nil,
                performanceNaturalSize.width > 0 {
@@ -4519,14 +4543,47 @@ private final class IOSAVPlayerMediaControlsController {
         }
     }
 
-    /// Dolby Vision from the track's real format descriptions:
-    /// dvhe/dvh1/dvav/dva1 fourCCs, or a dvcC/dvvC configuration
-    /// box in the description extensions (some streams keep an
-    /// hevc fourCC and carry Dolby Vision only in the config).
-    /// Never from stream labels.
-    private static func formatDescriptionsIndicateDolbyVision(
-        _ descriptions: [Any]
-    ) -> Bool {
+    /// Real video facts from the track's format descriptions:
+    /// Dolby Vision fourCCs (dvhe/dvh1/dvav/dva1) or a dvcC/dvvC
+    /// configuration box (parsed for profile + compatibility ID,
+    /// so "Profile 8.1" is only shown when really signalled),
+    /// transfer function / primaries for HDR10 vs HLG vs SDR,
+    /// codec fourCC and bits-per-component when exposed. Never
+    /// from stream labels; plain HEVC is not Dolby Vision.
+    private struct PerformanceVideoInfo {
+        var hasDolbyVision = false
+        var dolbyVisionProfile: Int?
+        var dolbyVisionCompatibilityID: Int?
+        var rangeText: String?
+        var isBT2020 = false
+        var codecName: String?
+        var bitDepth: Int?
+    }
+
+    private func applyPerformanceVideoInfo(_ info: PerformanceVideoInfo?) {
+        guard let info else { return }
+        performanceHasDolbyVision = info.hasDolbyVision
+        if info.hasDolbyVision {
+            if let profile = info.dolbyVisionProfile {
+                performanceDolbyVisionProfile = profile
+            }
+            if let compatibilityID = info.dolbyVisionCompatibilityID {
+                performanceDolbyVisionCompatibilityID = compatibilityID
+            }
+        } else {
+            performanceDolbyVisionProfile = nil
+            performanceDolbyVisionCompatibilityID = nil
+        }
+        // Last-known-good retention: a transient read without
+        // colour/codec metadata must not blank real values.
+        if let rangeText = info.rangeText { performanceRangeText = rangeText }
+        if let codecName = info.codecName { performanceCodecName = codecName }
+        if let bitDepth = info.bitDepth { performanceBitDepth = bitDepth }
+    }
+
+    private static func performanceVideoInfo(from descriptions: [Any]) -> PerformanceVideoInfo? {
+        guard !descriptions.isEmpty else { return nil }
+        var info = PerformanceVideoInfo()
         for description in descriptions {
             // AVFoundation only puts CMFormatDescriptions in this
             // array; a conditional cast to a CoreFoundation type is
@@ -4538,38 +4595,78 @@ private final class IOSAVPlayerMediaControlsController {
                 UInt8((subtype >> 8) & 0xff), UInt8(subtype & 0xff)
             ], encoding: .ascii)?.lowercased() ?? ""
             if ["dvhe", "dvh1", "dvav", "dva1"].contains(fourCC) {
-                return true
+                info.hasDolbyVision = true
             }
-            if let extensions = CMFormatDescriptionGetExtensions(description),
-               dictionaryIndicatesDolbyVision(extensions as NSDictionary) {
-                return true
+            if info.codecName == nil {
+                switch fourCC {
+                case "hevc", "hvc1", "hev1", "dvhe", "dvh1": info.codecName = "HEVC"
+                case "avc1", "h264": info.codecName = "H.264"
+                case "av01", "dvav", "dva1": info.codecName = "AV1"
+                case "vp09": info.codecName = "VP9"
+                default: break
+                }
             }
+            guard let extensions = CMFormatDescriptionGetExtensions(description) else { continue }
+            collectPerformanceVideoInfo(from: extensions as NSDictionary, into: &info)
         }
-        return false
+        if info.rangeText == "HDR PQ", info.isBT2020 {
+            info.rangeText = "HDR10"
+        }
+        return info
     }
 
-    private static func dictionaryIndicatesDolbyVision(_ dictionary: NSDictionary) -> Bool {
+    private static func collectPerformanceVideoInfo(
+        from dictionary: NSDictionary,
+        into info: inout PerformanceVideoInfo
+    ) {
         for (key, value) in dictionary {
             let keyText = String(describing: key).lowercased()
-            if keyText == "dvcc" || keyText == "dvvc"
-                || keyText.contains("dolbyvision") || keyText.contains("dolby_vision") {
-                return true
+            if keyText == "dvcc" || keyText == "dvvc" {
+                info.hasDolbyVision = true
+                if let data = value as? Data, data.count >= 5 {
+                    // dvcC/dvvC: version(2 bytes), then
+                    // profile(7 bits)+level(6 bits)+flags, then
+                    // bl_signal_compatibility_id in the high nibble.
+                    let profile = Int(data[2] >> 1)
+                    let compatibilityID = Int(data[4] >> 4)
+                    if profile > 0 { info.dolbyVisionProfile = profile }
+                    info.dolbyVisionCompatibilityID = compatibilityID
+                }
+            } else if keyText.contains("transferfunction") {
+                let transfer = String(describing: value).lowercased()
+                if transfer.contains("hlg") {
+                    info.rangeText = "HDR HLG"
+                } else if transfer.contains("2084") || transfer.contains("pq") {
+                    // Refined to HDR10 below if primaries are BT.2020.
+                    if info.rangeText == nil { info.rangeText = "HDR PQ" }
+                } else if transfer.contains("709") || transfer.contains("srgb")
+                    || transfer.contains("601") || transfer.contains("gamma") {
+                    if info.rangeText == nil { info.rangeText = "SDR" }
+                }
+            } else if keyText.contains("colorprimaries") {
+                let primaries = String(describing: value).lowercased()
+                if primaries.contains("2020") {
+                    info.isBT2020 = true
+                    if info.rangeText == "HDR PQ" { info.rangeText = "HDR10" }
+                }
+            } else if keyText.contains("bitspercomponent") {
+                if let number = value as? NSNumber,
+                   [8, 10, 12, 16].contains(number.intValue) {
+                    info.bitDepth = number.intValue
+                }
             }
-            if let nested = value as? NSDictionary,
-               dictionaryIndicatesDolbyVision(nested) {
-                return true
-            }
-            if let array = value as? NSArray {
+            if let nested = value as? NSDictionary {
+                collectPerformanceVideoInfo(from: nested, into: &info)
+            } else if let array = value as? NSArray {
                 for element in array {
-                    if let nested = element as? NSDictionary,
-                       dictionaryIndicatesDolbyVision(nested) {
-                        return true
+                    if let nested = element as? NSDictionary {
+                        collectPerformanceVideoInfo(from: nested, into: &info)
                     }
                 }
             }
         }
-        return false
     }
+
     private func performanceOverlayText() -> NSAttributedString {
         let item = player?.currentItem
 
@@ -4604,10 +4701,25 @@ private final class IOSAVPlayerMediaControlsController {
         }
         let dolbyText: String
         switch performanceHasDolbyVision {
-        case .some(true): dolbyText = "Detected"
+        case .some(true):
+            if let profileLabel = MPVDolbyVisionDetectionPolicy.profileLabel(
+                profile: performanceDolbyVisionProfile,
+                compatibilityID: performanceDolbyVisionCompatibilityID
+            ) {
+                dolbyText = "Detected (\(profileLabel))"
+            } else {
+                dolbyText = "Detected"
+            }
         case .some(false): dolbyText = "Not detected"
         case .none: dolbyText = "Stream inspection unavailable"
         }
+        // Resolution lives only in the Resolution row; Video carries
+        // range, codec and real bit depth when known.
+        var videoParts: [String] = []
+        if let performanceRangeText { videoParts.append(performanceRangeText) }
+        if let performanceCodecName { videoParts.append(performanceCodecName) }
+        if let performanceBitDepth { videoParts.append("\(performanceBitDepth)-bit") }
+        let videoText = videoParts.isEmpty ? "\u{2014}" : videoParts.joined(separator: "  ")
 
         var rows: [(String, String)] = [
             ("FPS", fpsText),
@@ -4622,6 +4734,7 @@ private final class IOSAVPlayerMediaControlsController {
             rows.append(("Stream", streamName.count > 52
                 ? String(streamName.prefix(51)) + "\u{2026}" : streamName))
         }
+        rows.append(("Video", videoText))
         rows.append(("Dolby Vision", dolbyText))
 
         let text = NSMutableAttributedString()
@@ -4825,7 +4938,9 @@ private final class IOSAVPlayerMediaControlsController {
             id: index + 1,
             title: option.displayName,
             language: option.extendedLanguageTag ?? option.locale?.identifier ?? "",
-            codec: codec
+            codec: codec,
+            codecProfile: AVPlayerMediaSelectionAdapter.isDolbyAtmos(option)
+                ? "Dolby Atmos" : ""
         )
     }
 

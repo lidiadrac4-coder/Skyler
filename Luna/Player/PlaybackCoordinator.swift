@@ -79,6 +79,10 @@ final class PlaybackCoordinator {
            Self.isKnownAVPlayerIncompatibleContainer(request.url) {
             return .mpv
         }
+        if plan.primary == .mpv,
+           Self.shouldPreferAVPlayerForDolbyVision(request: request, effectiveEngine: effectiveEngine) {
+            return .avPlayer
+        }
 #endif
         return plan.primary
     }
@@ -310,6 +314,17 @@ final class PlaybackCoordinator {
                 type: "Player"
             )
             return makeIOSMPVPlayer(for: request)
+        }
+        if plan.primary == .mpv,
+           Self.shouldPreferAVPlayerForDolbyVision(request: request, effectiveEngine: effectiveEngine) {
+            // AVPlayer is the only path here that can really render
+            // Dolby Vision; the OpenGL MPV renderer tone-maps the
+            // base layer and cannot apply the RPU. MPV stays armed
+            // as the startup fallback if AVPlayer cannot play it.
+            Logger.shared.breadcrumb(
+                "PlaybackCoordinator: preferring AVPlayer for Dolby Vision stream \(Self.breadcrumbOrigin(for: request.url))"
+            )
+            return makeIOSAVPlayer(for: request, preStartFallback: .mpv)
         }
         switch plan.primary {
         case .avPlayer:
@@ -918,6 +933,195 @@ final class PlaybackCoordinator {
         ["avi", "flv", "mkv", "mpd", "webm", "wmv"].contains(url.pathExtension.lowercased())
     }
 #endif
+
+    /// Whether this stream should start in AVPlayer because it is
+    /// signalled as Dolby Vision in a container AVPlayer can play
+    /// (HLS/MP4/MOV/M4V). The signal is only a routing hint from
+    /// the stream name / file name — it is never shown as a Dolby
+    /// Vision label, which comes from real track metadata in the
+    /// player. An explicit user choice of MPV is respected, as is
+    /// the SkyStream MPV policy and external-audio MPV requirement.
+    private static func shouldPreferAVPlayerForDolbyVision(
+        request: PlaybackRequest,
+        effectiveEngine: PlaybackEngine
+    ) -> Bool {
+        guard effectiveEngine != .avPlayer,
+              request.launchContext?.sourceKind != .skyStream,
+              !PlaybackExternalAudioTransport.requiresMPV(request.url),
+              request.externalAudioTracks.isEmpty,
+              ["m3u8", "mp4", "mov", "m4v"].contains(request.url.pathExtension.lowercased())
+        else { return false }
+        // Respect an explicit MPV selection; only the default /
+        // automatic choice is rerouted for Dolby Vision.
+        let persistedEngine = ProfileSettingsStore.active.string(forKey: PlaybackEngine.defaultsKey)
+        guard persistedEngine == nil || persistedEngine == PlaybackEngine.automatic.rawValue
+        else { return false }
+        let hintText = [
+            request.launchContext?.streamName ?? "",
+            request.url.lastPathComponent
+        ].joined(separator: " ").lowercased()
+        let tokens = Set(hintText.components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty })
+        if tokens.contains("dvhe") || tokens.contains("dvh1")
+            || tokens.contains("dovi") || tokens.contains("dv") {
+            return true
+        }
+        return hintText.contains("dolby vision") || hintText.contains("dolby-vision")
+    }
+}
+
+/// Pandora playback-failure card, shared by every player surface
+/// (MPV, AVPlayer, TV). It deliberately shows only "Playback
+/// Failed" with Cancel / Retry: the raw stream URL and error text
+/// are never shown to the user (they can carry signed URLs and
+/// tokens); the detail goes to the logger only, which is gated by
+/// the user's logger setting and redacts URLs. Presented
+/// over-full-screen from the player itself, so it works when the
+/// player is topmost and survives rotation (centred card, safe-area
+/// constraints, no orientation override).
+@MainActor
+final class PandoraPlaybackFailureViewController: UIViewController {
+    private let onRetry: () -> Void
+    private let onCancel: () -> Void
+    private var didChooseAction = false
+    private let retryButton = UIButton(type: .system)
+    private let cancelButton = UIButton(type: .system)
+
+    init(
+        logDetail: String?,
+        onRetry: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.onRetry = onRetry
+        self.onCancel = onCancel
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
+        isModalInPresentation = true
+        if let logDetail, !logDetail.isEmpty {
+            // Logger.log is a no-op when the logger is disabled and
+            // redacts URLs/tokens when it is enabled.
+            Logger.shared.log("Playback failed: \(logDetail)", type: "Player")
+        }
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        [retryButton]
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+
+        let gold = UIColor(red: 0.85, green: 0.69, blue: 0.42, alpha: 1.0)
+        let cream = UIColor(red: 0.98, green: 0.94, blue: 0.86, alpha: 1.0)
+        let indigo = UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 1.0)
+
+        // Real liquid glass with the Pandora gold lining, matching
+        // the player chrome; blur material before iOS/tvOS 26.
+        let card = UIVisualEffectView(effect: nil)
+        if #available(iOS 26.0, tvOS 26.0, *) {
+            let effect = UIGlassEffect(style: .clear)
+            effect.isInteractive = false
+            effect.tintColor = indigo.withAlphaComponent(0.35)
+            card.effect = effect
+        } else {
+            card.effect = UIBlurEffect(style: .systemThinMaterialDark)
+        }
+        card.clipsToBounds = true
+        card.layer.cornerRadius = 24
+        card.layer.cornerCurve = .continuous
+        card.layer.borderWidth = 1
+        card.layer.borderColor = gold.withAlphaComponent(0.65).cgColor
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
+
+        let titleLabel = UILabel()
+        titleLabel.text = "Playback Failed"
+        titleLabel.font = UIFont(name: "Georgia", size: 20)
+            ?? .systemFont(ofSize: 20, weight: .semibold)
+        titleLabel.textColor = cream
+        titleLabel.textAlignment = .center
+        titleLabel.numberOfLines = 1
+        titleLabel.accessibilityTraits = .header
+
+        configure(cancelButton, title: "Cancel", gold: gold, cream: cream, prominent: false)
+        configure(retryButton, title: "Retry", gold: gold, cream: cream, prominent: true)
+        cancelButton.addAction(UIAction { [weak self] _ in self?.choose(cancel: true) },
+                               for: .primaryActionTriggered)
+        retryButton.addAction(UIAction { [weak self] _ in self?.choose(cancel: false) },
+                              for: .primaryActionTriggered)
+
+        let buttonStack = UIStackView(arrangedSubviews: [cancelButton, retryButton])
+        buttonStack.axis = .horizontal
+        buttonStack.alignment = .fill
+        buttonStack.distribution = .fillEqually
+        buttonStack.spacing = 14
+
+        let contentStack = UIStackView(arrangedSubviews: [titleLabel, buttonStack])
+        contentStack.axis = .vertical
+        contentStack.alignment = .fill
+        contentStack.spacing = 22
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView.addSubview(contentStack)
+
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+            card.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor,
+                                        constant: -48),
+            card.widthAnchor.constraint(greaterThanOrEqualToConstant: 280),
+            contentStack.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor,
+                                                  constant: 28),
+            contentStack.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor,
+                                                   constant: -28),
+            contentStack.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 26),
+            contentStack.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor,
+                                                  constant: -26),
+            cancelButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
+        ])
+    }
+
+    private func configure(
+        _ button: UIButton,
+        title: String,
+        gold: UIColor,
+        cream: UIColor,
+        prominent: Bool
+    ) {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = title
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = UIFont(name: "Georgia", size: 16)
+                ?? .systemFont(ofSize: 16, weight: .semibold)
+            return attributes
+        }
+        configuration.baseForegroundColor = prominent ? gold : cream
+        configuration.background.backgroundColor = prominent
+            ? gold.withAlphaComponent(0.20)
+            : UIColor.white.withAlphaComponent(0.08)
+        configuration.background.cornerRadius = 14
+        configuration.background.strokeColor = gold.withAlphaComponent(prominent ? 0.85 : 0.40)
+        configuration.background.strokeWidth = 1
+        configuration.contentInsets = NSDirectionalEdgeInsets(
+            top: 12, leading: 20, bottom: 12, trailing: 20
+        )
+        button.configuration = configuration
+        button.accessibilityLabel = title
+    }
+
+    private func choose(cancel: Bool) {
+        guard !didChooseAction else { return }
+        didChooseAction = true
+        let action = cancel ? onCancel : onRetry
+        // Dismiss first so Retry reloads / Cancel closes the player
+        // underneath without this card still covering it.
+        dismiss(animated: true) { action() }
+    }
 }
 
 @MainActor
@@ -937,15 +1141,21 @@ private final class PlaybackPreparationFailureViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        // Never show the raw error (it can contain the stream URL);
+        // it is logged only, gated by the logger setting.
+        Logger.shared.log("Playback preparation failed: \(failure.localizedDescription)", type: "Player")
         let label = UILabel()
-        label.text = failure.localizedDescription
+        label.text = "Playback Failed"
         label.textColor = .white
         label.numberOfLines = 0
         label.textAlignment = .center
         let close = UIButton(type: .system)
-        close.setTitle("Close", for: .normal)
+        close.setTitle("Cancel", for: .normal)
         close.addTarget(self, action: #selector(closePlayback), for: .primaryActionTriggered)
-        let stack = UIStackView(arrangedSubviews: [label, close])
+        let retry = UIButton(type: .system)
+        retry.setTitle("Retry", for: .normal)
+        retry.addTarget(self, action: #selector(retryPlayback), for: .primaryActionTriggered)
+        let stack = UIStackView(arrangedSubviews: [label, retry, close])
         stack.axis = .vertical
         stack.spacing = 24
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -973,6 +1183,17 @@ private final class PlaybackPreparationFailureViewController: UIViewController {
     }
 
     @objc private func closePlayback() { dismiss(animated: true) }
+
+    @objc private func retryPlayback() {
+        // Re-present the same request from the controller underneath
+        // once this failure screen is gone.
+        let presenter = presentingViewController
+        let request = request
+        dismiss(animated: true) {
+            guard let presenter, presenter.viewIfLoaded?.window != nil else { return }
+            PlaybackCoordinator.shared.present(request, from: presenter)
+        }
+    }
 }
 
 #if os(tvOS)
@@ -1335,6 +1556,8 @@ final class TVPlaybackViewController: UIViewController {
         let backedItem = AVPlayerResourceLoader.makeItem(url: request.url, headers: request.headers)
         avPlayerResourceLoader = backedItem.loader
         let item = backedItem.item
+        item.appliesPerFrameHDRDisplayMetadata = true
+        item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
         item.textStyleRules = PlayerSubtitleAppearance().avTextStyleRules
         let player = AVPlayer(playerItem: item)
         player.automaticallyWaitsToMinimizeStalling = true
@@ -1629,14 +1852,17 @@ final class TVPlaybackViewController: UIViewController {
     }
 
     private func showMPVFailure(_ message: String) {
-        let alert = UIAlertController(title: "MPV Playback Failed", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Retry with AVPlayer", style: .default) { [weak self] _ in
-            self?.fallbackToAVPlayer(reason: message)
-        })
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
-            self?.dismissPlayback()
-        })
-        present(alert, animated: true)
+        guard presentedViewController == nil else { return }
+        // Only "Playback Failed" is shown; the raw message (which can
+        // contain the stream URL) goes to the logger only. Retry
+        // retries the same stream through the existing AVPlayer
+        // fallback; Cancel closes playback cleanly.
+        let failure = PandoraPlaybackFailureViewController(
+            logDetail: message,
+            onRetry: { [weak self] in self?.fallbackToAVPlayer(reason: message) },
+            onCancel: { [weak self] in self?.dismissPlayback() }
+        )
+        present(failure, animated: true)
     }
 
     private func showTerminalError(_ message: String, isSourceFailure: Bool = true) {
@@ -1665,11 +1891,26 @@ final class TVPlaybackViewController: UIViewController {
             return
         }
         guard presentedViewController == nil else { return }
-        let alert = UIAlertController(title: "Playback Failed", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
-            self?.dismissPlayback()
-        })
-        present(alert, animated: true)
+        let failure = PandoraPlaybackFailureViewController(
+            logDetail: message,
+            onRetry: { [weak self] in self?.retryPlaybackAfterFailure() },
+            onCancel: { [weak self] in self?.dismissPlayback() }
+        )
+        present(failure, animated: true)
+    }
+
+    /// Retry the same stream on the engine that was running, using
+    /// the existing start paths (which tear down the failed child).
+    private func retryPlaybackAfterFailure() {
+        playbackDidStart = false
+        hasAttemptedAutomaticFallback = false
+        if mpvController != nil {
+            mpvController?.stopPlayback()
+            mpvController = nil
+            startMPV(allowsAutomaticFallback: requestedEngine == .automatic)
+        } else {
+            startAVPlayer(reason: "retry", selectionIntent: request.mediaSelectionIntent)
+        }
     }
 
     private func dismissPlayback(completion: (() -> Void)? = nil) {

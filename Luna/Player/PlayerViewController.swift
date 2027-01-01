@@ -1665,7 +1665,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private var playbackTraceLastPauseValue: Bool?
     private var mpvSilentStartupRetryKey: String?
     private var pendingRendererRestartRetryGeneration: Int?
-    private var pendingPlaybackFailureAlert: UIAlertController?
+    private var pendingPlaybackFailureAlert: PandoraPlaybackFailureViewController?
     private var userSelectedAudioTrack = false
     private var userSelectedSubtitleTrack = false
     private var attemptedAudioAutoSelectSignature: String?
@@ -5235,7 +5235,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         guard let context = playbackLaunchContext else {
             Logger.shared.log("[PlayerVC.PlaybackStart] startup failed without launch context: \(message)", type: "MPV")
             if isVLCPlayer {
-                showErrorBanner(message)
+                showErrorBanner("Playback Failed")
             }
             return
         }
@@ -5280,41 +5280,37 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     private func showManualPlaybackFailureAlert(_ report: PlaybackFailureReport) {
-        let alert = UIAlertController(
-            title: "Playback Failed",
-            message: "\(report.context.sourceName) could not start playback. \(report.message)",
-            preferredStyle: .alert
+        // Only "Playback Failed" + Cancel/Retry is shown; the raw
+        // message (which can contain the stream URL) is logged only.
+        let failure = PandoraPlaybackFailureViewController(
+            logDetail: report.message,
+            onRetry: { [weak self] in self?.retryPlaybackAfterFailure() },
+            onCancel: { [weak self] in self?.closeTapped() }
         )
-        alert.addAction(UIAlertAction(title: "Retry", style: .default) { [weak self] _ in
-            self?.retryPlaybackAfterFailure()
-        })
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
-            self?.closeTapped()
-        })
-        presentPlaybackFailureAlert(alert)
+        presentPlaybackFailureAlert(failure)
     }
 
     private func showCoordinatorFallbackFailureAlert(_ report: PlaybackFailureReport) {
-        let alert = UIAlertController(
-            title: "Playback Failed in Both Players",
-            message: "Molten could not start this stream after AVPlayer failed. \(report.message)",
-            preferredStyle: .alert
+        // Both players failed. Same short card: Retry retries this
+        // stream; Cancel closes, handing the failure back to Auto
+        // Mode (another source) when that callback is armed, which
+        // is the clean exit in this context.
+        let failure = PandoraPlaybackFailureViewController(
+            logDetail: report.message,
+            onRetry: { [weak self] in self?.retryPlaybackAfterFailure() },
+            onCancel: { [weak self] in
+                guard let self else { return }
+                if self.onPlaybackStartupFailure != nil {
+                    self.dismissAfterPlaybackFailure(report)
+                } else {
+                    self.closeTapped()
+                }
+            }
         )
-        alert.addAction(UIAlertAction(title: "Retry Molten", style: .default) { [weak self] _ in
-            self?.retryPlaybackAfterFailure()
-        })
-        if onPlaybackStartupFailure != nil {
-            alert.addAction(UIAlertAction(title: "Try Another Source", style: .default) { [weak self] _ in
-                self?.dismissAfterPlaybackFailure(report)
-            })
-        }
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
-            self?.closeTapped()
-        })
-        presentPlaybackFailureAlert(alert)
+        presentPlaybackFailureAlert(failure)
     }
 
-    private func presentPlaybackFailureAlert(_ alert: UIAlertController) {
+    private func presentPlaybackFailureAlert(_ alert: PandoraPlaybackFailureViewController) {
         guard !isClosing,
               !isBeingDismissed else { return }
         guard viewIfLoaded?.window != nil else {
@@ -6608,10 +6604,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 valueColor: diag.pictureInPictureBackingText.hasPrefix("GPU-backed") ? .systemGreen : .white
             ))
 
-            var videoValue = diag.sourceSize.width > 0 && diag.sourceSize.height > 0
-                ? "\(Int(diag.sourceSize.width))x\(Int(diag.sourceSize.height))  \(diag.dynamicRangeText)"
-                : diag.dynamicRangeText
-            if diag.highBitDepthActive { videoValue += "  16-bit" }
+            // Resolution lives only in the Resolution row above;
+            // the Video row carries range, codec and the real bit
+            // depth (never a fabricated "16-bit" for 10-bit video).
+            var videoParts: [String] = []
+            if diag.dynamicRangeText != "\u{2014}" { videoParts.append(diag.dynamicRangeText) }
+            if let codec = diag.videoCodec?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !codec.isEmpty {
+                videoParts.append(Self.overlayCodecName(codec))
+            }
+            if let bitDepth = diag.bitDepth { videoParts.append("\(bitDepth)-bit") }
+            let videoValue = videoParts.isEmpty ? "\u{2014}" : videoParts.joined(separator: "  ")
             text.append(NSAttributedString(string: "\n"))
             text.append(metalPerformanceOverlayRow(label: "Video", value: videoValue, valueColor: diag.isHDR ? .systemOrange : .white))
 
@@ -6651,11 +6654,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let videoCodec = diag?.videoCodec?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased() ?? ""
-        let codecIndicatesDolbyVision = ["dvhe", "dvh1", "dvav", "dva1", "dovi"]
-            .contains(where: { videoCodec.contains($0) })
-            || videoCodec.contains("dolby")
+        let codecIndicatesDolbyVision =
+            MPVDolbyVisionDetectionPolicy.codecIndicatesDolbyVision(videoCodec)
         let dolbyVisionStatus: MPVDolbyVisionDetectionStatus
-        if bitstreamHasDolbyVisionRPU == true || codecIndicatesDolbyVision {
+        if bitstreamHasDolbyVisionRPU == true || codecIndicatesDolbyVision
+            || (diag?.dolbyVisionProfile ?? 0) > 0 {
             dolbyVisionStatus = .detected
         } else if bitstreamHasDolbyVisionRPU == false || !videoCodec.isEmpty {
             dolbyVisionStatus = .notDetected
@@ -6668,7 +6671,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let dolbyVisionColor: UIColor
         switch dolbyVisionStatus {
         case .detected:
-            dolbyVisionLabel = "Detected"
+            if let profileLabel = MPVDolbyVisionDetectionPolicy.profileLabel(
+                profile: diag?.dolbyVisionProfile,
+                compatibilityID: diag?.dolbyVisionCompatibilityID
+            ) {
+                dolbyVisionLabel = "Detected (\(profileLabel))"
+            } else {
+                dolbyVisionLabel = "Detected"
+            }
             dolbyVisionColor = .systemGreen
         case .notDetected:
             dolbyVisionLabel = "Not detected"
@@ -6685,6 +6695,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         ))
 
         return text
+    }
+
+    private static func overlayCodecName(_ codec: String) -> String {
+        switch codec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "hevc", "h265", "hvc1", "hev1", "dvhe", "dvh1": return "HEVC"
+        case "h264", "avc", "avc1": return "H.264"
+        case "av1", "av01", "dvav", "dva1": return "AV1"
+        case "vp9", "vp09": return "VP9"
+        case "mpeg4": return "MPEG-4"
+        default: return codec.uppercased()
+        }
     }
 
     private func metalPerformanceOverlayRow(label: String, value: String, valueColor: UIColor) -> NSAttributedString {
@@ -7926,7 +7947,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 )
             } catch {
                 Self.invalidateAbandonedProxyOwnership(request)
-                self.showErrorBanner(error.localizedDescription)
+                self.showErrorBanner("Playback Failed")
                 return
             }
             self.retainEphemeralProxyOwnership(transport.launchContext?.ephemeralProxyOwnership)
@@ -8650,10 +8671,37 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                         displayName: $0.1
                     )
                 }
-                if let matchingIndex = PlaybackLanguageSelectionPolicy.preferredIndex(
+                // Language stays primary; among tracks matching the
+                // preferred language, prefer Dolby Atmos, then
+                // E-AC-3/TrueHD, over plain stereo/AAC. The Atmos
+                // label in the track name only exists when the
+                // renderer detected real JOC/object audio.
+                let languageMatches = languageOptions.indices.filter { index in
+                    PlaybackLanguageSelectionPolicy.preferredIndex(
+                        in: [languageOptions[index]],
+                        preferredLanguage: preferredLang
+                    ) != nil
+                }
+                func audioQualityRank(_ name: String) -> Int {
+                    let lower = name.lowercased()
+                    if lower.contains("dolby atmos") { return 5 }
+                    if lower.contains("e-ac-3") { return 4 }
+                    if lower.contains("truehd") { return 3 }
+                    if lower.contains("ac-3") || lower.contains("dts") { return 2 }
+                    return 1
+                }
+                let exactLanguageMatches = languageMatches.filter {
+                    PlaybackMediaSelectionIntent.normalizedLanguage(detailedTracks[$0].2)
+                        == PlaybackMediaSelectionIntent.normalizedLanguage(preferredLang)
+                }
+                let rankedMatches = exactLanguageMatches.isEmpty ? languageMatches : exactLanguageMatches
+                let matchingIndex = rankedMatches.max(by: {
+                    audioQualityRank(detailedTracks[$0].1) < audioQualityRank(detailedTracks[$1].1)
+                }) ?? PlaybackLanguageSelectionPolicy.preferredIndex(
                     in: languageOptions,
                     preferredLanguage: preferredLang
-                ) {
+                )
+                if let matchingIndex {
                     let matching = detailedTracks[matchingIndex]
                     Logger.shared.log("PlayerViewController: Auto-selected audio track: \(matching.1) (ID: \(matching.0))", type: "Player")
                     userSelectedAudioTrack = true
@@ -12077,7 +12125,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     ) {
         logPlaybackAttribution(reason: reason, message: message)
         guard let context = playbackLaunchContext else {
-            showErrorBanner(message)
+            showErrorBanner("Playback Failed")
             return
         }
         playbackFailureHandled = true
@@ -14511,20 +14559,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
             if shouldShowControls {
                 self.showControlsTemporarily()
-            }
-        }
-    }
-
-    private func presentErrorAlert(title: String, message: String) {
-        DispatchQueue.main.async {
-            let ac = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            ac.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
-            ac.addAction(UIAlertAction(title: "View Logs", style: .default, handler: { _ in
-                self.viewLogsTapped()
-            }))
-            self.showErrorBanner(message)
-            if self.presentedViewController == nil {
-                self.present(ac, animated: true, completion: nil)
             }
         }
     }
