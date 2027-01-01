@@ -2620,7 +2620,7 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private var contentContainer: some View {
         VStack(spacing: 0) {
-            VStack(
+            LazyVStack(
                 alignment: .leading,
                 spacing: max(18, designMetrics.sectionSpacing * 0.62)
             ) {
