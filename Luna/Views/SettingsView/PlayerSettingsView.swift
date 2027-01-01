@@ -2207,6 +2207,11 @@ private struct MPVPlayerSettingsPage: View {
                 binding: $store.mpvDolbyAtmosEnabled
             )
             .id(PlayerSettingsSearchTarget.dolbyAtmos.anchorID)
+            Text("E-AC-3 Atmos is requested on compatible AirPlay routes. TrueHD is decoded losslessly to multichannel PCM; TrueHD Atmos bitstream passthrough is not available on this iOS output path.")
+                .font(.footnote)
+                .foregroundColor(.white.opacity(0.55))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
 #endif
 
             GlassDivider(leadingInset: 16)
