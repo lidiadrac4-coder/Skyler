@@ -835,9 +835,9 @@ enum MPVHDRMode: String, CaseIterable, Identifiable {
 }
 
 struct MPVRenderBackendSupport {
-    static let bundledMPVKitVersion = "upstream-mpvkit"
+    static let bundledMPVKitVersion = "MPVKit-S"
 
-    static let bundledMPVKitRevision = "bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d"
+    static let bundledMPVKitRevision = "d02f660776809dd702eb79acaf930701716b9b10"
     static let bundledMPVKitSupportsMoltenVKInlineRendering = false
     static let metalRendererEnabled = false
 
