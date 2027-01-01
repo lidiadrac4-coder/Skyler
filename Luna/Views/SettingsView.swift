@@ -2562,6 +2562,33 @@ private struct NotificationHistorySettingsView: View {
     }
 }
 
+private struct NotificationSettingsEmptyRow: View {
+    let icon: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .foregroundColor(.white.opacity(0.45))
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundColor(.white.opacity(0.52))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct NotificationHistorySettingsRow: View {
     let entry: LocalNotificationHistoryEntry
     let isDisabled: Bool
