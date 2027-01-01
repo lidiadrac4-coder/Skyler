@@ -1037,29 +1037,32 @@ struct SettingsView: View {
             }
             .lunaSettingsCardRow()
 
-            Section("Data") {
-                NavigationLink(destination: TVDataSettingsView().lunaHideTabBar()) {
-                    Text("Cloud Sync & Cache")
+            if #available(tvOS 17.0, *) {
+                Section("Data") {
+                    NavigationLink(destination: TVDataSettingsView().lunaHideTabBar()) {
+                        Text("Cloud Sync & Cache")
+                    }
+                    .accessibilityIdentifier("tv.settings.data")
                 }
-                .accessibilityIdentifier("tv.settings.data")
+                .lunaSettingsCardRow()
             }
-            .lunaSettingsCardRow()
-
 
             Section {
-                NavigationLink(destination: TVDiagnosticsView()
-                    .lunaHideTabBar()
-                    .onAppear {
-                        tvFocusTarget = nil
+                if #available(tvOS 17.0, *) {
+                    NavigationLink(destination: TVDiagnosticsView()
+                        .lunaHideTabBar()
+                        .onAppear {
+                            tvFocusTarget = nil
+                        }
+                        .onDisappear {
+                            restoreTVFocus(to: .diagnostics)
+                        }
+                    ) {
+                        Text("Diagnostics")
                     }
-                    .onDisappear {
-                        restoreTVFocus(to: .diagnostics)
-                    }
-                ) {
-                    Text("Diagnostics")
+                    .focused($tvFocusTarget, equals: .diagnostics)
+                    .accessibilityIdentifier("tv.settings.diagnostics")
                 }
-                .focused($tvFocusTarget, equals: .diagnostics)
-                .accessibilityIdentifier("tv.settings.diagnostics")
 
                 NavigationLink(destination: LoggerView()
                     .lunaHideTabBar()
@@ -2715,6 +2718,7 @@ private struct NotificationHistorySettingsRow: View {
     }()
 }
 
+@available(iOS 17.0, tvOS 17.0, *)
 private struct TVDiagnosticsView: View {
     @StateObject private var network = TVNetworkStatusMonitor()
     @StateObject private var syncManager = MediaStateSyncManager.shared
@@ -2794,6 +2798,7 @@ private final class TVNetworkStatusMonitor: ObservableObject {
     }
 }
 
+@available(iOS 17.0, tvOS 17.0, *)
 struct TVDataSettingsView: View {
     private struct ConfirmationAuthority {
         let profile: ProviderPlaybackScopeAuthority
