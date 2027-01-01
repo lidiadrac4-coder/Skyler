@@ -269,9 +269,9 @@ enum LunaGlassLining {
         case .silver:
             return LinearGradient(
                 colors: [
-                    Color.white.opacity(0.95),
-                    Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75),
-                    Color.white.opacity(0.55)
+                    Color.white.opacity(0.62),
+                    Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.42),
+                    Color.white.opacity(0.30)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -307,7 +307,7 @@ enum LunaGlassLining {
     }
 
     var lineWidth: CGFloat {
-        self == .silver ? 1.2 : 0.9
+        self == .silver ? 0.7 : 0.7
     }
 
     /// Faint inner ring of the round settings icon discs.
@@ -1148,20 +1148,18 @@ struct LunaSettingsCardRowBackground: View {
 
     var body: some View {
         LunaPandoraGlassSurface(
-            shape: RoundedRectangle(cornerRadius: 0, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: 11, style: .continuous),
             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
             lining: lining,
             showsLining: false,
             realGlass: true,
             fallbackSheen: false
         )
-        // Complete the silver perimeter on every row. The row
-        // rectangles meet inside the grouped List, so their shared
-        // top/bottom strokes become the section's hairline dividers;
-        // the List clips the first and last rows to its rounded
-        // inset-grouped corners, leaving one continuous outer frame.
+        // Keep the perimeter on the same rounded shape as the glass.
+        // Each inset row has its own restrained outline, so the corners
+        // remain visible instead of the square strokes being clipped by List.
         .overlay {
-            Rectangle()
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(lining.gradient, lineWidth: lining.lineWidth)
                 .allowsHitTesting(false)
         }
