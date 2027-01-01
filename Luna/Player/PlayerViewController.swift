@@ -412,7 +412,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         b.accessibilityLabel = "Play"
         b.accessibilityIdentifier = "player.playPause"
         b.translatesAutoresizingMaskIntoConstraints = false
-        let configuration = UIImage.SymbolConfiguration(pointSize: 36, weight: .semibold)
+        let configuration = UIImage.SymbolConfiguration(pointSize: 46, weight: .semibold)
         let image = UIImage(systemName: "play.fill", withConfiguration: configuration)
         b.setImage(image, for: .normal)
         b.tintColor = .white
@@ -835,7 +835,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
         let configuration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        button.setImage(UIImage(systemName: "gauge.with.needle", withConfiguration: configuration), for: .normal)
+        button.setImage(UIImage(systemName: "gauge.with.dots.needle.50percent", withConfiguration: configuration), for: .normal)
         button.tintColor = .white
         button.alpha = 0.0
         button.isHidden = true
@@ -886,7 +886,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         label.translatesAutoresizingMaskIntoConstraints = false
         label.textAlignment = .center
         label.numberOfLines = 0
-        label.backgroundColor = .clear
+        // White caption on dark translucent rounded backing,
+        // centred above the bottom controls (2027-01-01 video).
+        label.textColor = .white
+        label.backgroundColor = UIColor(red: 0.02, green: 0.03, blue: 0.10, alpha: 0.62)
+        label.layer.cornerRadius = 12
+        label.layer.cornerCurve = .continuous
+        label.clipsToBounds = true
         label.isHidden = true
         label.alpha = 0.0
         return label
@@ -5757,7 +5763,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             // own highlight/touch layer over the button content,
             // which is what made the icons look covered by glass.
             effect.isInteractive = false
-            effect.tintColor = kitsuneIndigo.withAlphaComponent(0.22)
+            effect.tintColor = UIColor(red: 0.03, green: 0.04, blue: 0.12, alpha: 0.42)
             glass.effect = effect
         } else {
             glass.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
@@ -5795,11 +5801,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         centerPlayPauseButton.layer.borderColor = nil
         centerPlayPauseGlassView.layer.borderColor = kitsune
             ? gold.withAlphaComponent(0.55).cgColor : nil
-        centerPlayPauseButton.layer.cornerRadius = 48
+        centerPlayPauseButton.layer.cornerRadius = 58
         centerPlayPauseButton.layer.cornerCurve = .continuous
         centerPlayPauseButton.layer.masksToBounds = true
         if kitsune {
-            centerPlayPauseButton.tintColor = gold
+            // Very large translucent glass disc, pale-gold icon.
+            centerPlayPauseButton.tintColor = UIColor(red: 0.98, green: 0.88, blue: 0.62, alpha: 1)
         }
         var ringButtons = [
             closeButton, pipButton, castButton, skipBackwardButton, skipForwardButton,
@@ -5821,7 +5828,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         for button in ringButtons {
             let isTransport = button === skipBackwardButton || button === skipForwardButton
             let isBottom = bottomBarButtons.contains(where: { $0 === button })
-            let radius: CGFloat = isTransport ? 30 : (isBottom ? 26 : 20)
+            let radius: CGFloat = isTransport ? 34 : (isBottom ? 29 : 22)
             button.layer.borderWidth = 0
             button.layer.borderColor = nil
             button.layer.cornerRadius = radius
@@ -5841,24 +5848,24 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         // Speed is a text pill under Kitsune, the hare icon otherwise.
         speedButton.layer.borderWidth = 0
         speedButton.layer.borderColor = nil
-        speedButton.layer.cornerRadius = 26
+        speedButton.layer.cornerRadius = 29
         speedButton.layer.cornerCurve = .continuous
         speedButton.layer.masksToBounds = false
         speedButton.backgroundColor = .clear
-        setSakuraGlassOrb(on: speedButton, cornerRadius: 26, enabled: kitsune)
+        setSakuraGlassOrb(on: speedButton, cornerRadius: 29, enabled: kitsune)
         speedButton.setTitleColor(cream, for: .normal)
-        speedButton.titleLabel?.font = kitsuneSerif(size: 13)
+        speedButton.titleLabel?.font = kitsuneSerif(size: 15)
         updateSpeedPillTitle()
         // Bottom-bar captions under each icon (Kitsune only).
         for caption in bottomCaptionLabels {
             caption.isHidden = !kitsune
-            caption.font = kitsuneSerif(size: 11)
+            caption.font = kitsuneSerif(size: 12)
             caption.textColor = cream.withAlphaComponent(0.9)
             caption.alpha = kitsune && controlsVisible ? 1.0 : 0.0
         }
         playerTitleLabel.font = kitsuneSerif(size: 22)
         playerTitleLabel.textColor = cream
-        playerEpisodeSubtitleLabel.font = kitsuneSerif(size: 12.5)
+        playerEpisodeSubtitleLabel.font = UIFont(name: "Georgia-Italic", size: 13.5) ?? kitsuneSerif(size: 13.5)
         playerEpisodeSubtitleLabel.textColor = gold.withAlphaComponent(0.95)
         overlayMenuTitleLabel.font = kitsuneSerif(size: 17)
         overlayMenuTitleLabel.textColor = cream
@@ -5884,7 +5891,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             : UIColor.black.withAlphaComponent(0.55)
         metalPerformanceOverlayLabel.layer.borderWidth = 0
         updatePerformanceOverlayButtonAppearance()
-        updatePerformanceSakuraBadge(kitsune: kitsune)
+        updatePerformanceSakuraBadge(kitsune: false)
 #if !os(tvOS)
         if kitsune {
             brightnessIcon.tintColor = gold
@@ -5982,14 +5989,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 at: CGPoint(x: center.x - textSize.width / 2, y: center.y - textSize.height / 2 - 2),
                 withAttributes: attributes
             )
-            let petal = "\u{273F}" as NSString
-            petal.draw(
-                at: CGPoint(x: center.x - 5, y: center.y + 6),
-                withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 9),
-                    .foregroundColor: kitsuneSakura
-                ]
-            )
+            // Gold circular-arrow + seconds only (2027-01-01
+            // redesign); the sakura petal is gone.
         }.withRenderingMode(.alwaysOriginal)
     }
 
@@ -6345,8 +6346,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
             centerPlayPauseButton.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
             centerPlayPauseButton.centerYAnchor.constraint(equalTo: videoContainer.centerYAnchor),
-            centerPlayPauseButton.widthAnchor.constraint(equalToConstant: 96),
-            centerPlayPauseButton.heightAnchor.constraint(equalToConstant: 96),
+            centerPlayPauseButton.widthAnchor.constraint(equalToConstant: 116),
+            centerPlayPauseButton.heightAnchor.constraint(equalToConstant: 116),
 
             loadingIndicator.centerXAnchor.constraint(equalTo: centerPlayPauseButton.centerXAnchor),
             loadingIndicator.centerYAnchor.constraint(equalTo: centerPlayPauseButton.centerYAnchor),
@@ -6355,19 +6356,19 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
             closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 14),
             closeButton.leadingAnchor.constraint(equalTo: progressContainer.leadingAnchor, constant: 4),
-            closeButton.widthAnchor.constraint(equalToConstant: 40),
-            closeButton.heightAnchor.constraint(equalToConstant: 40),
+            closeButton.widthAnchor.constraint(equalToConstant: 44),
+            closeButton.heightAnchor.constraint(equalToConstant: 44),
 
             // Top bar right side: PiP then cast.
             pipButton.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
             pipButton.trailingAnchor.constraint(equalTo: castButton.leadingAnchor, constant: -12),
-            pipButton.widthAnchor.constraint(equalToConstant: 40),
-            pipButton.heightAnchor.constraint(equalToConstant: 40),
+            pipButton.widthAnchor.constraint(equalToConstant: 44),
+            pipButton.heightAnchor.constraint(equalToConstant: 44),
 
             castButton.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
             castButton.trailingAnchor.constraint(equalTo: progressContainer.trailingAnchor, constant: -4),
-            castButton.widthAnchor.constraint(equalToConstant: 40),
-            castButton.heightAnchor.constraint(equalToConstant: 40),
+            castButton.widthAnchor.constraint(equalToConstant: 44),
+            castButton.heightAnchor.constraint(equalToConstant: 44),
 
             playerTitleVerticalConstraint,
             playerTitleCenterConstraint,
@@ -6381,13 +6382,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
             skipBackwardButton.centerYAnchor.constraint(equalTo: centerPlayPauseButton.centerYAnchor),
             skipBackwardButton.trailingAnchor.constraint(equalTo: centerPlayPauseButton.leadingAnchor, constant: -48),
-            skipBackwardButton.widthAnchor.constraint(equalToConstant: 60),
-            skipBackwardButton.heightAnchor.constraint(equalToConstant: 60),
+            skipBackwardButton.widthAnchor.constraint(equalToConstant: 68),
+            skipBackwardButton.heightAnchor.constraint(equalToConstant: 68),
 
             skipForwardButton.centerYAnchor.constraint(equalTo: centerPlayPauseButton.centerYAnchor),
             skipForwardButton.leadingAnchor.constraint(equalTo: centerPlayPauseButton.trailingAnchor, constant: 48),
-            skipForwardButton.widthAnchor.constraint(equalToConstant: 60),
-            skipForwardButton.heightAnchor.constraint(equalToConstant: 60),
+            skipForwardButton.widthAnchor.constraint(equalToConstant: 68),
+            skipForwardButton.heightAnchor.constraint(equalToConstant: 68),
 
             speedIndicatorLabel.topAnchor.constraint(equalTo: videoContainer.safeAreaLayoutGuide.topAnchor, constant: 20),
             speedIndicatorLabel.centerXAnchor.constraint(equalTo: videoContainer.centerXAnchor),
@@ -6406,8 +6407,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             vlcSubtitleOverlayLabel.leadingAnchor.constraint(equalTo: progressContainer.leadingAnchor, constant: 12),
             vlcSubtitleOverlayLabel.trailingAnchor.constraint(equalTo: progressContainer.trailingAnchor, constant: -12),
 
-            subtitleButton.widthAnchor.constraint(equalToConstant: 52),
-            subtitleButton.heightAnchor.constraint(equalToConstant: 52)
+            subtitleButton.widthAnchor.constraint(equalToConstant: 58),
+            subtitleButton.heightAnchor.constraint(equalToConstant: 58)
         ])
         if !supportsSharedPlayerControls {
             subtitleButton.bottomAnchor.constraint(equalTo: progressContainer.topAnchor, constant: -8).isActive = true
@@ -6458,14 +6459,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 bottomControlsGlassView.topAnchor.constraint(equalTo: bottomControlsStackView.topAnchor, constant: -8),
                 bottomControlsGlassView.bottomAnchor.constraint(equalTo: bottomControlsStackView.bottomAnchor, constant: 8),
 
-                servicesButton.widthAnchor.constraint(equalToConstant: 52),
-                servicesButton.heightAnchor.constraint(equalToConstant: 52),
-                performanceOverlayButton.widthAnchor.constraint(equalToConstant: 52),
-                performanceOverlayButton.heightAnchor.constraint(equalToConstant: 52),
-                audioButton.widthAnchor.constraint(equalToConstant: 52),
-                audioButton.heightAnchor.constraint(equalToConstant: 52),
-                speedButton.widthAnchor.constraint(equalToConstant: 52),
-                speedButton.heightAnchor.constraint(equalToConstant: 52)
+                servicesButton.widthAnchor.constraint(equalToConstant: 58),
+                servicesButton.heightAnchor.constraint(equalToConstant: 58),
+                performanceOverlayButton.widthAnchor.constraint(equalToConstant: 58),
+                performanceOverlayButton.heightAnchor.constraint(equalToConstant: 58),
+                audioButton.widthAnchor.constraint(equalToConstant: 58),
+                audioButton.heightAnchor.constraint(equalToConstant: 58),
+                speedButton.widthAnchor.constraint(equalToConstant: 58),
+                speedButton.heightAnchor.constraint(equalToConstant: 58)
             ])
         }
 #if !os(tvOS)
@@ -14637,7 +14638,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self.centerPlayPauseButton.isHidden = true
                 return
             }
-            let config = UIImage.SymbolConfiguration(pointSize: 36, weight: .semibold)
+            let config = UIImage.SymbolConfiguration(pointSize: 46, weight: .semibold)
             let name = isPaused ? "play.fill" : "pause.fill"
             let img = UIImage(systemName: name, withConfiguration: config)
             self.centerPlayPauseButton.setImage(img, for: .normal)

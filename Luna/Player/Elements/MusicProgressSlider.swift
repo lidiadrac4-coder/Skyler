@@ -103,12 +103,19 @@ struct MusicProgressSlider<T: BinaryFloatingPoint>: View {
                     .overlay(alignment: .leading) {
                         if kitsuneStyle {
                             let fraction = CGFloat(max(0, min(localRealProgress + localTempProgress, 1)))
-                            // Circular sakura in a liquid-glass bubble:
-                            // small at rest, grows while touched.
-                            SakuraGlassThumb(isActive: isActive)
-                                .frame(width: isActive ? 42 : 27, height: isActive ? 42 : 27)
-                                .offset(x: max(0, min(fraction * bounds.size.width - (isActive ? 21 : 13.5), bounds.size.width - (isActive ? 42 : 27))))
-                                .allowsHitTesting(false)
+                            // Resting: small glass circle, gold centre
+                            // dot. Scrubbing: grows into a large glass
+                            // bubble with the Pandora rabbit and a
+                            // dark time-tooltip pill above it
+                            // (user order 2027-01-01; replaces the
+                            // golden hourglass thumb).
+                            PandoraRabbitThumb(
+                                isActive: isActive,
+                                tooltipText: timeString(from: progressDuration)
+                            )
+                            .frame(width: isActive ? 54 : 22, height: isActive ? 54 : 22)
+                            .offset(x: max(0, min(fraction * bounds.size.width - (isActive ? 27 : 11), bounds.size.width - (isActive ? 54 : 22))))
+                            .allowsHitTesting(false)
                         }
                     }
 
@@ -230,38 +237,65 @@ struct MusicProgressSlider<T: BinaryFloatingPoint>: View {
 }
 
 
-/// Five-petal sakura inside a circular liquid-glass bubble
-/// (real glassEffect on iOS 26 via `lunaLiquidGlass`).
-private struct SakuraGlassThumb: View {
+/// Pandora scrubber thumb (user order 2027-01-01): resting small
+/// glass circle with a gold centre dot; while scrubbing it grows
+/// into a large glass bubble containing the Pandora rabbit
+/// (`PandoraRabbitScrubber` asset, transparent background) with a
+/// small dark glass time-tooltip pill above it. Replaces the
+/// golden hourglass thumb.
+private struct PandoraRabbitThumb: View {
     let isActive: Bool
+    let tooltipText: String
+
+    private var gold: Color { Color(red: 0.85, green: 0.69, blue: 0.42) }
+    private var paleGold: Color { Color(red: 0.98, green: 0.88, blue: 0.62) }
 
     var body: some View {
         ZStack {
-            ForEach(0..<5, id: \.self) { petal in
-                Ellipse()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 1.0, green: 0.82, blue: 0.88),
-                                Color(red: 0.96, green: 0.55, blue: 0.68)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: isActive ? 13 : 8.5, height: isActive ? 19 : 12.5)
-                    .offset(y: isActive ? -8.5 : -5.5)
-                    .rotationEffect(.degrees(Double(petal) * 72))
+            if !isActive {
+                Circle()
+                    .fill(paleGold)
+                    .frame(width: 7, height: 7)
             }
-            Circle()
-                .fill(Color(red: 0.98, green: 0.80, blue: 0.45))
-                .frame(width: isActive ? 7 : 4.5, height: isActive ? 7 : 4.5)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .lunaLiquidGlass(
             in: Circle(),
-            tint: Color(red: 0.96, green: 0.62, blue: 0.72).opacity(0.16),
+            tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.35),
             interactive: true
         )
+        .overlay {
+            if isActive {
+                // Above the glass so the black rabbit stays crisp
+                // and readable; sized to sit inside the 54pt
+                // bubble with the ear tips clear of the rim.
+                Image("PandoraRabbitScrubber")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 31, height: 44)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .top) {
+            if isActive {
+                Text(tooltipText)
+                    .font(.custom("Georgia", size: 12.5))
+                    .foregroundColor(Color(red: 0.98, green: 0.94, blue: 0.86))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background {
+                        Capsule(style: .continuous)
+                            .fill(Color(red: 0.02, green: 0.03, blue: 0.10).opacity(0.78))
+                            .overlay {
+                                Capsule(style: .continuous)
+                                    .strokeBorder(gold.opacity(0.7), lineWidth: 0.8)
+                            }
+                    }
+                    .fixedSize()
+                    .offset(y: -34)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: isActive)
     }
 }

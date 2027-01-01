@@ -45,7 +45,7 @@ private enum IOSAVPlayerControlStyle {
             // own highlight layer over neighbouring content, which
             // made the icons look covered by glass.
             glass.isInteractive = false
-            glass.tintColor = UIColor(red: 0.10, green: 0.11, blue: 0.24, alpha: 0.22)
+            glass.tintColor = UIColor(red: 0.03, green: 0.04, blue: 0.12, alpha: 0.42)
             view.effect = glass
         } else {
             view.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
@@ -82,48 +82,71 @@ private enum IOSAVPlayerControlStyle {
         // behind it — no flat filled circle, no double lining.
         configuration.baseBackgroundColor = .clear
         configuration.contentInsets = contentInsets
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = serifFont(size: titlePointSize)
+            return attributes
+        }
+        configuration.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = serifFont(size: 10.5)
+            attributes.foregroundColor = cream.withAlphaComponent(0.9)
+            return attributes
+        }
         return configuration
     }
 
 
-    /// Circular sakura blossom inside a translucent glass bubble
-    /// (specular highlight + gold ring) for the scrubber thumb.
-    static func sakuraThumbImage(diameter: CGFloat) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: diameter, height: diameter)).image { context in
-            let cg = context.cgContext
+    /// Pandora scrubber thumb (user order 2027-01-01): resting
+    /// small glass circle with gold centre dot; while scrubbing a
+    /// large glass bubble with the Pandora rabbit. Replaces the
+    /// golden hourglass thumb.
+    static func pandoraThumbImage(diameter: CGFloat, scrubbing: Bool) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: diameter, height: diameter)).image { _ in
             let rect = CGRect(x: 1, y: 1, width: diameter - 2, height: diameter - 2)
-            // Glass bubble.
-            UIColor(red: 0.96, green: 0.62, blue: 0.72, alpha: 0.20).setFill()
+            UIColor(red: 0.03, green: 0.04, blue: 0.12, alpha: 0.42).setFill()
             UIBezierPath(ovalIn: rect).fill()
             gold.withAlphaComponent(0.85).setStroke()
             let ring = UIBezierPath(ovalIn: rect)
             ring.lineWidth = 1.2
             ring.stroke()
-            // Specular highlight.
-            UIColor.white.withAlphaComponent(0.35).setFill()
+            UIColor.white.withAlphaComponent(0.30).setFill()
             UIBezierPath(ovalIn: CGRect(
                 x: diameter * 0.22, y: diameter * 0.12,
                 width: diameter * 0.34, height: diameter * 0.18
             )).fill()
-            // Five petals.
             let center = CGPoint(x: diameter / 2, y: diameter / 2)
-            for petal in 0..<5 {
-                cg.saveGState()
-                cg.translateBy(x: center.x, y: center.y)
-                cg.rotate(by: CGFloat(petal) * 72 * .pi / 180)
-                UIColor(red: 0.97, green: 0.66, blue: 0.76, alpha: 0.95).setFill()
+            guard scrubbing else {
+                UIColor(red: 0.98, green: 0.88, blue: 0.62, alpha: 1).setFill()
+                let core = diameter * 0.16
                 UIBezierPath(ovalIn: CGRect(
-                    x: -diameter * 0.13, y: -diameter * 0.34,
-                    width: diameter * 0.26, height: diameter * 0.34
+                    x: center.x - core, y: center.y - core,
+                    width: core * 2, height: core * 2
                 )).fill()
-                cg.restoreGState()
+                return
             }
-            UIColor(red: 0.98, green: 0.80, blue: 0.45, alpha: 1).setFill()
-            let core = diameter * 0.09
-            UIBezierPath(ovalIn: CGRect(
-                x: center.x - core, y: center.y - core,
-                width: core * 2, height: core * 2
-            )).fill()
+            // Pandora rabbit (transparent-background asset),
+            // sized to sit inside the bubble with the ear tips
+            // clear of the rim. Falls back to the gold dot if
+            // the asset is missing.
+            if let rabbit = UIImage(named: "PandoraRabbitScrubber"),
+               rabbit.size.height > 0 {
+                let rabbitHeight = diameter * 0.82
+                let rabbitWidth = rabbitHeight * rabbit.size.width / rabbit.size.height
+                rabbit.draw(in: CGRect(
+                    x: center.x - rabbitWidth / 2,
+                    y: center.y - rabbitHeight / 2,
+                    width: rabbitWidth,
+                    height: rabbitHeight
+                ))
+            } else {
+                UIColor(red: 0.98, green: 0.88, blue: 0.62, alpha: 1).setFill()
+                let core = diameter * 0.16
+                UIBezierPath(ovalIn: CGRect(
+                    x: center.x - core, y: center.y - core,
+                    width: core * 2, height: core * 2
+                )).fill()
+            }
         }.withRenderingMode(.alwaysOriginal)
     }
 
@@ -159,13 +182,8 @@ private enum IOSAVPlayerControlStyle {
                 at: CGPoint(x: center.x - textSize.width / 2, y: center.y - textSize.height / 2 - 2),
                 withAttributes: attributes
             )
-            ("\u{273F}" as NSString).draw(
-                at: CGPoint(x: center.x - 5, y: center.y + 6),
-                withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 9),
-                    .foregroundColor: UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1)
-                ]
-            )
+            // Gold circular-arrow + seconds only (2027-01-01
+            // redesign); the sakura petal is gone.
         }.withRenderingMode(.alwaysOriginal)
     }
 
@@ -3531,6 +3549,9 @@ private final class IOSAVPlayerMediaControlsController {
     private let closeButton = UIButton(type: .system)
     private let playbackLockButton = UIButton(type: .system)
     private let titleLabel = UILabel()
+    private let episodeSubtitleLabel = UILabel()
+    private let scrubTooltipLabel = UILabel()
+    private var scrubTooltipCenterConstraint: NSLayoutConstraint?
     private let subtitleButton = UIButton(type: .system)
     private let audioButton = UIButton(type: .system)
     private let pictureInPictureButton = UIButton(type: .system)
@@ -3869,10 +3890,9 @@ private final class IOSAVPlayerMediaControlsController {
         label.translatesAutoresizingMaskIntoConstraints = false
         label.numberOfLines = 4
         label.textAlignment = .center
-        label.backgroundColor = ProfileSettingsStore.active.bool(forKey: "subtitles_closedCaptionBackground")
-            ? UIColor.black.withAlphaComponent(0.72)
-            : .clear
-        label.layer.cornerRadius = 8
+        label.textColor = .white
+        label.backgroundColor = UIColor(red: 0.02, green: 0.03, blue: 0.10, alpha: 0.62)
+        label.layer.cornerRadius = 12
         label.layer.masksToBounds = true
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.72
@@ -3934,7 +3954,7 @@ private final class IOSAVPlayerMediaControlsController {
 
         configureChromeButton(
             performanceButton,
-            imageName: "gauge.with.needle",
+            imageName: "gauge.with.dots.needle.50percent",
             label: "Performance",
             accessibilityLabel: "Performance overlay"
         ) { [weak self] in
@@ -3969,7 +3989,7 @@ private final class IOSAVPlayerMediaControlsController {
             playPauseButton,
             imageName: "play.fill",
             accessibilityLabel: "Play",
-            pointSize: 38,
+            pointSize: 46,
             clearBackground: true
         ) { [weak self] in
             self?.togglePlayback()
@@ -3991,15 +4011,37 @@ private final class IOSAVPlayerMediaControlsController {
         forwardConfiguration.image = IOSAVPlayerControlStyle.sakuraSkipImage(seconds: 10, forward: true)
         forwardButton.configuration = forwardConfiguration
 
-        titleLabel.text = title.isEmpty ? "Now Playing" : title
-        titleLabel.textColor = IOSAVPlayerControlStyle.labelColor
-        titleLabel.font = IOSAVPlayerControlStyle.serifFont(
-            size: 22,
-            bold: true
-        )
+        // Centred serif title with smaller gold italic episode
+        // subtitle beneath (2027-01-01 video). The combined
+        // "Show  ·  S1 · E4" display title splits at the episode
+        // marker; plain titles stay on one line.
+        let displayTitle = title.isEmpty ? "Now Playing" : title
+        if let marker = displayTitle.range(of: "  \u{00B7}  S") {
+            titleLabel.text = String(displayTitle[..<marker.lowerBound])
+            episodeSubtitleLabel.text = "S" + String(displayTitle[marker.upperBound...])
+            episodeSubtitleLabel.isHidden = false
+        } else {
+            titleLabel.text = displayTitle
+            episodeSubtitleLabel.text = nil
+            episodeSubtitleLabel.isHidden = true
+        }
+        titleLabel.textColor = IOSAVPlayerControlStyle.cream
+        titleLabel.font = IOSAVPlayerControlStyle.serifFont(size: 22, bold: true)
+        titleLabel.textAlignment = .center
+        titleLabel.numberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.72
         titleLabel.accessibilityTraits = .header
+        titleLabel.accessibilityLabel = displayTitle
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        episodeSubtitleLabel.textColor = IOSAVPlayerControlStyle.gold.withAlphaComponent(0.95)
+        episodeSubtitleLabel.font = UIFont(name: "Georgia-Italic", size: 13.5)
+            ?? IOSAVPlayerControlStyle.serifFont(size: 13.5)
+        episodeSubtitleLabel.textAlignment = .center
+        episodeSubtitleLabel.numberOfLines = 1
+        episodeSubtitleLabel.lineBreakMode = .byTruncatingTail
+        episodeSubtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         [currentTimeLabel, durationLabel].forEach { timeLabel in
             timeLabel.textColor = IOSAVPlayerControlStyle.cream.withAlphaComponent(0.9)
@@ -4015,14 +4057,15 @@ private final class IOSAVPlayerMediaControlsController {
         timelineSlider.minimumValue = 0
         timelineSlider.maximumValue = 1
         timelineSlider.minimumTrackTintColor = IOSAVPlayerControlStyle.gold
-        timelineSlider.maximumTrackTintColor = UIColor(red: 0.72, green: 0.72, blue: 0.82, alpha: 0.35)
-        // Circular sakura in a glass bubble: small at rest,
-        // grows while touched (highlighted state).
+        timelineSlider.maximumTrackTintColor = UIColor(red: 0.16, green: 0.20, blue: 0.34, alpha: 0.85)
+        // Resting small glass circle/gold dot; scrubbing grows
+        // into a large glass bubble with the Pandora rabbit
+        // (user order 2027-01-01, replaces the hourglass thumb).
         timelineSlider.setThumbImage(
-            IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 27), for: .normal
+            IOSAVPlayerControlStyle.pandoraThumbImage(diameter: 22, scrubbing: false), for: .normal
         )
         timelineSlider.setThumbImage(
-            IOSAVPlayerControlStyle.sakuraThumbImage(diameter: 42), for: .highlighted
+            IOSAVPlayerControlStyle.pandoraThumbImage(diameter: 54, scrubbing: true), for: .highlighted
         )
         timelineSlider.accessibilityLabel = "Playback position"
         timelineSlider.addAction(UIAction { [weak self] _ in
@@ -4034,6 +4077,7 @@ private final class IOSAVPlayerMediaControlsController {
             // resumed afterwards.
             self.wasPlayingBeforeScrub = self.player?.timeControlStatus != .paused
             self.player?.pause()
+            self.updateScrubTooltip()
             self.showTemporarily()
         }, for: .touchDown)
         timelineSlider.addAction(UIAction { [weak self] _ in
@@ -4044,6 +4088,7 @@ private final class IOSAVPlayerMediaControlsController {
             self.durationLabel.text = duration > 1
                 ? "-" + Self.formatTime(max(duration - position, 0))
                 : "--:--"
+            self.updateScrubTooltip()
             self.showTemporarily()
         }, for: .valueChanged)
         timelineSlider.addAction(UIAction { [weak self] _ in
@@ -4058,8 +4103,11 @@ private final class IOSAVPlayerMediaControlsController {
             overlay.insertSubview($0, belowSubview: label)
         }
 
-        // Kitsune liquid-glass rails with single gold lining.
-        IOSAVPlayerControlStyle.applyGlass(to: topRail, cornerRadius: 27)
+        // No top rail: close/lock/PiP/AirPlay are individual
+        // circular dark-glass orbs (added below), title centred.
+        topRail.effect = nil
+        topRail.layer.borderWidth = 0
+        topRail.layer.borderColor = nil
         // Approved design: no bottom rail — each bottom control
         // is its own circular liquid-glass orb (added below).
         controlRail.effect = nil
@@ -4085,10 +4133,14 @@ private final class IOSAVPlayerMediaControlsController {
         topRail.accessibilityIdentifier = "AVPlayer.TopControls"
         overlay.addSubview(topRail)
 
+        let titleStack = UIStackView(arrangedSubviews: [titleLabel, episodeSubtitleLabel])
+        titleStack.axis = .vertical
+        titleStack.alignment = .center
+        titleStack.spacing = 1
         let topStack = UIStackView(arrangedSubviews: [
             closeButton,
             playbackLockButton,
-            titleLabel,
+            titleStack,
             pictureInPictureButton,
             airPlayRoutePickerContainer
         ])
@@ -4097,8 +4149,25 @@ private final class IOSAVPlayerMediaControlsController {
         topStack.alignment = .center
         topStack.spacing = 6
         topStack.setCustomSpacing(12, after: playbackLockButton)
-        topStack.setCustomSpacing(12, after: titleLabel)
+        topStack.setCustomSpacing(12, after: titleStack)
         topRail.contentView.addSubview(topStack)
+        // Individual circular dark-glass orbs behind the top
+        // controls (no rail), icons raised above glass on show.
+        for control in [closeButton, playbackLockButton, pictureInPictureButton] as [UIView]
+            + [airPlayRoutePickerContainer] {
+            let orb = UIVisualEffectView(effect: nil)
+            IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 22)
+            orb.translatesAutoresizingMaskIntoConstraints = false
+            orb.isUserInteractionEnabled = false
+            orb.layer.zPosition = -1
+            topRail.contentView.insertSubview(orb, belowSubview: topStack)
+            NSLayoutConstraint.activate([
+                orb.centerXAnchor.constraint(equalTo: control.centerXAnchor),
+                orb.centerYAnchor.constraint(equalTo: control.centerYAnchor),
+                orb.widthAnchor.constraint(equalToConstant: 44),
+                orb.heightAnchor.constraint(equalToConstant: 44)
+            ])
+        }
 
         transportContainer.translatesAutoresizingMaskIntoConstraints = false
         transportContainer.alpha = 0
@@ -4106,12 +4175,12 @@ private final class IOSAVPlayerMediaControlsController {
         transportContainer.accessibilityIdentifier = "AVPlayer.TransportControls"
         overlay.addSubview(transportContainer)
 
-        for (glass, radius) in [(rewindGlass, CGFloat(36)), (playPauseGlass, CGFloat(48)), (forwardGlass, CGFloat(36))] {
+        for (glass, radius) in [(rewindGlass, CGFloat(34)), (playPauseGlass, CGFloat(58)), (forwardGlass, CGFloat(34))] {
             IOSAVPlayerControlStyle.applyGlass(to: glass, cornerRadius: radius)
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.isUserInteractionEnabled = false
             glass.layer.zPosition = -1
-            glass.isHidden = !true
+            glass.isHidden = false
             transportContainer.addSubview(glass)
         }
         let transportStack = UIStackView(arrangedSubviews: [rewindButton, playPauseButton, forwardButton])
@@ -4151,30 +4220,44 @@ private final class IOSAVPlayerMediaControlsController {
         for button in [subtitleButton, servicesButton,
                        speedButton, audioButton, performanceButton] {
             let orb = UIVisualEffectView(effect: nil)
-            IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 22)
+            IOSAVPlayerControlStyle.applyGlass(to: orb, cornerRadius: 26)
             orb.translatesAutoresizingMaskIntoConstraints = false
             orb.isUserInteractionEnabled = false
             orb.layer.zPosition = -1
             controlRail.contentView.insertSubview(orb, belowSubview: trackStack)
             NSLayoutConstraint.activate([
                 orb.centerXAnchor.constraint(equalTo: button.centerXAnchor),
-                orb.centerYAnchor.constraint(equalTo: button.topAnchor, constant: 22),
-                orb.widthAnchor.constraint(equalToConstant: 44),
-                orb.heightAnchor.constraint(equalToConstant: 44)
+                orb.centerYAnchor.constraint(equalTo: button.topAnchor, constant: 26),
+                orb.widthAnchor.constraint(equalToConstant: 52),
+                orb.heightAnchor.constraint(equalToConstant: 52)
             ])
         }
-        // Sakura under the performance gauge, per design.
-        let badge = UILabel()
-        badge.text = "\u{273F}"
-        badge.font = .systemFont(ofSize: 10)
-        badge.textColor = UIColor(red: 0.96, green: 0.72, blue: 0.78, alpha: 1)
-        badge.textAlignment = .center
-        badge.isUserInteractionEnabled = false
-        badge.translatesAutoresizingMaskIntoConstraints = false
-        performanceButton.addSubview(badge)
+        // Dark glass time-tooltip pill above the scrub thumb,
+        // shown only while scrubbing (2027-01-01 video).
+        scrubTooltipLabel.translatesAutoresizingMaskIntoConstraints = false
+        scrubTooltipLabel.font = IOSAVPlayerControlStyle.serifFont(size: 12.5)
+        scrubTooltipLabel.textColor = IOSAVPlayerControlStyle.cream
+        scrubTooltipLabel.textAlignment = .center
+        scrubTooltipLabel.backgroundColor = UIColor(red: 0.02, green: 0.03, blue: 0.10, alpha: 0.78)
+        scrubTooltipLabel.layer.cornerRadius = 11
+        scrubTooltipLabel.layer.cornerCurve = .continuous
+        scrubTooltipLabel.layer.borderWidth = 0.8
+        scrubTooltipLabel.layer.borderColor = IOSAVPlayerControlStyle.gold.withAlphaComponent(0.7).cgColor
+        scrubTooltipLabel.clipsToBounds = true
+        scrubTooltipLabel.isHidden = true
+        scrubTooltipLabel.isUserInteractionEnabled = false
+        controlRail.contentView.addSubview(scrubTooltipLabel)
+        let tooltipCenter = scrubTooltipLabel.centerXAnchor.constraint(
+            equalTo: timelineSlider.leadingAnchor
+        )
+        scrubTooltipCenterConstraint = tooltipCenter
         NSLayoutConstraint.activate([
-            badge.centerXAnchor.constraint(equalTo: performanceButton.centerXAnchor),
-            badge.topAnchor.constraint(equalTo: performanceButton.topAnchor, constant: 30)
+            tooltipCenter,
+            scrubTooltipLabel.bottomAnchor.constraint(
+                equalTo: timelineSlider.topAnchor, constant: -30
+            ),
+            scrubTooltipLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 58),
+            scrubTooltipLabel.heightAnchor.constraint(equalToConstant: 24)
         ])
 
         let bottomWidth = controlRail.widthAnchor.constraint(
@@ -4236,17 +4319,17 @@ private final class IOSAVPlayerMediaControlsController {
             airPlayRoutePickerContainer.heightAnchor.constraint(equalToConstant: 44),
             transportContainer.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
             transportContainer.centerYAnchor.constraint(equalTo: overlay.centerYAnchor, constant: -4),
-            transportContainer.heightAnchor.constraint(equalToConstant: 96),
+            transportContainer.heightAnchor.constraint(equalToConstant: 116),
             transportStack.leadingAnchor.constraint(equalTo: transportContainer.leadingAnchor),
             transportStack.trailingAnchor.constraint(equalTo: transportContainer.trailingAnchor),
             transportStack.topAnchor.constraint(equalTo: transportContainer.topAnchor),
             transportStack.bottomAnchor.constraint(equalTo: transportContainer.bottomAnchor),
-            playPauseButton.widthAnchor.constraint(equalToConstant: 96),
-            playPauseButton.heightAnchor.constraint(equalToConstant: 96),
-            rewindButton.widthAnchor.constraint(equalToConstant: 72),
-            rewindButton.heightAnchor.constraint(equalToConstant: 72),
-            forwardButton.widthAnchor.constraint(equalToConstant: 72),
-            forwardButton.heightAnchor.constraint(equalToConstant: 72),
+            playPauseButton.widthAnchor.constraint(equalToConstant: 116),
+            playPauseButton.heightAnchor.constraint(equalToConstant: 116),
+            rewindButton.widthAnchor.constraint(equalToConstant: 68),
+            rewindButton.heightAnchor.constraint(equalToConstant: 68),
+            forwardButton.widthAnchor.constraint(equalToConstant: 68),
+            forwardButton.heightAnchor.constraint(equalToConstant: 68),
             rewindGlass.centerXAnchor.constraint(equalTo: rewindButton.centerXAnchor),
             rewindGlass.centerYAnchor.constraint(equalTo: rewindButton.centerYAnchor),
             rewindGlass.widthAnchor.constraint(equalTo: rewindButton.widthAnchor),
@@ -4267,7 +4350,7 @@ private final class IOSAVPlayerMediaControlsController {
             controlRail.leadingAnchor.constraint(greaterThanOrEqualTo: overlay.safeAreaLayoutGuide.leadingAnchor, constant: 24),
             controlRail.trailingAnchor.constraint(lessThanOrEqualTo: overlay.safeAreaLayoutGuide.trailingAnchor, constant: -24),
             bottomWidth,
-            controlRail.heightAnchor.constraint(equalToConstant: 118),
+            controlRail.heightAnchor.constraint(equalToConstant: 128),
             timelineStack.leadingAnchor.constraint(equalTo: controlRail.contentView.leadingAnchor, constant: 14),
             timelineStack.trailingAnchor.constraint(equalTo: controlRail.contentView.trailingAnchor, constant: -14),
             timelineStack.topAnchor.constraint(equalTo: controlRail.contentView.topAnchor, constant: 4),
@@ -4276,11 +4359,11 @@ private final class IOSAVPlayerMediaControlsController {
             trackStack.trailingAnchor.constraint(equalTo: controlRail.contentView.trailingAnchor, constant: -8),
             trackStack.topAnchor.constraint(equalTo: timelineStack.bottomAnchor, constant: 2),
             trackStack.bottomAnchor.constraint(equalTo: controlRail.contentView.bottomAnchor, constant: -6),
-            subtitleButton.heightAnchor.constraint(equalToConstant: 62),
-            servicesButton.heightAnchor.constraint(equalToConstant: 62),
-            speedButton.heightAnchor.constraint(equalToConstant: 62),
-            audioButton.heightAnchor.constraint(equalToConstant: 62),
-            performanceButton.heightAnchor.constraint(equalToConstant: 62),
+            subtitleButton.heightAnchor.constraint(equalToConstant: 70),
+            servicesButton.heightAnchor.constraint(equalToConstant: 70),
+            speedButton.heightAnchor.constraint(equalToConstant: 70),
+            audioButton.heightAnchor.constraint(equalToConstant: 70),
+            performanceButton.heightAnchor.constraint(equalToConstant: 70),
             currentTimeLabel.widthAnchor.constraint(equalToConstant: 56),
             durationLabel.widthAnchor.constraint(equalToConstant: 56)
         ])
@@ -4325,7 +4408,8 @@ private final class IOSAVPlayerMediaControlsController {
 
         airPlayRoutePickerContainer.translatesAutoresizingMaskIntoConstraints = false
         airPlayRoutePickerContainer.isAccessibilityElement = false
-        IOSAVPlayerControlStyle.applyChrome(to: airPlayRoutePickerContainer)
+        // Glass orb is added behind it in configureOverlay.
+        airPlayRoutePickerContainer.backgroundColor = .clear
 
         airPlayRoutePickerView.translatesAutoresizingMaskIntoConstraints = false
         airPlayRoutePickerView.tintColor = IOSAVPlayerControlStyle.gold
@@ -4401,7 +4485,18 @@ private final class IOSAVPlayerMediaControlsController {
         updateTransport(time: target)
     }
 
+    private func updateScrubTooltip() {
+        let duration = Double(timelineSlider.maximumValue)
+        let fraction = duration > 0
+            ? min(max(Double(timelineSlider.value) / duration, 0), 1)
+            : 0
+        scrubTooltipLabel.text = Self.formatTime(Double(timelineSlider.value))
+        scrubTooltipLabel.isHidden = false
+        scrubTooltipCenterConstraint?.constant = CGFloat(fraction) * timelineSlider.bounds.width
+    }
+
     private func finishScrubbing(at position: Double) {
+        scrubTooltipLabel.isHidden = true
         guard isScrubbing, let player else { return }
         onPlaybackIntentChange?()
         isScrubbing = false
@@ -4493,6 +4588,21 @@ private final class IOSAVPlayerMediaControlsController {
             children: actions
         )
         speedButton.accessibilityValue = Self.formatSpeed(selectedSpeed)
+        // Live rate inside the orb, "Speed" caption beneath
+        // (2027-01-01 video).
+        var configuration = speedButton.configuration ?? .plain()
+        configuration.image = nil
+        configuration.title = Self.formatSpeed(selectedSpeed)
+            .replacingOccurrences(of: "x", with: "\u{00D7}")
+        configuration.subtitle = "Speed"
+        configuration.imagePlacement = .top
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = IOSAVPlayerControlStyle.serifFont(size: 15, bold: true)
+            attributes.foregroundColor = IOSAVPlayerControlStyle.cream
+            return attributes
+        }
+        speedButton.configuration = configuration
     }
 
     private static func formatSpeed(_ speed: Float) -> String {
