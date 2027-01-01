@@ -1768,7 +1768,6 @@ struct MediaDetailContentView: View {
                 dismissButton: .default(Text("OK"))
             )
         }
-#endif
     }
 
     @ViewBuilder
