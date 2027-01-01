@@ -3088,6 +3088,33 @@ struct MediaDetailContentView: View {
                     .padding(.horizontal, isTvOS ? 60 : 24)
             }
         }
+        // One continuous gold frame encloses the complete metadata group
+        // (year, ratings, genres/tags and counts), with the dark liquid-glass
+        // material behind the content rather than separate chip outlines.
+        .padding(.horizontal, isTvOS ? 34 : 18)
+        .padding(.vertical, isTvOS ? 16 : 12)
+        .lunaLiquidGlass(
+            in: RoundedRectangle(cornerRadius: isTvOS ? 20 : 16, style: .continuous),
+            tint: pandoraDarkGlassTint,
+            interactive: false,
+            realGlass: true
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: isTvOS ? 20 : 16, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            kitsuneGold.opacity(0.95),
+                            kitsuneGold.opacity(0.58),
+                            kitsuneGold.opacity(0.82)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.15
+                )
+        }
+        .padding(.horizontal, 12)
         .shadow(color: .black.opacity(0.70), radius: 8, x: 0, y: 3)
         .contentShape(Rectangle())
 #if !os(tvOS)
