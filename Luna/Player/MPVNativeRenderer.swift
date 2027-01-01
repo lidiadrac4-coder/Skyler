@@ -1198,6 +1198,8 @@ final class MPVNativeRenderer: PlayerRenderer {
         isRunning = true
         currentMode = .openGL
         mpv_request_log_messages(handle, Logger.isEnabled ? "v" : "error")
+        let activeAudioOutput = getStringProperty(handle: handle, name: "current-ao") ?? "unavailable"
+        logMPV("[MPVAudio] activeAO=\\(activeAudioOutput) preferredOrder=\\(PlaybackAudioOutputPolicy.driverList)")
         do {
             try createOpenGLRenderContext()
             observeProperties()
