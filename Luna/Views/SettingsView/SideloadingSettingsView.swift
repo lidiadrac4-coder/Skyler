@@ -1,5 +1,6 @@
 import SwiftUI
 import SideSign
+import AnisetteKit
 import Security
 import UIKit
 import ZIPFoundation
@@ -504,10 +505,18 @@ final class SideloadingAppleAccountService: ObservableObject {
                 // identity provisioning is spread across providers.
                 let rotation = (attempt - 1) % servers.count
                 let orderedServers = Array(servers[rotation...]) + Array(servers[..<rotation])
+                // Supply the serial fallback BEFORE ADI provisioning.
+                // Normalising AnisetteData after fetch is too late: the
+                // anisette provider uses these headers during GrandSlam
+                // lookup/provisioning when it creates a fresh identity.
+                let provisioningHeaders = AnisetteRequestHeaders().with {
+                    $0.serialNumber = "C02000000000"
+                }
                 let result = try await anisetteManager.fetchAnisetteDataWithFailover(
                     servers: orderedServers,
                     identifier: identityIdentifier,
-                    existingAdiBlob: identityAdiBlob
+                    existingAdiBlob: identityAdiBlob,
+                    headers: provisioningHeaders
                 )
                 // Normalise the identity itself, not just the wire
                 // headers: SideSign reuses anisetteData.clientInfo
