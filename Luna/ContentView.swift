@@ -197,6 +197,455 @@ struct MainTabCustomizationView: View {
     }
 }
 
+
+/// Pandora bottom liquid-glass bar (user-supplied reference image,
+/// 2027-01-01): floating elongated capsule of deep midnight-blue
+/// translucent glass with nebula/star sparkle inside, thin gold
+/// lining with small diamond finials at both ends, ornate gold
+/// open-book Library / gothic-arch Downloads / star-lens Search
+/// icons, Pandora serif labels, and a glowing warm-gold oval
+/// liquid-glass bubble around the selected tab. Drawn natively
+/// (shapes/gradients/glass); the reference image is not embedded.
+/// The native TabView still owns content, tab order/customisation,
+/// Hide Downloads When Empty and selection state — this bar only
+/// replaces its visible chrome, so switching behaviour, badges and
+/// accessibility are preserved. The selection bubble morphs with
+/// the finger during a drag and commits on release, like the
+/// Browse segmented pill.
+struct PandoraBottomTabBar: View {
+    let sections: [MainAppSection]
+    let selectedRawValue: String
+    let downloadsBadgeCount: Int
+    let onSelect: (MainAppSection) -> Void
+
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var dragTranslation: CGFloat = 0
+    @State private var isDragging = false
+    @State private var suppressTapUntil: Date? = nil
+    @GestureState private var dragTouching = false
+
+    private var isCompactHeight: Bool { verticalSizeClass == .compact }
+    private var barHeight: CGFloat { isCompactHeight ? 62 : 78 }
+
+    private var selectedIndex: Int {
+        sections.firstIndex(where: { $0.rawValue == selectedRawValue }) ?? 0
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let count = max(sections.count, 1)
+            let tabWidth = width / CGFloat(count)
+            // Bubble centre follows the finger while scrubbing,
+            // clamped to the first/last tab centres.
+            let restingCenter = tabWidth * (CGFloat(selectedIndex) + 0.5)
+            let bubbleCenter = min(
+                max(restingCenter + dragTranslation, tabWidth * 0.5),
+                width - tabWidth * 0.5
+            )
+            let previewIndex = min(
+                max(Int(bubbleCenter / tabWidth), 0),
+                count - 1
+            )
+
+            ZStack {
+                barBackground
+                selectionBubble(width: tabWidth - 10)
+                    .position(x: bubbleCenter, y: barHeight / 2)
+                HStack(spacing: 0) {
+                    ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                        tabButton(section, isPreviewSelected: index == previewIndex)
+                            .frame(width: tabWidth, height: barHeight)
+                    }
+                }
+                finial.offset(x: -width / 2 + 1)
+                finial.offset(x: width / 2 - 1)
+            }
+            .frame(width: width, height: barHeight)
+            .contentShape(Capsule(style: .continuous))
+            .simultaneousGesture(scrubGesture(tabWidth: tabWidth, count: count))
+            .onChange(of: dragTouching) { touching in
+                // Gesture cancelled by the system/scroll view:
+                // onEnded may never fire, so snap the bubble back
+                // to the committed selection instead of stranding it.
+                if !touching && isDragging {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        dragTranslation = 0
+                        isDragging = false
+                    }
+                }
+            }
+        }
+        .frame(height: barHeight)
+        .frame(maxWidth: 620)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 2)
+        .shadow(color: Color.black.opacity(0.45), radius: 18, x: 0, y: 8)
+    }
+
+    private func scrubGesture(tabWidth: CGFloat, count: Int) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .local)
+            .updating($dragTouching) { _, state, _ in state = true }
+            .onChanged { value in
+                isDragging = true
+                dragTranslation = value.translation.width
+            }
+            .onEnded { value in
+                let restingCenter = tabWidth * (CGFloat(selectedIndex) + 0.5)
+                let endCenter = min(
+                    max(restingCenter + value.translation.width, tabWidth * 0.5),
+                    tabWidth * CGFloat(count) - tabWidth * 0.5
+                )
+                let target = min(max(Int(endCenter / tabWidth), 0), count - 1)
+                // The button under the finger must not fire on
+                // touch-up and override the drag's snap target.
+                suppressTapUntil = Date().addingTimeInterval(0.35)
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    dragTranslation = 0
+                    isDragging = false
+                    if sections.indices.contains(target) {
+                        onSelect(sections[target])
+                    }
+                }
+            }
+    }
+
+    // MARK: - Chrome
+
+    private var barBackground: some View {
+        ZStack {
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.05, green: 0.09, blue: 0.30).opacity(0.72),
+                            Color(red: 0.03, green: 0.05, blue: 0.20).opacity(0.82),
+                            Color(red: 0.10, green: 0.06, blue: 0.28).opacity(0.72)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            nebulaAndStars
+                .clipShape(Capsule(style: .continuous))
+            // Liquid-glass refraction: bright top rim light and a
+            // soft diagonal specular streak, like the reference.
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.30),
+                            Color.white.opacity(0.05),
+                            Color.clear,
+                            Color(red: 0.45, green: 0.60, blue: 1.0).opacity(0.10)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.98, green: 0.85, blue: 0.55).opacity(0.95),
+                            KitsuneVisualTheme.kitsune.border.opacity(0.55),
+                            Color(red: 0.85, green: 0.65, blue: 0.32).opacity(0.90)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var nebulaAndStars: some View {
+        ZStack {
+            Ellipse()
+                .fill(Color(red: 0.20, green: 0.35, blue: 0.95).opacity(0.35))
+                .frame(width: 190, height: 54)
+                .blur(radius: 22)
+                .offset(x: -70, y: -8)
+            Ellipse()
+                .fill(Color(red: 0.45, green: 0.20, blue: 0.85).opacity(0.28))
+                .frame(width: 170, height: 48)
+                .blur(radius: 24)
+                .offset(x: 90, y: 10)
+            Ellipse()
+                .fill(Color(red: 0.95, green: 0.75, blue: 0.40).opacity(0.16))
+                .frame(width: 130, height: 40)
+                .blur(radius: 20)
+                .offset(x: 10, y: 14)
+            // Deterministic star sparkle inside the glass.
+            ForEach(0..<26, id: \.self) { index in
+                let seed = Double(index * 37 + 11)
+                let x = CGFloat((seed.truncatingRemainder(dividingBy: 97)) / 97.0 - 0.5) * 520
+                let y = CGFloat((seed.truncatingRemainder(dividingBy: 53)) / 53.0 - 0.5) * (barHeight - 18)
+                Circle()
+                    .fill(Color.white.opacity(index % 4 == 0 ? 0.85 : 0.40))
+                    .frame(width: index % 5 == 0 ? 2.2 : 1.2,
+                           height: index % 5 == 0 ? 2.2 : 1.2)
+                    .offset(x: x, y: y)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func selectionBubble(width: CGFloat) -> some View {
+        ZStack {
+            Capsule(style: .continuous)
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color(red: 1.0, green: 0.88, blue: 0.58).opacity(0.42),
+                            Color(red: 0.95, green: 0.72, blue: 0.35).opacity(0.22),
+                            Color(red: 0.85, green: 0.58, blue: 0.22).opacity(0.08)
+                        ],
+                        center: .center,
+                        startRadius: 4,
+                        endRadius: max(width, barHeight) * 0.62
+                    )
+                )
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.38), Color.clear],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                )
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 1.0, green: 0.92, blue: 0.66),
+                            Color(red: 0.92, green: 0.70, blue: 0.34).opacity(0.85)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.3
+                )
+        }
+        .frame(width: width, height: barHeight - 10)
+        .shadow(color: Color(red: 0.98, green: 0.76, blue: 0.38).opacity(0.55),
+                radius: 14, x: 0, y: 0)
+        .allowsHitTesting(false)
+    }
+
+    /// Small ornate diamond finial on each end of the gold lining.
+    private var finial: some View {
+        ZStack {
+            DiamondShape()
+                .fill(Color(red: 0.08, green: 0.08, blue: 0.22))
+            DiamondShape()
+                .stroke(KitsuneVisualTheme.kitsune.accent.opacity(0.95), lineWidth: 1.1)
+            Circle()
+                .fill(KitsuneVisualTheme.kitsune.accent)
+                .frame(width: 3, height: 3)
+        }
+        .frame(width: 13, height: 19)
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Tabs
+
+    private func tabButton(_ section: MainAppSection, isPreviewSelected: Bool) -> some View {
+        Button {
+            if let suppressTapUntil, Date() < suppressTapUntil { return }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                onSelect(section)
+            }
+        } label: {
+            VStack(spacing: isCompactHeight ? 1 : 3) {
+                tabIcon(section, selected: isPreviewSelected)
+                    .frame(height: isCompactHeight ? 26 : 34)
+                    .overlay(alignment: .topTrailing) {
+                        if section == .downloads && downloadsBadgeCount > 0 {
+                            Text("\(downloadsBadgeCount)")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .foregroundStyle(Color(red: 0.10, green: 0.08, blue: 0.02))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(KitsuneVisualTheme.kitsune.accent))
+                                .offset(x: 14, y: -5)
+                        }
+                    }
+                Text(section.title)
+                    .font(.custom("Georgia", size: isCompactHeight ? 12 : 13.5))
+                    .foregroundStyle(
+                        isPreviewSelected
+                            ? Color(red: 0.99, green: 0.88, blue: 0.60)
+                            : Color(red: 0.72, green: 0.78, blue: 0.92).opacity(0.92)
+                    )
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(section.title)
+        .accessibilityIdentifier("tab.\(section.rawValue)")
+        .accessibilityAddTraits(isPreviewSelected ? [.isSelected] : [])
+    }
+
+    @ViewBuilder
+    private func tabIcon(_ section: MainAppSection, selected: Bool) -> some View {
+        let tint: Color = selected
+            ? Color(red: 0.99, green: 0.85, blue: 0.52)
+            : Color(red: 0.74, green: 0.80, blue: 0.94)
+        switch section {
+        case .library:
+            // Ornate gold open book with a gothic diamond above.
+            VStack(spacing: 0) {
+                DiamondShape()
+                    .stroke(tint, lineWidth: 1.1)
+                    .frame(width: 7, height: 10)
+                OpenBookShape()
+                    .stroke(tint, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                    .frame(width: 36, height: 24)
+                    .overlay {
+                        // Centre spine of the open book.
+                        Rectangle()
+                            .fill(tint.opacity(0.85))
+                            .frame(width: 1.2, height: 19)
+                            .offset(y: 1)
+                    }
+                    .shadow(color: selected ? tint.opacity(0.65) : .clear, radius: 6)
+            }
+        case .downloads:
+            // Down arrow inside a gothic arch frame.
+            ZStack {
+                GothicArchShape()
+                    .stroke(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                    .frame(width: 30, height: 36)
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .offset(y: 2)
+                DiamondShape()
+                    .fill(tint)
+                    .frame(width: 5, height: 7)
+                    .offset(y: -19)
+            }
+            .shadow(color: selected ? tint.opacity(0.65) : .clear, radius: 6)
+        case .search:
+            // Ornate magnifying glass with a star inside the lens.
+            ZStack {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 27, weight: .regular))
+                    .foregroundStyle(tint)
+                Image(systemName: "sparkle")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .offset(x: -3.5, y: -3.5)
+                DiamondShape()
+                    .stroke(tint.opacity(0.9), lineWidth: 1)
+                    .frame(width: 6, height: 8)
+                    .offset(y: -19)
+            }
+            .shadow(color: selected ? tint.opacity(0.65) : .clear, radius: 6)
+        }
+    }
+}
+
+private struct DiamondShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Open book outline: two curved pages meeting at a centre spine,
+/// with a shallow base curve like the reference icon.
+private struct OpenBookShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let spineTop = CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.22)
+        let spineBottom = CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.08)
+        // Left page.
+        path.move(to: spineTop)
+        path.addCurve(
+            to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.08),
+            control1: CGPoint(x: rect.minX + rect.width * 0.28, y: rect.minY),
+            control2: CGPoint(x: rect.minX + rect.width * 0.10, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - rect.height * 0.22))
+        path.addCurve(
+            to: spineBottom,
+            control1: CGPoint(x: rect.minX + rect.width * 0.16, y: rect.maxY - rect.height * 0.30),
+            control2: CGPoint(x: rect.minX + rect.width * 0.34, y: rect.maxY - rect.height * 0.20)
+        )
+        // Right page.
+        path.addCurve(
+            to: CGPoint(x: rect.maxX, y: rect.maxY - rect.height * 0.22),
+            control1: CGPoint(x: rect.maxX - rect.width * 0.34, y: rect.maxY - rect.height * 0.20),
+            control2: CGPoint(x: rect.maxX - rect.width * 0.16, y: rect.maxY - rect.height * 0.30)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.08))
+        path.addCurve(
+            to: spineTop,
+            control1: CGPoint(x: rect.maxX - rect.width * 0.10, y: rect.minY),
+            control2: CGPoint(x: rect.maxX - rect.width * 0.28, y: rect.minY)
+        )
+        return path
+    }
+}
+
+/// Pointed gothic arch frame for the Downloads icon.
+private struct GothicArchShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let shoulderY = rect.minY + rect.height * 0.34
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: shoulderY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.midX, y: rect.minY),
+            control: CGPoint(x: rect.minX + rect.width * 0.06, y: rect.minY + rect.height * 0.10)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: shoulderY),
+            control: CGPoint(x: rect.maxX - rect.width * 0.06, y: rect.minY + rect.height * 0.10)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        // Base plinth line.
+        path.move(to: CGPoint(x: rect.minX - 2, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX + 2, y: rect.maxY))
+        return path
+    }
+}
+
+private struct PandoraTabBarContentInsetModifier: ViewModifier {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: verticalSizeClass == .compact ? 70 : 88)
+        }
+    }
+}
+
+extension View {
+    /// Bottom safe-area room for the floating Pandora tab bar, so
+    /// tab content is never hidden behind it (the native tab bar
+    /// that used to provide this inset is hidden).
+    func pandoraTabBarContentInset() -> some View {
+#if os(tvOS)
+        self
+#else
+        modifier(PandoraTabBarContentInsetModifier())
+#endif
+    }
+}
+
 #if !os(tvOS)
 private struct PendingNotificationDetail: Identifiable {
     let id = UUID()
@@ -258,6 +707,11 @@ struct ContentView: View {
 
     private func configureTabBarAppearance() {
         #if !os(tvOS)
+        // The floating PandoraBottomTabBar replaces the native bar
+        // (user reference image, 2027-01-01); hide the system one
+        // so it cannot resurface over pushed pages. TabView still
+        // owns content/selection/order underneath.
+        UITabBar.appearance().isHidden = true
         let accent = UIColor(theme.effectiveAccentColor)
         if #available(iOS 26.0, *) {
             // Keep the system's Liquid Glass material/capsule. Only configure
@@ -515,31 +969,40 @@ struct ContentView: View {
                 switch section {
                 case .downloads:
                     Tab("Downloads", systemImage: "arrow.down.circle.fill", value: AppTab.downloads) {
-                        DownloadsView()
+                        DownloadsView().pandoraTabBarContentInset()
                     }
 #if !os(tvOS)
                     .badge(downloadManager.activeDownloadCount > 0 ? downloadManager.activeDownloadCount : 0)
 #endif
                 case .search:
                     Tab("Search", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
-                        SearchView()
+                        SearchView().pandoraTabBarContentInset()
                     }
                 case .library:
                     Tab("Library", systemImage: "books.vertical.fill", value: AppTab.library) {
-                        LibraryView()
+                        LibraryView().pandoraTabBarContentInset()
                     }
                 }
             }
         }
 #if !os(tvOS)
         .tabBarMinimizeBehavior(.never)
+        .lunaHideTabBar()
+        .overlay(alignment: .bottom) {
+            if !showingSettings && !playerCoversInterface {
+                PandoraBottomTabBar(
+                    sections: tabConfiguration.tabsForDisplay,
+                    selectedRawValue: selectedTab.rawValue,
+                    downloadsBadgeCount: downloadManager.activeDownloadCount
+                ) { section in
+                    if let tab = AppTab(rawValue: section.rawValue) {
+                        selectedTab = tab
+                    }
+                }
+            }
+        }
 #endif
-        // The native selection capsule controls which tab item receives this tint.
         .tint(theme.effectiveAccentColor)
-#if os(iOS)
-        .toolbarBackground(KitsuneVisualTheme.kitsune.card.opacity(0.42), for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
-#endif
     }
 #endif
 
@@ -664,18 +1127,18 @@ struct ContentView: View {
                 Group {
                     switch section {
                     case .downloads:
-                        DownloadsView()
+                        DownloadsView().pandoraTabBarContentInset()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
                             .tag(AppTab.downloads)
 #if !os(tvOS)
                             .badge(downloadManager.activeDownloadCount > 0 ? downloadManager.activeDownloadCount : 0)
 #endif
                     case .search:
-                        SearchView()
+                        SearchView().pandoraTabBarContentInset()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
                             .tag(AppTab.search)
                     case .library:
-                        LibraryView()
+                        LibraryView().pandoraTabBarContentInset()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
                             .tag(AppTab.library)
                     }
@@ -683,9 +1146,21 @@ struct ContentView: View {
             }
         }
         .tint(theme.effectiveAccentColor)
-#if os(iOS)
-        .toolbarBackground(KitsuneVisualTheme.kitsune.card.opacity(0.42), for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
+#if !os(tvOS)
+        .lunaHideTabBar()
+        .overlay(alignment: .bottom) {
+            if !showingSettings && !playerCoversInterface {
+                PandoraBottomTabBar(
+                    sections: tabConfiguration.tabsForDisplay,
+                    selectedRawValue: selectedTab.rawValue,
+                    downloadsBadgeCount: downloadManager.activeDownloadCount
+                ) { section in
+                    if let tab = AppTab(rawValue: section.rawValue) {
+                        selectedTab = tab
+                    }
+                }
+            }
+        }
 #endif
     }
 }
@@ -739,6 +1214,9 @@ struct ExperimentalContentView: View {
     }
 
     private func configureTabBarAppearance() {
+        // See ContentView: PandoraBottomTabBar replaces the native
+        // bar; hide the system one so it cannot resurface.
+        UITabBar.appearance().isHidden = true
         let accent = UIColor(theme.effectiveAccentColor)
         if #available(iOS 26.0, *) {
             // Do not install a legacy UITabBarAppearance on iOS 26: it replaces
@@ -893,16 +1371,16 @@ struct ExperimentalContentView: View {
                 Group {
                     switch section {
                     case .downloads:
-                        DownloadsView()
+                        DownloadsView().pandoraTabBarContentInset()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
                             .tag(ExperimentalMediaTab.downloads)
                             .badge(downloadManager.activeDownloadCount > 0 ? downloadManager.activeDownloadCount : 0)
                     case .search:
-                        SearchView()
+                        SearchView().pandoraTabBarContentInset()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
                             .tag(ExperimentalMediaTab.search)
                     case .library:
-                        LibraryView()
+                        LibraryView().pandoraTabBarContentInset()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
                             .tag(ExperimentalMediaTab.library)
                     }
@@ -910,10 +1388,20 @@ struct ExperimentalContentView: View {
             }
         }
         .tint(theme.effectiveAccentColor)
-#if os(iOS)
-        .toolbarBackground(KitsuneVisualTheme.kitsune.card.opacity(0.42), for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
-#endif
+        .lunaHideTabBar()
+        .overlay(alignment: .bottom) {
+            if !showingSettings && !playerCoversInterface {
+                PandoraBottomTabBar(
+                    sections: tabConfiguration.tabsForDisplay,
+                    selectedRawValue: selectedTab.rawValue,
+                    downloadsBadgeCount: downloadManager.activeDownloadCount
+                ) { section in
+                    if let tab = ExperimentalMediaTab(rawValue: section.rawValue) {
+                        selectedTab = tab
+                    }
+                }
+            }
+        }
     }
 
     private var experimentalSettingsFullScreen: some View {

@@ -1602,6 +1602,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private var mpvForegroundRecoveryTask: Task<Void, Never>?
     private var rendererPlaybackIntentGeneration = 0
     private var rendererPlaybackIntentIsPlaying = false
+    /// Bounded auto-resume for pauses the user did not ask for
+    /// (audio interruption/route loss, cache-pause, PiP warmup):
+    /// at most 3 attempts per load, cancelled by any intent change.
+    private var unintendedPauseResumeAttempts = 0
+    private var unintendedPauseResumeWorkItem: DispatchWorkItem?
     private var mpvAutomaticPictureInPictureAuthorization: MPVAutomaticPictureInPictureAuthorization?
     private var mpvBackgroundFallbackAutoPaused = false
     private var mpvBackgroundFallbackPauseIntentGeneration: Int?
@@ -4187,6 +4192,77 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         NotificationCenter.default.addObserver(self, selector: #selector(sceneWillEnterForeground(_:)), name: UIScene.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appScenePhaseDidChange(_:)), name: .lunaScenePhaseDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(audioSessionInterruption(_:)), name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
+        NotificationCenter.default.addObserver(self, selector: #selector(audioSessionRouteChanged(_:)), name: AVAudioSession.routeChangeNotification, object: AVAudioSession.sharedInstance())
+    }
+
+    /// Calls/Siri/other apps pause mpv's audio output; nothing
+    /// resumed it before. Resume only when the system says we may
+    /// and the user's intent is still playing.
+    @objc private func audioSessionInterruption(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue),
+              type == .ended else { return }
+        let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
+        guard options.contains(.shouldResume),
+              rendererPlaybackIntentIsPlaying, playbackDidStart,
+              !isClosing, isRunning else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        scheduleUnintendedPauseResume(reason: "audio-interruption-ended")
+    }
+
+    /// Headphones/AirPods disconnect can pause playback; treat it
+    /// as unintended when intent is playing (bounded resume).
+    @objc private func audioSessionRouteChanged(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let reasonValue = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue),
+              reason == .oldDeviceUnavailable,
+              rendererPlaybackIntentIsPlaying, playbackDidStart,
+              !isClosing, isRunning else { return }
+        scheduleUnintendedPauseResume(reason: "audio-route-lost")
+    }
+
+    /// Resume a pause the user did not ask for. Bounded (3 per
+    /// load), generation-checked so a user pause/close/new load
+    /// cancels it, and never at genuine end-of-content.
+    private func scheduleUnintendedPauseResume(reason: String) {
+        guard rendererPlaybackIntentIsPlaying, playbackDidStart,
+              !isClosing, isRunning,
+              unintendedPauseResumeAttempts < 3,
+              !AutoplayNextEpisodeSettings.isComplete(
+                position: cachedPosition, duration: cachedDuration
+              ) else { return }
+        unintendedPauseResumeWorkItem?.cancel()
+        let intentGeneration = rendererPlaybackIntentGeneration
+        let loadGeneration = playbackLoadGeneration
+        let attempt = unintendedPauseResumeAttempts + 1
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self,
+                  self.rendererPlaybackIntentIsPlaying,
+                  self.rendererPlaybackIntentGeneration == intentGeneration,
+                  self.playbackLoadGeneration == loadGeneration,
+                  !self.isClosing, self.isRunning,
+                  self.owningPlaybackSceneIsForegroundActive(),
+                  !self.mpvPictureInPictureControllerState().active,
+                  !self.mpvPictureInPictureControllerState().pending,
+                  !AutoplayNextEpisodeSettings.isComplete(
+                    position: self.cachedPosition, duration: self.cachedDuration
+                  ) else { return }
+            guard self.rendererIsPausedState() else {
+                self.unintendedPauseResumeAttempts = 0
+                return
+            }
+            self.unintendedPauseResumeAttempts = attempt
+            self.logMPV("unintended pause auto-resume reason=\(reason) attempt=\(attempt)")
+            self.rendererPlay(recordingPlaybackIntent: false)
+        }
+        unintendedPauseResumeWorkItem = workItem
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.6 * Double(attempt), execute: workItem
+        )
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -4367,13 +4443,20 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 guard let self, self.sizeTransitionGeneration == generation else { return }
                 self.isInSizeTransition = false
                 if !self.isClosing, self.isRunning {
-                    // Preserve playing/paused exactly as it was
-                    // before the rotation.
-                    if intentWasPlaying, self.rendererIsPausedState() {
+                    // Rotation must never originate a pause
+                    // (user, 2027-01-01: content started playing
+                    // then just paused, downloaded files too).
+                    // Intent was not recorded for normal autoplay
+                    // loads, so the old else-branch paused playing
+                    // content after every early rotation. Only
+                    // resume when intent (captured or current) is
+                    // playing; a user pause during rotation sets
+                    // intent false and is respected because the
+                    // current intent is checked too.
+                    if (intentWasPlaying || self.rendererPlaybackIntentIsPlaying),
+                       self.rendererPlaybackIntentIsPlaying,
+                       self.rendererIsPausedState() {
                         self.rendererPlay(recordingPlaybackIntent: false)
-                    } else if !intentWasPlaying, !self.rendererIsPausedState(),
-                              self.playbackDidStart {
-                        self.rendererPausePlayback()
                     }
                     self.rendererRenderingLayoutDidChange()
                     self.updatePiPButtonVisibility()
@@ -4926,7 +5009,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         pendingInitialResumeRetryCount = 0
         pendingInitialResumeLastRetryAt = nil
         releaseBackgroundRecoveryProgressGate(reason: "new-load")
-        rendererPlaybackIntentIsPlaying = false
+        // A load is an autoplay load unless the caller immediately
+        // overrides via applyPlaybackIntentAfterLoad(shouldResume:
+        // false). Recording intent=false here (the old behaviour)
+        // made rotation restore pause playing content and disabled
+        // background/foreground recovery for every normal load.
+        rendererPlaybackIntentIsPlaying = true
+        rendererPlaybackIntentGeneration &+= 1
+        unintendedPauseResumeAttempts = 0
+        unintendedPauseResumeWorkItem?.cancel()
+        unintendedPauseResumeWorkItem = nil
         mpvRecoveryProgressState = nil
         setVLCSubtitleStyleReloadProgressGate(active: false, reason: "new-load")
         if let info = mediaInfo {
@@ -16038,6 +16130,17 @@ extension PlayerViewController: MPVNativeRendererDelegate {
         }
         if !isPaused {
             rendererResumeForegroundRendering(reason: "mpv-unpause")
+            unintendedPauseResumeAttempts = 0
+            unintendedPauseResumeWorkItem?.cancel()
+            unintendedPauseResumeWorkItem = nil
+        } else if rendererPlaybackIntentIsPlaying, playbackDidStart,
+                  owningPlaybackSceneIsForegroundActive(),
+                  !mpvPictureInPictureControllerState().active,
+                  !mpvPictureInPictureControllerState().pending {
+            // Paused while intent is playing and the user did not
+            // ask for it (their pause clears intent first):
+            // cache-pause, audio route/interruption or PiP warmup.
+            scheduleUnintendedPauseResume(reason: "renderer-paused-intent-playing")
         }
         refreshIdleTimerForPlayback(reason: "mpv-pause-changed")
         if isRendererLoading {

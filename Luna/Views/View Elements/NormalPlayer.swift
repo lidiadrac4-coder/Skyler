@@ -225,6 +225,18 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private var playbackStalledObserver: NSObjectProtocol?
     private var mediaSelectionObserver: NSObjectProtocol?
     private var playbackDidStart = false
+    /// User/app playback intent, distinct from the player's
+    /// momentary timeControlStatus: autoplay loads intend playing;
+    /// only an explicit user pause (controls toggle, PiP pause,
+    /// close/handoff) clears it. Pauses arriving while intent is
+    /// playing are unintended (interruption, route loss, stall,
+    /// rotation) and get a bounded auto-resume (2027-01-01:
+    /// content started playing then just paused, downloads too).
+    private var playbackIntentIsPlaying = true
+    private var playbackIntentGeneration = 0
+    private var unintendedPauseResumeAttempts = 0
+    private var unintendedPauseResumeWorkItem: DispatchWorkItem?
+    private var lastTransportInteractionAt: Date?
     private var playbackFailureHandled = false
     private var slowProbeCount = 0
     private var playbackLoadGeneration = 0
@@ -336,6 +348,9 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         mediaSelectionIntent = request.mediaSelectionIntent
         embeddedSubtitlesAllowed = request.mediaSelectionIntent.subtitlesEnabled
         pendingResumePosition = request.resumePosition
+        playbackIntentIsPlaying = true
+        playbackIntentGeneration &+= 1
+        unintendedPauseResumeAttempts = 0
         installPlayerItem(url: request.url, headers: request.headers)
         Logger.shared.breadcrumb("NormalPlayer configure done player=\(player != nil) item=\(player?.currentItem != nil)")
     }
@@ -359,6 +374,9 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
 
     func beginPlaybackEngineHandoff() {
         guard !hasFinalizedPlaybackSession else { return }
+        playbackIntentIsPlaying = false
+        playbackIntentGeneration &+= 1
+        unintendedPauseResumeWorkItem?.cancel()
         isHandingOffPlaybackEngine = true
         playbackFailureHandled = true
         onAutomaticPlaybackFallback = nil
@@ -484,6 +502,18 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
             name: UIApplication.willResignActiveNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(audioSessionInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance()
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(audioSessionRouteChanged(_:)),
+            name: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance()
+        )
         activeProfileWillChangeCancellable = ProfileManager.shared.$activeProfileID
             .dropFirst()
             .removeDuplicates()
@@ -606,6 +636,83 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
 
     @objc private func cancelAutoplayForApplicationDeactivation() {
         autoplayEndGeneration = nil
+    }
+
+    @objc private func audioSessionInterruption(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue),
+              type == .ended else { return }
+        let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        guard AVAudioSession.InterruptionOptions(rawValue: optionsValue).contains(.shouldResume),
+              playbackIntentIsPlaying, playbackDidStart,
+              !hasFinalizedPlaybackSession, !isHandingOffPlaybackEngine else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        scheduleUnintendedPauseResume(reason: "audio-interruption-ended")
+    }
+
+    @objc private func audioSessionRouteChanged(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let reasonValue = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue),
+              reason == .oldDeviceUnavailable,
+              playbackIntentIsPlaying, playbackDidStart,
+              !hasFinalizedPlaybackSession, !isHandingOffPlaybackEngine else { return }
+        scheduleUnintendedPauseResume(reason: "audio-route-lost")
+    }
+
+    /// Bounded auto-resume for a pause the user did not ask for:
+    /// max 3 attempts per load, generation-checked (user pause,
+    /// close, handoff or new load cancels), never at genuine end,
+    /// never while PiP owns playback, never right after a
+    /// transport interaction (scrubbing pauses on purpose).
+    private func scheduleUnintendedPauseResume(reason: String) {
+        guard playbackIntentIsPlaying, playbackDidStart,
+              !hasFinalizedPlaybackSession, !isHandingOffPlaybackEngine,
+              unintendedPauseResumeAttempts < 3,
+              !AutoplayNextEpisodeSettings.isComplete(
+                position: player?.currentTime().seconds ?? 0,
+                duration: player?.currentItem?.duration.seconds ?? 0
+              ) else { return }
+        if let lastTransportInteractionAt,
+           Date().timeIntervalSince(lastTransportInteractionAt) < 2.0 {
+            return
+        }
+        unintendedPauseResumeWorkItem?.cancel()
+        let intentGeneration = playbackIntentGeneration
+        let loadGeneration = playbackLoadGeneration
+        let attempt = unintendedPauseResumeAttempts + 1
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self,
+                  self.playbackIntentIsPlaying,
+                  self.playbackIntentGeneration == intentGeneration,
+                  self.playbackLoadGeneration == loadGeneration,
+                  !self.hasFinalizedPlaybackSession,
+                  !self.isHandingOffPlaybackEngine,
+                  self.viewIfLoaded?.window != nil,
+                  !AutoplayNextEpisodeSettings.isComplete(
+                    position: self.player?.currentTime().seconds ?? 0,
+                    duration: self.player?.currentItem?.duration.seconds ?? 0
+                  ) else { return }
+#if os(iOS)
+            guard !self.isPictureInPictureActiveOrStarting else { return }
+#endif
+            guard let player = self.player,
+                  player.timeControlStatus == .paused else {
+                self.unintendedPauseResumeAttempts = 0
+                return
+            }
+            self.unintendedPauseResumeAttempts = attempt
+            Logger.shared.log(
+                "NormalPlayer: unintended pause auto-resume reason=\(reason) attempt=\(attempt)",
+                type: "Player"
+            )
+            self.playAtDefaultSpeed()
+        }
+        unintendedPauseResumeWorkItem = workItem
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.6 * Double(attempt), execute: workItem
+        )
     }
 
     private func tearDownPlaybackObservers() {
@@ -760,6 +867,9 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
 
     private func finalizePlaybackSessionIfNeeded(persistLatestPosition: Bool = false) {
         guard !hasFinalizedPlaybackSession else { return }
+        playbackIntentIsPlaying = false
+        playbackIntentGeneration &+= 1
+        unintendedPauseResumeWorkItem?.cancel()
         hasFinalizedPlaybackSession = true
         releaseEphemeralProxyOwnership()
         playbackLoadGeneration &+= 1
@@ -954,8 +1064,10 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         sizeTransitionGeneration += 1
         let generation = sizeTransitionGeneration
         pictureInPictureController?.canStartPictureInPictureAutomaticallyFromInline = false
-        let wasPlaying = player?.timeControlStatus == .playing
-            || (player?.rate ?? 0) > 0
+        // Intent, not momentary status: buffering/waiting reads
+        // not-playing, and the old restore then paused content
+        // that started during the transition.
+        let wasPlaying = playbackIntentIsPlaying
         coordinator.animate(alongsideTransition: { [weak self] _ in
             self?.view.setNeedsLayout()
             self?.view.layoutIfNeeded()
@@ -972,11 +1084,11 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
                    !self.isHandingOffPlaybackEngine,
                    !self.isPictureInPictureActiveOrStarting,
                    let player = self.player {
-                    if wasPlaying, player.timeControlStatus != .playing {
+                    // Rotation never originates a pause; only
+                    // resume when intent is still playing.
+                    if wasPlaying, self.playbackIntentIsPlaying,
+                       player.timeControlStatus == .paused {
                         self.playAtDefaultSpeed()
-                    } else if !wasPlaying, player.timeControlStatus == .playing,
-                              self.playbackDidStart {
-                        player.pause()
                     }
                 }
                 self.pictureInPictureController?.canStartPictureInPictureAutomaticallyFromInline =
@@ -1347,6 +1459,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     }
 
     func playAtDefaultSpeed() {
+        playbackIntentIsPlaying = true
         let savedSpeed = ProfileSettingsStore.active.double(forKey: "defaultPlaybackSpeed")
         let speed = Float(savedSpeed > 0 ? min(max(savedSpeed, 0.25), 3.0) : 1.0)
         Logger.shared.breadcrumb("NormalPlayer playAtDefaultSpeed speed=\(speed) player=\(player != nil) item=\(player?.currentItem != nil)")
@@ -1424,6 +1537,9 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
                           !self.isHandingOffPlaybackEngine else { return }
                     self.postStartStallWorkItem?.cancel()
                     self.postStartStallWorkItem = nil
+                    self.unintendedPauseResumeAttempts = 0
+                    self.unintendedPauseResumeWorkItem?.cancel()
+                    self.unintendedPauseResumeWorkItem = nil
                 }
             } else if player.timeControlStatus == .paused {
                 DispatchQueue.main.async { [weak self] in
@@ -1433,6 +1549,11 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
                           !self.isHandingOffPlaybackEngine else { return }
                     self.postStartStallWorkItem?.cancel()
                     self.postStartStallWorkItem = nil
+                    if self.playbackIntentIsPlaying {
+                        self.scheduleUnintendedPauseResume(
+                            reason: "time-control-paused-intent-playing"
+                        )
+                    }
                 }
             } else if player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
                 DispatchQueue.main.async { [weak self] in
@@ -1979,6 +2100,24 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         }
         postStartStallWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: workItem)
+        // Recover before failing: a waiting player whose intent is
+        // playing gets nudged back to play (local files included)
+        // instead of sitting paused until the failure card.
+        let loadGeneration = playbackLoadGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self,
+                  self.playbackLoadGeneration == loadGeneration,
+                  self.playbackIntentIsPlaying, self.playbackDidStart,
+                  !self.hasFinalizedPlaybackSession,
+                  !self.isHandingOffPlaybackEngine,
+                  self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            else { return }
+            Logger.shared.log(
+                "NormalPlayer: stall recovery nudge play",
+                type: "Player"
+            )
+            self.playAtDefaultSpeed()
+        }
     }
 
     func setupAudioSession() {
@@ -1988,7 +2127,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
             // routing (AirPods spatial, HomePod, HDMI) available
             // instead of a stereo-only session.
             try audioSession.setCategory(
-                .playback, mode: .moviePlayback, routeSharingPolicy: .longFormAudio
+                .playback, mode: .moviePlayback, policy: .longFormAudio
             )
             let surroundEnabled = Settings.shared.mpvSurroundSoundEnabled
             if #available(iOS 15.0, tvOS 15.0, *),
@@ -2050,8 +2189,25 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
               resumePosition.isFinite,
               resumePosition > 0 else { return }
         let duration = player?.currentItem?.duration.seconds ?? .nan
-        guard !duration.isFinite || resumePosition < duration else { return }
-        player?.seek(to: CMTime(seconds: resumePosition, preferredTimescale: 600))
+        // A stale resume point at/past the real end (different
+        // cut, re-download) paused at EOF instead of playing:
+        // restart from the beginning in that case.
+        if duration.isFinite, duration > 0, resumePosition >= duration - 5 {
+            player?.seek(to: .zero) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.playbackIntentIsPlaying else { return }
+                    self.playAtDefaultSpeed()
+                }
+            }
+            return
+        }
+        player?.seek(to: CMTime(seconds: resumePosition, preferredTimescale: 600)) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.playbackIntentIsPlaying,
+                      self.player?.timeControlStatus == .paused else { return }
+                self.playAtDefaultSpeed()
+            }
+        }
         Logger.shared.log("Resumed AVPlayer playback from \(Int(resumePosition))s", type: "Progress")
     }
 
@@ -2170,6 +2326,19 @@ private extension NormalPlayer {
             ?? configuredRequest?.launchContext?.streamName
         controller.onPlaybackIntentChange = { [weak self] in
             self?.autoplayEndGeneration = nil
+            self?.lastTransportInteractionAt = Date()
+            self?.unintendedPauseResumeWorkItem?.cancel()
+        }
+        controller.onUserPlayPauseIntent = { [weak self] willPlay in
+            guard let self else { return }
+            self.playbackIntentIsPlaying = willPlay
+            self.playbackIntentGeneration &+= 1
+            self.lastTransportInteractionAt = Date()
+            if willPlay {
+                self.unintendedPauseResumeAttempts = 0
+            } else {
+                self.unintendedPauseResumeWorkItem?.cancel()
+            }
         }
         controller.onClose = { [weak self] in
             self?.closeAVPlayer()
@@ -3333,6 +3502,7 @@ private final class IOSAVPlayerMediaControlsController {
     var onAudioSelectionChanged: ((_ languageTag: String?) -> Void)?
     var onClose: (() -> Void)?
     var onPlaybackIntentChange: (() -> Void)?
+    var onUserPlayPauseIntent: ((Bool) -> Void)?
     var onPlaybackLockToggle: (() -> Void)?
     var onPictureInPicture: (() -> Void)?
     var onServices: (() -> Void)?
@@ -4195,7 +4365,9 @@ private final class IOSAVPlayerMediaControlsController {
     private func togglePlayback() {
         guard let player else { return }
         onPlaybackIntentChange?()
-        if player.timeControlStatus == .paused {
+        let willPlay = player.timeControlStatus == .paused
+        onUserPlayPauseIntent?(willPlay)
+        if willPlay {
             player.playImmediately(atRate: selectedSpeed)
         } else {
             player.pause()

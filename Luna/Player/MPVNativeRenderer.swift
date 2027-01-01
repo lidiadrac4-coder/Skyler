@@ -1303,6 +1303,15 @@ final class MPVNativeRenderer: PlayerRenderer {
             return
         }
         ensureAudioSessionActive()
+        // A pause from the previous item/user pause must not carry
+        // into a new autoplay load (mpv keeps the pause property
+        // across loadfile replace): content appeared to start then
+        // sit paused. Downloaded/local files must never
+        // cache-pause either.
+        isPaused = false
+        setProperty(name: "pause", value: "no")
+        setProperty(name: "cache-pause", value: url.isFileURL ? "no" : "yes")
+        setProperty(name: "cache-pause-wait", value: url.isFileURL ? "0" : "5")
 
         apply(commands: preset.commands, on: handle)
         command(handle, ["stop"])
@@ -2393,7 +2402,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     private func ensureAudioSessionActive() {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .moviePlayback, routeSharingPolicy: .longFormAudio)
+            try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormAudio)
             try session.setActive(true)
             lunaApplyPreferredOutputChannels(log: { [weak self] in self?.logMPV($0) })
             LunaAudioRouteWatcher.shared.ensureInstalled()
@@ -4038,13 +4047,23 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     }
 
     private func demuxerCacheProfile(for url: URL) -> DemuxerCacheProfile {
+        // Downloaded/local files never cache-pause: an underrun
+        // read as "starts playing then just pauses" (2027-01-01).
+        if url.isFileURL {
+            return DemuxerCacheProfile(
+                forwardBytes: "80MiB",
+                backBytes: "50MiB",
+                pauseWaitSeconds: "0",
+                name: "local-file"
+            )
+        }
         let shared = DemuxerCacheProfile(
             forwardBytes: "80MiB",
             backBytes: "50MiB",
             pauseWaitSeconds: "5",
             name: "shared"
         )
-        guard isPhysicalIPad, !url.isFileURL else { return shared }
+        guard isPhysicalIPad else { return shared }
 
         let memoryGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
         if memoryGB >= 6 {
@@ -4070,6 +4089,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         _ = gpuRenderer.command(["set", "demuxer-max-bytes", profile.forwardBytes])
         _ = gpuRenderer.command(["set", "demuxer-max-back-bytes", profile.backBytes])
         _ = gpuRenderer.command(["set", "cache-pause-wait", profile.pauseWaitSeconds])
+        _ = gpuRenderer.command(["set", "cache-pause", url.isFileURL ? "no" : "yes"])
         Logger.shared.log(
             "[MPVGPUPlayerBridge] demuxer cache profile=\(profile.name) forward=\(profile.forwardBytes) back=\(profile.backBytes) pauseWait=\(profile.pauseWaitSeconds)s local=\(url.isFileURL)",
             type: "MPV"
@@ -4135,6 +4155,9 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
         applyPreset(preset)
         applyDemuxerCacheProfile(for: url)
         delegate?.renderer(self, didChangeLoading: true)
+        // Autoplay load: bridge state must not stay stale-paused
+        // until the external renderer's first state callback.
+        isPaused = false
         gpuRenderer.load(url, headers: headers, generation: generation)
         gpuRenderer.play()
         applySubtitleStyle(lastAppliedSubtitleStyle)
@@ -5485,7 +5508,7 @@ final class MPVGPUPlayerBridge: PlayerRenderer {
     private func ensureAudioSessionActive() {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .moviePlayback, routeSharingPolicy: .longFormAudio)
+            try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormAudio)
             try session.setActive(true)
             lunaApplyPreferredOutputChannels(log: { Logger.shared.log("[MPVGPUPlayerBridge] \($0)", type: "MPV") })
             LunaAudioRouteWatcher.shared.ensureInstalled()
@@ -6079,6 +6102,7 @@ final class MPVSampleBufferPiPBridge: PlayerRenderer {
         didLogFreshIPadStartupFence = false
         hasDeferredFreshIPadPlaybackState = false
         delegate?.renderer(self, didChangeLoading: true)
+        isPaused = false
         sampleRenderer.load(url, headers: headers)
         sampleBufferNativeLoadGeneration = sampleRenderer.currentLoadGeneration
         sampleRenderer.play()
