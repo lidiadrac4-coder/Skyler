@@ -962,6 +962,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var renderContext: OpaquePointer?
     private var currentMode: RenderMode = .openGL
     private var openGLAPIType = Array("opengl\0".utf8CString)
+    private var selectedRenderBackend = "uninitialized"
     private var openGLRenderParams = [mpv_render_param](repeating: mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil), count: 4)
     private var blockForTargetTime: Int32 = 0
 
@@ -1700,38 +1701,83 @@ final class MPVNativeRenderer: PlayerRenderer {
         let subVisibility = mpv.flatMap { getStringProperty(handle: $0, name: "sub-visibility") } ?? "nil"
         let voConfigured = mpv.flatMap { getStringProperty(handle: $0, name: "vo-configured") } ?? "nil"
         let hwdec = mpv.flatMap { getStringProperty(handle: $0, name: "hwdec-current") } ?? "nil"
-        return "mode=\(currentMode) running=\(isRunning) stopping=\(isStopping) context=\(renderContext != nil) paused=\(isPaused) loading=\(isLoading) ready=\(isReadyToSeek) pos=\(String(format: "%.2f", cachedPosition))/\(String(format: "%.2f", cachedDuration)) video=\(String(format: "%.0fx%.0f", size.width, size.height)) glBounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight) vid=\(vid) sid=\(sid) subVisible=\(subVisibility) vo=\(voConfigured) hwdec=\(hwdec) tracksVideo=\(videoCount) selectedVideo=\(selectedVideo) tracksSub=\(subtitleCount) selectedSub=\(selectedSubtitle) selectedVideoMemory=\(selectedVideoTrackID.map(String.init) ?? "nil") trackPreview=\(trackPreview) bridge={\(pipBridge.debugSnapshot())}"
+        return "mode=\(currentMode) renderer=\(selectedRenderBackend) running=\(isRunning) stopping=\(isStopping) context=\(renderContext != nil) paused=\(isPaused) loading=\(isLoading) ready=\(isReadyToSeek) pos=\(String(format: "%.2f", cachedPosition))/\(String(format: "%.2f", cachedDuration)) video=\(String(format: "%.0fx%.0f", size.width, size.height)) glBounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight) vid=\(vid) sid=\(sid) subVisible=\(subVisibility) vo=\(voConfigured) hwdec=\(hwdec) tracksVideo=\(videoCount) selectedVideo=\(selectedVideo) tracksSub=\(subtitleCount) selectedSub=\(selectedSubtitle) selectedVideoMemory=\(selectedVideoTrackID.map(String.init) ?? "nil") trackPreview=\(trackPreview) bridge={\(pipBridge.debugSnapshot())}"
     }
 
     private func createOpenGLRenderContext() throws {
         guard let glContext else { throw RendererError.glContextCreationFailed }
         guard let handle = mpv else { return }
-        logMPV("creating OpenGL render context")
-        var status: Int32 = 0
-        performOnMainSync {
-            EAGLContext.setCurrent(glContext)
-            var initParams = LunaMPVOpenGLInitParams(get_proc_address: lunaMPVGetOpenGLProcAddress, get_proc_address_ctx: nil)
-            status = openGLAPIType.withUnsafeMutableBufferPointer { apiPointer in
-                withUnsafeMutablePointer(to: &initParams) { initPointer in
-                    var params = [
-                        mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE, data: UnsafeMutableRawPointer(apiPointer.baseAddress)),
-                        mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, data: UnsafeMutableRawPointer(initPointer)),
-                        mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil)
-                    ]
-                    return params.withUnsafeMutableBufferPointer { buffer -> Int32 in
-                        guard let baseAddress = buffer.baseAddress else { return -1 }
-                        return mpv_render_context_create(&renderContext, handle, baseAddress)
+        logMPV("creating OpenGL render context with gpu-next preference")
+
+        func createContext(rendererName: String) -> Int32 {
+            var status: Int32 = 0
+            performOnMainSync {
+                EAGLContext.setCurrent(glContext)
+                var initParams = LunaMPVOpenGLInitParams(
+                    get_proc_address: lunaMPVGetOpenGLProcAddress,
+                    get_proc_address_ctx: nil
+                )
+                var rendererType = Array(rendererName.utf8CString)
+                var advanced: Int32 = 1
+                status = openGLAPIType.withUnsafeMutableBufferPointer { apiPointer in
+                    rendererType.withUnsafeMutableBufferPointer { rendererPointer in
+                        withUnsafeMutablePointer(to: &initParams) { initPointer in
+                            withUnsafeMutablePointer(to: &advanced) { advancedPointer in
+                                var params = [
+                                    mpv_render_param(
+                                        type: MPV_RENDER_PARAM_API_TYPE,
+                                        data: UnsafeMutableRawPointer(apiPointer.baseAddress)
+                                    ),
+                                    mpv_render_param(
+                                        type: MPV_RENDER_PARAM_RENDERER,
+                                        data: UnsafeMutableRawPointer(rendererPointer.baseAddress)
+                                    ),
+                                    mpv_render_param(
+                                        type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                                        data: UnsafeMutableRawPointer(initPointer)
+                                    ),
+                                    mpv_render_param(
+                                        type: MPV_RENDER_PARAM_ADVANCED_CONTROL,
+                                        data: UnsafeMutableRawPointer(advancedPointer)
+                                    ),
+                                    mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil)
+                                ]
+                                return params.withUnsafeMutableBufferPointer { buffer -> Int32 in
+                                    guard let baseAddress = buffer.baseAddress else { return -1 }
+                                    return mpv_render_context_create(&renderContext, handle, baseAddress)
+                                }
+                            }
+                        }
                     }
                 }
+                EAGLContext.setCurrent(nil)
             }
-            EAGLContext.setCurrent(nil)
+            return status
         }
-        guard status >= 0, renderContext != nil else {
-            logMPV("OpenGL render context creation failed status=\(status)")
-            throw RendererError.renderContextCreation(status)
+
+        var status = createContext(rendererName: "gpu-next")
+        if status >= 0, renderContext != nil {
+            selectedRenderBackend = "gpu-next"
+        } else {
+            if let failedContext = renderContext {
+                performOnMainSync {
+                    EAGLContext.setCurrent(glContext)
+                    mpv_render_context_free(failedContext)
+                    renderContext = nil
+                    EAGLContext.setCurrent(nil)
+                }
+            }
+            logMPV("gpu-next render backend unavailable status=\(status); retrying legacy gpu")
+            status = createContext(rendererName: "gpu")
+            guard status >= 0, renderContext != nil else {
+                logMPV("OpenGL render context creation failed status=\(status)")
+                throw RendererError.renderContextCreation(status)
+            }
+            selectedRenderBackend = "gpu"
         }
+
         installRenderUpdateCallback()
-        logMPV("OpenGL render context ready pacing=display-link-throttled renderBlockForTargetTime=\(blockForTargetTime)")
+        logMPV("OpenGL render context ready renderer=\(selectedRenderBackend) pacing=display-link-throttled renderBlockForTargetTime=\(blockForTargetTime)")
     }
 
     private func destroyRenderContext() {
