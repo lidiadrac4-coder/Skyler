@@ -252,10 +252,17 @@ private struct PandoraRabbitThumb: View {
 
     var body: some View {
         ZStack {
+            // The rabbit is present even at rest: show only its
+            // head/ears inside the small thumb. Touching the seekbar
+            // expands the bubble and reveals the full rabbit.
             if !isActive {
-                Circle()
-                    .fill(paleGold)
-                    .frame(width: 7, height: 7)
+                Image("PandoraRabbitScrubber")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 13, height: 19)
+                    .frame(width: 15, height: 9, alignment: .top)
+                    .clipped()
+                    .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
