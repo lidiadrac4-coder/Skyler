@@ -1081,8 +1081,10 @@ extension View {
         #if os(iOS)
         self
             .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
-            .listRowSeparator(.visible)
-            .listRowSeparatorTint(KitsuneVisualTheme.kitsune.border.opacity(0.28))
+            // The custom silver outline now supplies both the section
+            // perimeter and the internal row dividers. Hide the system
+            // separator so it cannot double the hand-drawn glass lining.
+            .listRowSeparator(.hidden)
             .listRowBackground(LunaSettingsCardRowBackground())
         #else
         self
@@ -1153,18 +1155,15 @@ struct LunaSettingsCardRowBackground: View {
             realGlass: true,
             fallbackSheen: false
         )
-        // Side edges only: a full per-row stroke would draw a
-        // line between every pair of rows and re-split the
-        // unified card.
-        .overlay(alignment: .leading) {
+        // Complete the silver perimeter on every row. The row
+        // rectangles meet inside the grouped List, so their shared
+        // top/bottom strokes become the section's hairline dividers;
+        // the List clips the first and last rows to its rounded
+        // inset-grouped corners, leaving one continuous outer frame.
+        .overlay {
             Rectangle()
-                .fill(lining.sideGradient)
-                .frame(width: lining.lineWidth)
-        }
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(lining.sideGradient)
-                .frame(width: lining.lineWidth)
+                .strokeBorder(lining.gradient, lineWidth: lining.lineWidth)
+                .allowsHitTesting(false)
         }
     }
 }
