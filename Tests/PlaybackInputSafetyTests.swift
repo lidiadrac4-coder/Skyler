@@ -156,8 +156,8 @@ final class PlaybackInputSafetyTests: XCTestCase {
         XCTAssertEqual(drivers.first, "avfoundation")
         XCTAssertEqual(drivers.last, "coreaudio")
         #else
-        XCTAssertEqual(drivers.first, "audiounit")
-        XCTAssertEqual(drivers.last, "avfoundation")
+        XCTAssertEqual(drivers.first, "avfoundation")
+        XCTAssertEqual(drivers.last, "audiounit")
         #endif
     }
 
@@ -1414,8 +1414,8 @@ final class CastMediaPolicyTests: XCTestCase {
 
 final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     #if os(iOS)
-    func testAudioUnitIsPreferredForCompressedAudioOnIOS() {
-        XCTAssertEqual(PlaybackAudioOutputPolicy.driverList, "audiounit,avfoundation")
+    func testAVSampleBufferRendererIsPreferredForAtmosOnIOS() {
+        XCTAssertEqual(PlaybackAudioOutputPolicy.driverList, "avfoundation,audiounit")
     }
     #endif
 
