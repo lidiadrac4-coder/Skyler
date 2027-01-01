@@ -657,7 +657,13 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue),
               reason == .oldDeviceUnavailable,
               playbackIntentIsPlaying, playbackDidStart,
-              !hasFinalizedPlaybackSession, !isHandingOffPlaybackEngine else { return }
+              !hasFinalizedPlaybackSession, !isHandingOffPlaybackEngine,
+              // Only resume onto another external output (device
+              // switch); never blast onto the built-in speaker
+              // after headphones disconnect.
+              AVAudioSession.sharedInstance().currentRoute.outputs.contains(
+                where: { $0.portType != .builtInSpeaker }
+              ) else { return }
         scheduleUnintendedPauseResume(reason: "audio-route-lost")
     }
 
@@ -4023,7 +4029,10 @@ private final class IOSAVPlayerMediaControlsController {
             guard let self else { return }
             self.onPlaybackIntentChange?()
             self.isScrubbing = true
-            self.wasPlayingBeforeScrub = self.player?.timeControlStatus == .playing
+            // Waiting-to-play is still playing intent: capturing
+            // only .playing meant a scrub during buffering never
+            // resumed afterwards.
+            self.wasPlayingBeforeScrub = self.player?.timeControlStatus != .paused
             self.player?.pause()
             self.showTemporarily()
         }, for: .touchDown)

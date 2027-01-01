@@ -4221,7 +4221,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue),
               reason == .oldDeviceUnavailable,
               rendererPlaybackIntentIsPlaying, playbackDidStart,
-              !isClosing, isRunning else { return }
+              !isClosing, isRunning,
+              AVAudioSession.sharedInstance().currentRoute.outputs.contains(
+                where: { $0.portType != .builtInSpeaker }
+              ) else { return }
         scheduleUnintendedPauseResume(reason: "audio-route-lost")
     }
 
