@@ -1078,7 +1078,7 @@ extension View {
     func lunaSettingsCardRow() -> some View {
         #if os(iOS)
         self
-            .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
+            .listRowInsets(EdgeInsets(top: 1, leading: 18, bottom: 1, trailing: 18))
             // The custom silver outline now supplies both the section
             // perimeter and the internal row dividers. Hide the system
             // separator so it cannot double the hand-drawn glass lining.
@@ -1145,22 +1145,24 @@ struct LunaSettingsCardRowBackground: View {
     @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
+        // Follow the List section's container shape rather than drawing
+        // a separate small rounded outline around every row. Adjacent rows
+        // now read as one continuous glass card, like Age Filters, while
+        // the inner silver stroke stays deliberately restrained.
         LunaPandoraGlassSurface(
-            shape: RoundedRectangle(cornerRadius: 11, style: .continuous),
+            shape: ContainerRelativeShape(),
             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
             lining: lining,
             showsLining: false,
             realGlass: true,
             fallbackSheen: false
         )
-        // Keep the perimeter on the same rounded shape as the glass.
-        // Each inset row has its own restrained outline, so the corners
-        // remain visible instead of the square strokes being clipped by List.
         .overlay {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(lining.gradient, lineWidth: lining.lineWidth)
+            ContainerRelativeShape()
+                .strokeBorder(lining.gradient.opacity(0.58), lineWidth: 0.6)
                 .allowsHitTesting(false)
         }
+        .clipShape(ContainerRelativeShape())
     }
 }
 
