@@ -1653,7 +1653,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             .padding(.vertical, 10)
             .lunaLiquidGlass(
                 in: RoundedRectangle(cornerRadius: 26, style: .continuous),
-                tint: pandoraDarkGlassTint,
+                tint: Color.black.opacity(0.45),
                 interactive: false,
                 realGlass: true
             )
