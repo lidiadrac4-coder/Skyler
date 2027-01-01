@@ -1707,6 +1707,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     private func createOpenGLRenderContext() throws {
         guard let glContext else { throw RendererError.glContextCreationFailed }
         guard let handle = mpv else { return }
+        selectedRenderBackend = "uninitialized"
         logMPV("creating OpenGL render context with gpu-next preference")
 
         func createContext(rendererName: String) -> Int32 {
