@@ -1,5 +1,6 @@
 import SwiftUI
 import SideSign
+import AnisetteKit
 import Security
 import UIKit
 import ZIPFoundation
@@ -473,7 +474,6 @@ final class SideloadingAppleAccountService: ObservableObject {
         var identityAdiBlob = storedAnisetteIdentifier == nil
             ? nil : Self.keychainData(account: "anisette-adi-blob")
         var identityWasRefused = false
-        var accountInfoRefusals = 0
         var apple503Refusals = 0
         var transientServerRefusals = 0
         while true {
@@ -505,10 +505,18 @@ final class SideloadingAppleAccountService: ObservableObject {
                 // identity provisioning is spread across providers.
                 let rotation = (attempt - 1) % servers.count
                 let orderedServers = Array(servers[rotation...]) + Array(servers[..<rotation])
+                // Supply the serial fallback BEFORE ADI provisioning.
+                // Normalising AnisetteData after fetch is too late: the
+                // anisette provider uses these headers during GrandSlam
+                // lookup/provisioning when it creates a fresh identity.
+                let provisioningHeaders = AnisetteRequestHeaders().with {
+                    $0.serialNumber = "C02000000000"
+                }
                 let result = try await anisetteManager.fetchAnisetteDataWithFailover(
                     servers: orderedServers,
                     identifier: identityIdentifier,
-                    existingAdiBlob: identityAdiBlob
+                    existingAdiBlob: identityAdiBlob,
+                    headers: provisioningHeaders
                 )
                 // Normalise the identity itself, not just the wire
                 // headers: SideSign reuses anisetteData.clientInfo
@@ -589,9 +597,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 }
                 return
             } catch {
-                if error.localizedDescription.contains("20970") { accountInfoRefusals += 1 }
                 let environmentMismatch = Self.isEnvironmentMismatchError(error)
-                    && accountInfoRefusals <= 3
                 // 503 from Apple's edge (provisioning lookup/SPIM/PTM
                 // or SRP init) is an identity/request-shape refusal,
                 // like -29004/-20970, not a password failure. Treat it
@@ -661,7 +667,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         // invalidate the code the user is about to enter.
         let text = error.localizedDescription.lowercased()
         return text.contains("29004") || text.contains("22410")
-            || text.contains("45061") || text.contains("20970")
+            || text.contains("45061")
             || text.contains("environment mismatch")
             || text.contains("environmental mismatch")
             || text.contains("not provisioned for this server")
@@ -747,7 +753,7 @@ final class SideloadingAppleAccountService: ObservableObject {
             return "Apple refused the verification request itself (HTTP 434) — this does not mean the code was wrong. Tap \u{201C}Send a new code\u{201D} and enter only the newest code."
         }
         if text.contains("20970") {
-            return "Apple refused Pandora's sign-in request before checking your password (error -20970) \u{2014} this does not mean your account information was wrong. Pandora retried with a fresh device identity; if it persists, wait a few minutes and sign in again, using only the newest code Apple sends."
+            return "Apple rejected the sign-in request before checking your password (error -20970). This usually means the GrandSlam request is missing required client-app identity information, not that your password or anisette device identity is wrong. Update Pandora to a build with the Apple sign-in fix, then try again."
         }
         if text.contains("no current certificates")
             || text.contains("matching the provided certificate") {

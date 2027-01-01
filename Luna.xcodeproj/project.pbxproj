@@ -227,6 +227,7 @@
 		A11F00000000000000000001 /* AppPerformanceOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F00000000000000000002 /* AppPerformanceOverlay.swift */; };
 		B5A0C0DE0000000000000001 /* CatalogPipelinePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A0C0DE0000000000000002 /* CatalogPipelinePolicyTests.swift */; };
 		5A1D51000000000000000003 /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1D51000000000000000002 /* SideSign */; };
+		ANIKITB000000000000001 /* AnisetteKit in Frameworks */ = {isa = PBXBuildFile; productRef = ANIKITD000000000000001 /* AnisetteKit */; };
 /* Begin PBXCopyFilesBuildPhase section */
 		12F745372EB539F000889684 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -539,6 +540,7 @@
 				AD0000072FD9000000AD0007 /* ZIPFoundation in Frameworks */,
 				AD0000432FDB000000AD0043 /* AsyncDisplayKit in Frameworks */,
 				5A1D51000000000000000003 /* SideSign in Frameworks */,
+				ANIKITB000000000000001 /* AnisetteKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1101,6 +1103,7 @@
 				AD0000422FDB000000AD0042 /* AsyncDisplayKit */,
 				SKYSOUPPROD0000000000001 /* SwiftSoup */,
 				5A1D51000000000000000002 /* SideSign */,
+				ANIKITD000000000000001 /* AnisetteKit */,
 			);
 			productName = Luna;
 			productReference = 13F0725B2E4B2D3300EF90EB /* Luna.app */;
@@ -1169,6 +1172,7 @@
 				AD0000412FDB000000AD0041 /* XCRemoteSwiftPackageReference "Texture" */,
 				SKYSOUPPKG00000000000001 /* XCRemoteSwiftPackageReference "SwiftSoup" */,
 				5A1D51000000000000000001 /* XCRemoteSwiftPackageReference "SideSign" */,
+				ANIKITP000000000000001 /* XCRemoteSwiftPackageReference "AnisetteKit" */,
 				GCSTPKG00000000000000001 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */,
 			);
 			productRefGroup = 13F0725C2E4B2D3300EF90EB /* Products */;
@@ -1968,6 +1972,14 @@
 				revision = "8f2154754f7b8f3d86ece34a1afb14be4ca63c62";
 			};
 		};
+		ANIKITP000000000000001 /* XCRemoteSwiftPackageReference "AnisetteKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mahee96/AnisetteKit.git";
+			requirement = {
+				kind = branch;
+				branch = main;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -2061,6 +2073,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5A1D51000000000000000001 /* XCRemoteSwiftPackageReference "SideSign" */;
 			productName = SideSign;
+		};
+		ANIKITD000000000000001 /* AnisetteKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ANIKITP000000000000001 /* XCRemoteSwiftPackageReference "AnisetteKit" */;
+			productName = AnisetteKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 
