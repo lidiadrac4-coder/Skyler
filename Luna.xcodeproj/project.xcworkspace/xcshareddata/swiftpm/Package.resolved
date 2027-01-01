@@ -93,9 +93,9 @@
     {
       "identity": "sidesign",
       "kind": "remoteSourceControl",
-      "location": "https://github.com/olivame/SideSign.git",
+      "location": "https://github.com/czh1998yr/SideSign.git",
       "state": {
-        "revision": "8f2154754f7b8f3d86ece34a1afb14be4ca63c62"
+        "revision": "3275bdd939d4378933d86b0a9539bb87cc3943cc"
       }
     },
     {
