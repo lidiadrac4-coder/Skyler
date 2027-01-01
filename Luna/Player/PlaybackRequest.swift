@@ -122,7 +122,9 @@ enum PlaybackAudioOutputPolicy {
         #if os(macOS)
         return "avfoundation,coreaudio"
         #else
-        return "avfoundation,audiounit"
+        // AudioUnit can negotiate IEC 61937 compressed output; prefer it for
+        // Atmos/TrueHD passthrough, while AVFoundation remains the PCM fallback.
+        return "audiounit,avfoundation"
         #endif
     }
 
