@@ -2734,8 +2734,13 @@ private struct TVDiagnosticsView: View {
             Section(header: LunaSettingsSectionHeader("Playback")) {
                 LabeledContent("Selected Engine", value: PlaybackEngine.selected.displayName)
                     .focusable()
+                #if os(tvOS)
                 LabeledContent("MPV Metal", value: MPVTVRenderer.isAvailable ? "Available" : "Unavailable")
                     .focusable()
+                #else
+                LabeledContent("MPV Metal", value: "tvOS only")
+                    .focusable()
+                #endif
                 LabeledContent("Fallback", value: "AVPlayer")
                     .focusable()
             }
