@@ -2529,7 +2529,7 @@ private struct MPVPlayerSettingsPage: View {
     private var mpvHDRDescription: String {
         switch store.mpvHDRMode {
         case .auto:
-            return "Uses HDR on compatible displays and SDR everywhere else. Dolby Vision output depends on the playback engine, video profile, and display; use AVPlayer for compatible Dolby Vision streams."
+            return "Uses HDR on compatible displays and SDR everywhere else. Dolby Vision dynamic metadata depends on the MPV renderer, video profile, and display; otherwise MPV may render the HDR base layer."
         case .hdr:
             return "Forces HDR and may look wrong on non-HDR displays."
         case .sdr:
