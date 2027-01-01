@@ -229,7 +229,7 @@ enum PlaybackEngine: String, CaseIterable, Codable, Identifiable {
 #if os(macOS)
             return "Use AVPlayer first and retry the same stream with MPV if AVPlayer cannot start playback."
 #elseif os(tvOS)
-            return "Use MPV first and retry with AVPlayer if MPV cannot produce the first frame."
+            return "Use MPV by default. Dolby Vision and Dolby Atmos stay in the MPV playback pipeline; no automatic AVPlayer switch."
 #else
             return "Use MPV by default on iPhone and iPad. Dolby Vision and Dolby Atmos stay in the MPV playback pipeline; no automatic AVPlayer switch."
 #endif
