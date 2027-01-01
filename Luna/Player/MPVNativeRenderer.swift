@@ -2673,6 +2673,14 @@ final class MPVNativeRenderer: PlayerRenderer {
         let preview = tracks.prefix(8).map { track -> String in
             let selected = track.selected ? "*" : ""
             let codec = track.codec.isEmpty ? "unknown" : track.codec
+            let codecProfile = track.codecProfile.isEmpty ? nil : track.codecProfile
+            let dolbyVision = track.dolbyVisionProfile > 0
+                ? "DVp\(track.dolbyVisionProfile)L\(track.dolbyVisionLevel)"
+                : nil
+            let formatMetadata = [codecProfile, dolbyVision]
+                .compactMap { $0 }
+                .joined(separator: ",")
+            let formatText = formatMetadata.isEmpty ? "" : "[\(formatMetadata)]"
             let flags = [
                 track.external ? "external" : nil,
                 track.defaultTrack ? "default" : nil,
@@ -2681,7 +2689,7 @@ final class MPVNativeRenderer: PlayerRenderer {
             .compactMap { $0 }
             .joined(separator: ",")
             let flagText = flags.isEmpty ? "" : "[\(flags)]"
-            return "\(track.type)#\(track.id)\(selected):\(track.title){\(codec)}\(flagText)"
+            return "\(track.type)#\(track.id)\(selected):\(track.title){\(codec)}\(formatText)\(flagText)"
         }.joined(separator: "|")
         let summary = "video=\(videoCount) selectedVideo=\(selectedVideo ?? -1) audio=\(audioCount) selectedAudio=\(selectedAudio) subs=\(subtitleCount) selectedSub=\(selectedSubtitle) preview=\(preview)"
         guard summary != lastTrackSummary else { return }
