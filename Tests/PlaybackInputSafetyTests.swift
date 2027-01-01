@@ -150,13 +150,14 @@ final class PlaybackInputSafetyTests: XCTestCase {
 
     func testSpatialAudioDriverRetainsThePlatformFallback() {
         let drivers = PlaybackAudioOutputPolicy.driverList.split(separator: ",").map(String.init)
-        XCTAssertEqual(drivers.first, "avfoundation")
         XCTAssertEqual(drivers.count, 2)
         XCTAssertEqual(Set(drivers).count, drivers.count)
         #if os(macOS)
+        XCTAssertEqual(drivers.first, "avfoundation")
         XCTAssertEqual(drivers.last, "coreaudio")
         #else
-        XCTAssertEqual(drivers.last, "audiounit")
+        XCTAssertEqual(drivers.first, "audiounit")
+        XCTAssertEqual(drivers.last, "avfoundation")
         #endif
     }
 
@@ -1415,6 +1416,21 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     #if os(iOS)
     func testAudioUnitIsPreferredForCompressedAudioOnIOS() {
         XCTAssertEqual(PlaybackAudioOutputPolicy.driverList, "audiounit,avfoundation")
+    }
+    #endif
+
+    #if os(iOS) || os(tvOS)
+    func testTrueHDUsesLosslessDecodeInsteadOfUnsupportedCoreAudioBitstream() throws {
+        let suite = "Pandora.TrueHD.CoreAudio.\\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "mpvDolbyAtmosEnabled")
+        defaults.set(true, forKey: "mpvTrueHDAtmosEnabled")
+        defaults.set(true, forKey: "mpvSurroundSoundEnabled")
+
+        let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        XCTAssertEqual(settings.options["audio-spdif"], "eac3")
+        XCTAssertEqual(settings.options["audio-channels"], "auto")
     }
     #endif
 
