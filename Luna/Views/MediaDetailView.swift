@@ -2216,6 +2216,7 @@ struct MediaDetailContentView: View {
                     toggleMediaNotifications()
                 }
                 .accessibilityValue(isFollowingLocalNotifications ? Text("Following") : Text("Not following"))
+                .disabled(isUpdatingMediaNotifications)
             }
         }
     }
@@ -2504,6 +2505,7 @@ struct MediaDetailContentView: View {
                 ) {
                     toggleMediaNotifications()
                 }
+                .disabled(isUpdatingMediaNotifications)
             }
 
             if searchResult.isMovie {
@@ -3798,11 +3800,12 @@ struct MediaDetailContentView: View {
                         systemName: isFollowingLocalNotifications ? "bell.fill" : "bell",
                         foregroundColor: isFollowingLocalNotifications ? KitsuneVisualTheme.kitsune.accent : .white,
                         title: "Notifications",
-                        hint: "Choose episode and future-season alerts.",
+                        hint: "Toggle episode and future-season notifications.",
                         selectionState: isFollowingLocalNotifications
                     ) {
                         toggleMediaNotifications()
                     }
+                    .disabled(isUpdatingMediaNotifications)
                 }
 #endif
             }
