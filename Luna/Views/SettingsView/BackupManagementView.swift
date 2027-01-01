@@ -155,7 +155,6 @@ struct BackupManagementView: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LunaScrollTracker())
         }
         .lunaPageTitle("Backup & Import")
         .lunaHideScrollIndicators()

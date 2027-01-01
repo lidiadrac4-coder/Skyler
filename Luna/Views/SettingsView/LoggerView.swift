@@ -202,7 +202,6 @@ struct LoggerView: View {
             }
             .padding(.top, 16)
             .padding(.bottom, 32)
-            .background(LunaScrollTracker())
         }
         .lunaPageTitle(NSLocalizedString("Logs", comment: ""))
         .lunaSilverSettingsLining()

@@ -47,7 +47,7 @@ private struct LunaLoadingSpinner: View {
                 // of a one-shot onAppear animation. SwiftUI can recreate or
                 // interrupt repeatForever animations when lazy Browse rows
                 // appear/disappear or their transaction disables animations.
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 120.0, paused: false)) { context in
                     let elapsed = context.date.timeIntervalSinceReferenceDate
                     spinner(
                         rotation: elapsed.truncatingRemainder(dividingBy: 0.85) / 0.85 * 360,

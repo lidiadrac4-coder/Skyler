@@ -385,7 +385,6 @@ struct MediaDetailContentView: View {
     @State private var isShowingSearchResultPreview = false
     @State private var errorMessage: String?
     @State private var ambientColor: Color = Color.black
-    @State private var scrollOffset: CGFloat = 0
     @State private var showFullSynopsis: Bool = false
     @State private var showFullMetadata: Bool = true
     @State private var synopsis: String = ""
@@ -740,17 +739,6 @@ struct MediaDetailContentView: View {
         )
     }
 
-    private var backgroundScrollOffset: CGFloat {
-#if os(iOS)
-        usesWideDetailLayout ? 0 : scrollOffset
-#else
-        scrollOffset
-#endif
-    }
-
-    private var scrollOffsetUpdateThreshold: CGFloat {
-        designMetrics.scrollOffsetThreshold
-    }
 
     private var hasActiveSources: Bool {
         !serviceManager.activeServices.isEmpty ||
@@ -1901,19 +1889,10 @@ struct MediaDetailContentView: View {
                         tvAwareHeroImageSection
                         contentContainer
                     }
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: ScrollOffsetPreferenceKey.self,
-                                value: -geo.frame(in: .named("mediaDetailScroll")).origin.y
-                            )
-                        }
-                    )
                     // No hero colour bleed: the model hero is an
                     // inset card over the Pandora backdrop.
                 }
                 .lunaNoScrollEdgeBlur()
-                .coordinateSpace(name: "mediaDetailScroll")
                 // Disable elastic overscroll on the detail surface
                 // so the inset hero card keeps its resting inset.
                 .mediaDetailNoBounce()
@@ -1922,10 +1901,6 @@ struct MediaDetailContentView: View {
                 // its ScrollViewReader wrapper. This is the same arrangement
                 // used by Home and removes the landscape content safe-area gutters.
                 .ignoresSafeArea(edges: usesLandscapeDetailComposition ? [.top, .leading, .trailing] : .top)
-                .onPreferenceChange(ScrollOffsetPreferenceKey.self) { newOffset in
-                    guard abs(scrollOffset - newOffset) >= scrollOffsetUpdateThreshold else { return }
-                    scrollOffset = newOffset
-                }
                 .onChangeComp(of: notificationEpisodeScrollGeneration) { _, _ in
                     withAnimation(.easeInOut(duration: 0.38)) {
                         if !scrollsToEpisodeSection, let selectedEpisodeForSearch {

@@ -1635,26 +1635,38 @@ struct BrowseMediaView: View {
     private var chronologicallyOrderedResults: [TMDBSearchResult] {
         guard sort == .newest || sort == .oldest else { return results }
         let ascending = (currentFilters.showsUpcomingOnly ?? false) || sort == .oldest
-        return results.enumerated().sorted { left, right in
-            func dateKey(_ result: TMDBSearchResult) -> String? {
-                let raw = mediaType.tmdbValue == "tv" || mediaType.isAnime
-                    ? (result.firstAirDate ?? result.releaseDate)
-                    : (result.releaseDate ?? result.firstAirDate)
-                guard let raw, raw.count >= 4 else { return nil }
+        // Decorate-sort: each date key is derived and validated once
+        // per title, not once per comparison.
+        let decorated = results.enumerated().map { offset, result -> (offset: Int, dateKey: String?, result: TMDBSearchResult) in
+            let raw = mediaType.tmdbValue == "tv" || mediaType.isAnime
+                ? (result.firstAirDate ?? result.releaseDate)
+                : (result.releaseDate ?? result.firstAirDate)
+            var dateKey: String?
+            if let raw, raw.count >= 4 {
                 let key = String(raw.prefix(10))
-                let pattern = key.count == 4 ? #"^\d{4}$"# : #"^\d{4}-\d{2}-\d{2}$"#
-                return key.range(of: pattern, options: .regularExpression) == nil ? nil : key
+                let characters = Array(key)
+                let isYear = characters.count == 4
+                    && characters.allSatisfy(\.isNumber)
+                let isFullDate = characters.count == 10
+                    && characters[4] == "-" && characters[7] == "-"
+                    && characters.enumerated().allSatisfy {
+                        $0.offset == 4 || $0.offset == 7 || $0.element.isNumber
+                    }
+                if isYear || isFullDate {
+                    dateKey = key
+                }
             }
-            let leftDate = dateKey(left.element)
-            let rightDate = dateKey(right.element)
-            switch (leftDate, rightDate) {
+            return (offset, dateKey, result)
+        }
+        return decorated.sorted { left, right in
+            switch (left.dateKey, right.dateKey) {
             case let (lhs?, rhs?) where lhs != rhs:
                 return ascending ? lhs < rhs : lhs > rhs
             case (_?, nil): return true
             case (nil, _?): return false
             default: return left.offset < right.offset
             }
-        }.map(\.element)
+        }.map(\.result)
     }
     private var minimumRating: Double { currentFilters.minimumRating }
     private var ageRating: BrowseAgeRating {
@@ -2648,16 +2660,18 @@ struct BrowseMediaView: View {
     private var resultsGrid: some View {
         // Prefetch from the final visible cards only. Avoid a separate eager
         // sentinel that can start pagination while the grid is still at the top.
-        VStack(spacing: 0) {
+        let orderedResults = chronologicallyOrderedResults
+        let paginationTriggerIDs = Set(orderedResults.suffix(6).map(\.stableIdentity))
+        return VStack(spacing: 0) {
             LazyVGrid(columns: gridColumns, spacing: isTvOS ? 16 : UnifiedPosterGridLayout.spacing) {
-                ForEach(chronologicallyOrderedResults, id: \.stableIdentity) { result in
+                ForEach(orderedResults, id: \.stableIdentity) { result in
                     SearchResultCard(result: result)
                         .onAppear {
                             // Start the next server batch before the user reaches the
                             // absolute end of a 50-title page. This avoids a dead pause
                             // while the final row is on screen and re-arms after each page.
-                            if chronologicallyOrderedResults.count >= 6,
-                               chronologicallyOrderedResults.suffix(6).contains(where: { $0.stableIdentity == result.stableIdentity }) {
+                            if orderedResults.count >= 6,
+                               paginationTriggerIDs.contains(result.stableIdentity) {
                                 loadNextPage()
                             }
                         }

@@ -202,14 +202,26 @@ nonisolated(unsafe) private static var inFlight: [String: Task<String?, Never>] 
         return url.absoluteString
     }
 
+    // In-memory copy of the persisted dictionary: cards read this
+    // synchronously while scrolling, so it must not re-read (and
+    // re-bridge) the whole UserDefaults dictionary on every render.
+    nonisolated(unsafe) private static var storedCache: [String: String]?
+
     private static func stored() -> [String: String] {
-        UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
+        lock.lock(); defer { lock.unlock() }
+        if let storedCache { return storedCache }
+        let values = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
+        storedCache = values
+        return values
     }
 
     private static func store(_ url: String, forKey key: String) {
-        lock.lock(); defer { lock.unlock() }
-        var values = stored()
+        lock.lock()
+        var values = storedCache
+            ?? (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String] ?? [:])
         values[key] = url
+        storedCache = values
+        lock.unlock()
         UserDefaults.standard.set(values, forKey: defaultsKey)
     }
 

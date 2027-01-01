@@ -44,7 +44,6 @@ struct NuvioScraperSettingsView: View {
                 }
                 .padding(.top, 16)
                 .padding(.bottom, 32)
-                .background(LunaScrollTracker())
             }
             .lunaHideScrollIndicators()
 #endif

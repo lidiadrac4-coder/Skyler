@@ -25,6 +25,15 @@ enum KingfisherImageCacheConfigurator {
 #else
         let cache = ImageCache.default
 #endif
+        // Decode off the main thread for every Kingfisher load
+        // (poster grids included), not just prefetches, so image
+        // arrivals during a scroll never block a frame.
+        if !KingfisherManager.shared.defaultOptions.contains(where: {
+            if case .backgroundDecode = $0 { return true }
+            return false
+        }) {
+            KingfisherManager.shared.defaultOptions.append(.backgroundDecode)
+        }
         var memoryConfig = cache.memoryStorage.config
         memoryConfig.totalCostLimit = memoryCostLimit
         memoryConfig.countLimit = memoryCountLimit

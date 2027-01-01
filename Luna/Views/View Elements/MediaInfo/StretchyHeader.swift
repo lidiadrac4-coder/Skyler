@@ -102,7 +102,12 @@ struct ResilientArtworkImage<Placeholder: View>: View {
 #if canImport(UIKit)
                     .onSuccess { result in
                         guard currentURL == imageURL else { return }
-                        onImageLoaded?(Color.ambientColor(from: result.image))
+                        // Ambient extraction resizes and scans pixels
+                        // on the main thread; poster cards pass no
+                        // handler, so never pay it for them.
+                        if let onImageLoaded {
+                            onImageLoaded(Color.ambientColor(from: result.image))
+                        }
                         onImageURLLoaded?(imageURL)
                     }
 #endif

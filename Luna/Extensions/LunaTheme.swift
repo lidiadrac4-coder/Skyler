@@ -1173,7 +1173,6 @@ private struct LunaAutoGradientModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .coordinateSpace(name: "lunaGradientScroll")
             .background(
                 SettingsGradientBackground()
                     .ignoresSafeArea()

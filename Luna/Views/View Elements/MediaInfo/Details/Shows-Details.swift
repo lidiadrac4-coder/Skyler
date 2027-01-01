@@ -311,6 +311,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var seasonLoadTask: Task<Void, Never>?
     @State private var seasonLoadGeneration = 0
     @State private var selectedEpisodePageStartByKey: [String: Int] = [:]
+    // Season carousel (2027-01-01 model video): fractional index while
+    // swiping/snapping, nil when resting on the selected season. The
+    // preview index drives the centred subtitle mid-drag, before the
+    // snap settles; direction drives the episode-list transition.
+    @State private var seasonCarouselOffsetIndex: CGFloat?
+    @State private var seasonCarouselStartIndex: CGFloat = 0
+    @State private var seasonCarouselPreviewIndex: Int?
+    @State private var seasonCarouselDragStartTranslation: CGFloat?
+    @State private var seasonCarouselLastDragEnd: Date?
+    @State private var episodeTransitionDirection = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hydratedAnimeEpisodePageKeys = Set<String>()
     @State private var episodeClassificationsBySeason: [Int: AnimeEpisodeClassifications] = [:]
     @State private var episodeClassificationProviderIDs: [Int: Int] = [:]
@@ -712,36 +723,50 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         seasonSelectorStyled
                         seasonSelectorInsertedContent
 
-                        HStack {
-                            // Italic serif season subtitle when the
-                            // season has a real distinct name.
-                            if let subtitle = specialEpisodeContext?.title ?? pandoraSeasonSubtitle {
+                        // Centred italic serif subtitle under the
+                        // capsule, as in the model video ("Season 1
+                        // of 2 — Vampire Reign • 12 episodes"); it
+                        // crossfades to the incoming season mid-swipe.
+                        // Page menu / download-all keep their place
+                        // at the trailing edge.
+                        ZStack {
+                            if let subtitle = seasonCarouselSubtitle(seasons: regularSeasons) {
                                 Text(subtitle)
                                     .font(KitsuneVisualTheme.kitsune.headingFont(size: 16))
                                     .italic()
                                     .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.92))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
+                                    .id(subtitle)
+                                    .transition(.opacity)
                             }
 
-                            Spacer()
+                            HStack {
+                                Spacer()
 
-                            if let activeSeasonDetail {
-                                episodePageMenu(for: activeSeasonDetail)
-                            }
+                                if let activeSeasonDetail {
+                                    episodePageMenu(for: activeSeasonDetail)
+                                }
 
 #if !os(tvOS)
-                            if activeSeasonDetail != nil && hasActiveSources {
-                                Button(action: startDownloadAllSeason) {
-                                    Image(systemName: "arrow.down.circle")
-                                        .font(.title3)
-                                        .foregroundColor(.white)
+                                if activeSeasonDetail != nil && hasActiveSources {
+                                    Button(action: startDownloadAllSeason) {
+                                        Image(systemName: "arrow.down.circle")
+                                            .font(.title3)
+                                            .foregroundColor(.white)
+                                    }
+                                    .disabled(isDownloadingAll)
                                 }
-                                .disabled(isDownloadingAll)
-                            }
 #endif
+                            }
                         }
+                        .animation(
+                            reduceMotion ? nil : .easeInOut(duration: 0.25),
+                            value: seasonCarouselSubtitle(seasons: regularSeasons)
+                        )
                         .foregroundColor(sectionTitleColor)
                         .padding(.horizontal)
-                        .padding(.top)
+                        .padding(.top, 2)
                     } else {
                         episodesSectionHeader
                         seasonSelectorInsertedContent
@@ -1199,61 +1224,28 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         return name
     }
 
+    /// Season carousel matching the 2027-01-01 model video: one dark
+    /// glass capsule, the selected season centred in gold serif with a
+    /// line–diamond–line rule under it, neighbours peeking dimmed at
+    /// the capsule edges. Swiping/dragging moves the track with the
+    /// finger (gold and diamond crossfade by proximity to centre),
+    /// the subtitle swaps to the incoming season once it passes
+    /// halfway, and release snaps to the nearest season with a short
+    /// spring settle. Tapping a peeking neighbour slides it to centre
+    /// the same way. Selection logic and accessibility identifiers
+    /// are unchanged; tvOS keeps focusable buttons with no drag.
     private var seasonSelectorStyled: some View {
-        // One dark glass capsule; selected season is a filled
-        // gold pill with dark text (2027-01-01 video). Selection
-        // logic/accessibility identifiers unchanged.
         if let tvShow = tvShow {
             let seasons = tvShow.seasons.filter { $0.seasonNumber > 0 }
             if shouldShowSeasonSwitcher(for: seasons) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(seasons) { season in
-                            let isSelected = specialEpisodeContext == nil && selectedSeason?.id == season.id
-                            Button {
-                                selectSeason(season, tvShowId: tvShow.id)
-                            } label: {
-                                Text("Season \(season.seasonNumber)")
-                                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 24 : 15))
-                                    .tracking(1.0)
-                                    .foregroundColor(isSelected
-                                        ? Color(red: 0.10, green: 0.07, blue: 0.02)
-                                        : KitsuneVisualTheme.kitsune.primaryText.opacity(0.85))
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 18)
-                                    .padding(.vertical, isTvOS ? 14 : 10)
-                                    .background {
-                                        if isSelected {
-                                            Capsule(style: .continuous)
-                                                .fill(LinearGradient(
-                                                    colors: [
-                                                        Color(red: 0.98, green: 0.86, blue: 0.55),
-                                                        KitsuneVisualTheme.kitsune.accent,
-                                                        Color(red: 0.72, green: 0.52, blue: 0.22)
-                                                    ],
-                                                    startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing
-                                                ))
-                                        }
-                                    }
-                            }
-#if os(tvOS)
-                            .buttonStyle(TVMediaCardButtonStyle())
-#else
-                            .buttonStyle(PlainButtonStyle())
-#endif
-                            .accessibilityIdentifier("mediaDetail.season.\(season.seasonNumber)")
-                            .accessibilityValue(isSelected ? "Selected" : "")
-                        }
-                    }
-                    .padding(6)
+                GeometryReader { geometry in
+                    seasonCarousel(
+                        seasons: seasons,
+                        tvShow: tvShow,
+                        width: geometry.size.width
+                    )
                 }
-                .lunaLiquidGlass(
-                    in: Capsule(style: .continuous),
-                    tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
-                    interactive: false,
-                    realGlass: true
-                )
+                .frame(height: isTvOS ? 96 : 68)
                 .padding(.horizontal)
                 .padding(.vertical, 6)
             } else {
@@ -1262,6 +1254,241 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         } else {
             EmptyView()
         }
+    }
+
+    private func seasonCarousel(
+        seasons: [TMDBSeason],
+        tvShow: TMDBTVShowWithSeasons,
+        width: CGFloat
+    ) -> some View {
+        // Neighbour centres sit ~0.48 capsule widths from centre in
+        // the video, so half their label peeks inside the capsule.
+        let itemWidth = min(max(width * 0.48, 150), 340)
+        let selectedIndex = seasons.firstIndex { $0.id == selectedSeason?.id } ?? 0
+        let displayedIndex = seasonCarouselOffsetIndex ?? CGFloat(selectedIndex)
+
+        return HStack(spacing: 0) {
+            ForEach(Array(seasons.enumerated()), id: \.element.id) { index, season in
+                seasonCarouselItem(
+                    season: season,
+                    tvShow: tvShow,
+                    itemWidth: itemWidth,
+                    proximity: max(0, 1 - abs(displayedIndex - CGFloat(index)))
+                )
+            }
+        }
+        .offset(x: width / 2 - itemWidth / 2 - displayedIndex * itemWidth)
+        .frame(width: width, height: isTvOS ? 96 : 68, alignment: .leading)
+        .clipShape(Capsule(style: .continuous))
+        .lunaLiquidGlass(
+            in: Capsule(style: .continuous),
+            tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
+            interactive: false,
+            realGlass: true
+        )
+        .contentShape(Capsule(style: .continuous))
+        // Tap / focus selection slides the track; mid-drag commits
+        // are driven by the drag offset itself, not this animation.
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86),
+            value: selectedSeason?.id
+        )
+#if !os(tvOS)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { value in
+                    if seasonCarouselDragStartTranslation == nil {
+                        // Horizontal intent only: a vertical page
+                        // scroll starting on the capsule must not
+                        // move the season track.
+                        guard abs(value.translation.width)
+                            >= abs(value.translation.height) else { return }
+                        seasonCarouselDragStartTranslation = value.translation.width
+                        seasonCarouselStartIndex = displayedIndex
+                    }
+                    let rawIndex = seasonCarouselStartIndex
+                        - (value.translation.width
+                            - (seasonCarouselDragStartTranslation ?? 0)) / itemWidth
+                    seasonCarouselOffsetIndex = rubberBandedCarouselIndex(
+                        rawIndex,
+                        count: seasons.count
+                    )
+                    // Commit (and swap the subtitle) as soon as the
+                    // incoming season passes halfway, as in the
+                    // video; dragging back commits back.
+                    let preview = min(
+                        max(Int(rawIndex.rounded()), 0),
+                        seasons.count - 1
+                    )
+                    seasonCarouselPreviewIndex = preview
+                    if seasons[preview].id != selectedSeason?.id
+                        || specialEpisodeContext != nil {
+                        commitCarouselSeason(seasons[preview], tvShow: tvShow)
+                    }
+                }
+                .onEnded { value in
+                    guard seasonCarouselDragStartTranslation != nil else { return }
+                    seasonCarouselDragStartTranslation = nil
+                    seasonCarouselLastDragEnd = Date()
+                    let dragTarget = Int(
+                        (seasonCarouselOffsetIndex ?? CGFloat(selectedIndex)).rounded()
+                    )
+                    // Flick velocity may carry one season past the
+                    // drag position, never more.
+                    let predictedAdditionalTravel = value.predictedEndTranslation.width
+                        - value.translation.width
+                    let velocityTarget = Int(
+                        ((seasonCarouselOffsetIndex ?? CGFloat(selectedIndex))
+                            - predictedAdditionalTravel / itemWidth).rounded()
+                    )
+                    let target = min(
+                        max(min(max(velocityTarget, dragTarget - 1), dragTarget + 1), 0),
+                        seasons.count - 1
+                    )
+                    seasonCarouselPreviewIndex = nil
+                    if reduceMotion {
+                        seasonCarouselOffsetIndex = nil
+                    } else {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                            seasonCarouselOffsetIndex = CGFloat(target)
+                        }
+                        // Hand control back to the selected season
+                        // once the snap settles, so external season
+                        // changes (specials, notification routes)
+                        // move the track again.
+                        let targetID = seasons[target].id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            if selectedSeason?.id == targetID {
+                                seasonCarouselOffsetIndex = nil
+                            }
+                        }
+                    }
+                    if seasons[target].id != selectedSeason?.id
+                        || specialEpisodeContext != nil {
+                        commitCarouselSeason(seasons[target], tvShow: tvShow)
+                    }
+                }
+        )
+#endif
+        .accessibilityIdentifier("mediaDetail.seasonPicker")
+    }
+
+    private func seasonCarouselItem(
+        season: TMDBSeason,
+        tvShow: TMDBTVShowWithSeasons,
+        itemWidth: CGFloat,
+        proximity: CGFloat
+    ) -> some View {
+        let isSelected = specialEpisodeContext == nil && selectedSeason?.id == season.id
+        // Gold at centre, dim grey-lavender at the edges, crossfaded
+        // continuously while swiping (video frames show both labels
+        // half-lit mid-drag).
+        let labelColor = Color(
+            red: 0.62 + (0.93 - 0.62) * Double(proximity),
+            green: 0.60 + (0.79 - 0.60) * Double(proximity),
+            blue: 0.58 + (0.46 - 0.58) * Double(proximity)
+        )
+        return Button {
+            if let lastDragEnd = seasonCarouselLastDragEnd,
+               Date().timeIntervalSince(lastDragEnd) < 0.35 {
+                return
+            }
+            if reduceMotion {
+                commitCarouselSeason(season, tvShow: tvShow)
+            } else {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                    commitCarouselSeason(season, tvShow: tvShow)
+                }
+            }
+        } label: {
+            VStack(spacing: 5) {
+                Text("SEASON \(season.seasonNumber)")
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 26 : 17))
+                    .tracking(2.2)
+                    .foregroundColor(labelColor)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    carouselRule(flipped: true)
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: isTvOS ? 8 : 5))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                    carouselRule(flipped: false)
+                }
+                .opacity(0.12 + 0.88 * Double(proximity))
+                .accessibilityHidden(true)
+            }
+            .frame(width: itemWidth, height: isTvOS ? 96 : 68)
+            .contentShape(Rectangle())
+        }
+#if os(tvOS)
+        .buttonStyle(TVMediaCardButtonStyle())
+#else
+        .buttonStyle(PlainButtonStyle())
+#endif
+        .accessibilityIdentifier("mediaDetail.season.\(season.seasonNumber)")
+        .accessibilityLabel("Season \(season.seasonNumber)")
+        .accessibilityValue(isSelected ? "Selected" : "")
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private func carouselRule(flipped: Bool) -> some View {
+        Rectangle()
+            .fill(
+                LinearGradient(
+                    colors: [
+                        KitsuneVisualTheme.kitsune.accent.opacity(0),
+                        KitsuneVisualTheme.kitsune.accent.opacity(0.85)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .frame(width: isTvOS ? 52 : 34, height: 1)
+            .scaleEffect(x: flipped ? -1 : 1, y: 1)
+    }
+
+    private func rubberBandedCarouselIndex(_ raw: CGFloat, count: Int) -> CGFloat {
+        let upper = CGFloat(max(count - 1, 0))
+        if raw < 0 { return raw * 0.35 }
+        if raw > upper { return upper + (raw - upper) * 0.35 }
+        return raw
+    }
+
+    private func commitCarouselSeason(_ season: TMDBSeason, tvShow: TMDBTVShowWithSeasons) {
+        guard season.id != selectedSeason?.id || specialEpisodeContext != nil else { return }
+#if os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+#endif
+        selectSeason(season, tvShowId: tvShow.id)
+    }
+
+    /// "Season 1 of 2 — Vampire Reign • 12 episodes" (model video),
+    /// using the mid-drag preview season when swiping. The distinct
+    /// season name is included only when it is not generic
+    /// "Season N"; specials keep their own title.
+    private func seasonCarouselSubtitle(seasons: [TMDBSeason]) -> String? {
+        if let specialTitle = specialEpisodeContext?.title {
+            return specialTitle
+        }
+        let index = seasonCarouselPreviewIndex
+            ?? seasons.firstIndex { $0.id == selectedSeason?.id }
+        guard let index, seasons.indices.contains(index) else {
+            return pandoraSeasonSubtitle
+        }
+        let season = seasons[index]
+        var parts = ["Season \(index + 1) of \(seasons.count)"]
+        let name = season.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, name.lowercased() != "season \(season.seasonNumber)" {
+            parts[0] += " — \(name)"
+        }
+        if season.episodeCount > 0 {
+            parts.append(
+                season.episodeCount == 1
+                    ? "1 episode"
+                    : "\(season.episodeCount) episodes"
+            )
+        }
+        return parts.joined(separator: " • ")
     }
 
     @ViewBuilder
@@ -1405,8 +1632,41 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         return formatter.string(from: date)
     }
 
-    @ViewBuilder
+    /// Episode list with the season-change transition: the incoming
+    /// season's episodes slide in from the swipe direction with a
+    /// fade once their payload lands (the previous season stays
+    /// mounted while loading, so there is exactly one transition).
+    /// Episodes are below the fold in the model video, so the exact
+    /// list motion is not visible there; this keeps the same
+    /// direction/spring language as the capsule. Reduce Motion
+    /// gets a plain crossfade.
     private var episodeListSection: some View {
+        episodeListContent
+            .id(episodeListIdentity)
+            .transition(
+                reduceMotion
+                    ? .opacity
+                    : .asymmetric(
+                        insertion: .offset(x: CGFloat(episodeTransitionDirection) * 48)
+                            .combined(with: .opacity),
+                        removal: .offset(x: CGFloat(-episodeTransitionDirection) * 48)
+                            .combined(with: .opacity)
+                    )
+            )
+            .animation(
+                reduceMotion
+                    ? .easeInOut(duration: 0.15)
+                    : .spring(response: 0.42, dampingFraction: 0.88),
+                value: episodeListIdentity
+            )
+    }
+
+    private var episodeListIdentity: String {
+        "\(activeSeasonDetail?.id ?? -1)|\(specialEpisodeContext?.title ?? "")"
+    }
+
+    @ViewBuilder
+    private var episodeListContent: some View {
         Group {
             if selectedSeasonIsUpcoming {
                 HStack(spacing: 8) {
@@ -2102,6 +2362,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         if !showingDownloadSheet { cancelDownloadAll() }
 #endif
         let wasShowingSpecial = specialEpisodeContext != nil
+        if let previousSeasonNumber = selectedSeason?.seasonNumber,
+           season.seasonNumber != previousSeasonNumber {
+            episodeTransitionDirection = season.seasonNumber > previousSeasonNumber ? 1 : -1
+        }
         specialEpisodeContext = nil
         selectedEpisodePlaybackContext = nil
 #if !os(tvOS)

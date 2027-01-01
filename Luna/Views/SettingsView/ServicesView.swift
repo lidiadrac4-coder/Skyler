@@ -980,7 +980,6 @@ struct ServicesView: View {
             Section {
                 Toggle("Auto-Update Sources", isOn: $autoUpdateEnabled)
                     .id(ServicesSettingsSearchTarget.autoUpdateServices.anchorID)
-                    .background(LunaScrollTracker())
 
                 NavigationLink(isActive: $showAutoModeSettings) {
                     autoModeSettingsView
