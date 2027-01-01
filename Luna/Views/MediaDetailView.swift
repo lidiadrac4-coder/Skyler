@@ -1751,24 +1751,6 @@ struct MediaDetailContentView: View {
         .sheet(isPresented: $showingAddToCollection) {
             AddToCollectionView(searchResult: searchResult)
         }
-#if os(iOS)
-        .alert(item: $mediaNotificationNotice) { notice in
-            if notice.offersSettings {
-                return Alert(
-                    title: Text(notice.title),
-                    message: Text(notice.message),
-                    primaryButton: .default(Text("Open Settings")) {
-                        LunaPresentation.openSystemSettings()
-                    },
-                    secondaryButton: .cancel()
-                )
-            }
-            return Alert(
-                title: Text(notice.title),
-                message: Text(notice.message),
-                dismissButton: .default(Text("OK"))
-            )
-        }
         .alert(item: $stillPhotoSaveNotice) { notice in
             if notice.offersSettings {
                 return Alert(
@@ -2506,6 +2488,23 @@ struct MediaDetailContentView: View {
                     toggleMediaNotifications()
                 }
                 .disabled(isUpdatingMediaNotifications)
+                .alert(item: $mediaNotificationNotice) { notice in
+                    if notice.offersSettings {
+                        return Alert(
+                            title: Text(notice.title),
+                            message: Text(notice.message),
+                            primaryButton: .default(Text("Open Settings")) {
+                                LunaPresentation.openSystemSettings()
+                            },
+                            secondaryButton: .cancel()
+                        )
+                    }
+                    return Alert(
+                        title: Text(notice.title),
+                        message: Text(notice.message),
+                        dismissButton: .default(Text("OK"))
+                    )
+                }
             }
 
             if searchResult.isMovie {
@@ -3806,6 +3805,23 @@ struct MediaDetailContentView: View {
                         toggleMediaNotifications()
                     }
                     .disabled(isUpdatingMediaNotifications)
+                    .alert(item: $mediaNotificationNotice) { notice in
+                    if notice.offersSettings {
+                        return Alert(
+                            title: Text(notice.title),
+                            message: Text(notice.message),
+                            primaryButton: .default(Text("Open Settings")) {
+                                LunaPresentation.openSystemSettings()
+                            },
+                            secondaryButton: .cancel()
+                        )
+                    }
+                    return Alert(
+                        title: Text(notice.title),
+                        message: Text(notice.message),
+                        dismissButton: .default(Text("OK"))
+                    )
+                }
                 }
 #endif
             }
