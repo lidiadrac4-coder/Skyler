@@ -1213,7 +1213,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         }
     }
 
-    @ViewBuilder
     /// Distinct season name for the italic subtitle; generic
     /// "Season N" names are already on the selector pill.
     private var pandoraSeasonSubtitle: String? {
@@ -1234,6 +1233,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     /// spring settle. Tapping a peeking neighbour slides it to centre
     /// the same way. Selection logic and accessibility identifiers
     /// are unchanged; tvOS keeps focusable buttons with no drag.
+    @ViewBuilder
     private var seasonSelectorStyled: some View {
         if let tvShow = tvShow {
             let seasons = tvShow.seasons.filter { $0.seasonNumber > 0 }
