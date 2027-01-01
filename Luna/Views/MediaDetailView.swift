@@ -1178,9 +1178,6 @@ struct MediaDetailContentView: View {
                     .focused($tvDetailFocus, equals: .content)
 #endif
             }
-#if os(iOS)
-            navigationOverlay
-#endif
         }
         .onAppear { detailViewportSize = fullBleedViewportSize(for: geometry) }
         .task(id: animeAgeRatingLookupKey) {
@@ -1821,41 +1818,6 @@ struct MediaDetailContentView: View {
 #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    @ViewBuilder
-    private var navigationOverlay: some View {
-        VStack {
-            HStack {
-                Button(action: {
-                    presentationMode.wrappedValue.dismiss()
-                }) {
-                    // Model video: × glass orb over the hero
-                    // card's top-left. No ••• orb: the detail page
-                    // has no existing overflow/menu actions to map
-                    // onto one, and none are invented.
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(kitsuneCream)
-                        .frame(width: 44, height: 44)
-                        .background {
-                            LunaLiquidGlassSurface(
-                                shape: Circle(),
-                                tint: Color(red: 0.03, green: 0.04, blue: 0.12)
-                                    .opacity(0.62),
-                                interactive: true
-                            )
-                        }
-                }
-                .accessibilityLabel("Back")
-
-                Spacer()
-            }
-            .padding(.horizontal, heroCardHorizontalInset)
-            .padding(.top, 8)
-
-            Spacer()
-        }
     }
 
 #if !os(tvOS)
