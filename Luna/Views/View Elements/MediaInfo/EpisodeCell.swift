@@ -400,8 +400,8 @@ struct EpisodeCell: View {
                             tint: Color.clear,
                             fallbackMaterial: .ultraThinMaterial,
                             interactive: false,
-                            realGlass: true,
-                            showsLining: false
+                            showsLining: false,
+                            realGlass: true
                         )
                     }
 
