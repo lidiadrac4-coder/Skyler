@@ -33,9 +33,9 @@ struct NuvioScraperSettingsView: View {
                     } else if fields.isEmpty {
                         messageSection(
                             icon: "slider.horizontal.3",
-                            color: .secondary,
+                            color: KitsuneVisualTheme.kitsune.accent,
                             title: "No Settings Available",
-                            message: "This provider does not expose any configurable options."
+                            message: ""
                         )
                     } else {
                         fieldSections
@@ -55,13 +55,14 @@ struct NuvioScraperSettingsView: View {
 #endif
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
+        .lunaSilverSettingsLining()
         .task(id: profileManager.activeProfileID) { await loadFields() }
     }
 
 #if os(tvOS)
     private var tvContent: some View {
         Form {
-            Section("Provider") {
+            Section(header: LunaSettingsSectionHeader("Provider")) {
                 Toggle("Enabled", isOn: Binding(
                     get: { manager.scraper(withID: scraper.id)?.isRunnable ?? false },
                     set: {
@@ -76,21 +77,21 @@ struct NuvioScraperSettingsView: View {
                 Section { ProgressView("Reading provider settings…") }
                 .lunaSettingsCardRow()
             } else if let loadError {
-                Section("Couldn't Load Settings") {
+                Section(header: LunaSettingsSectionHeader("Couldn't Load Settings")) {
                     Text(loadError)
                     Button("Retry") { Task { await loadFields() } }
                         .disabled(!canAdminister)
                 }
                 .lunaSettingsCardRow()
             } else if fields.isEmpty {
-                Section { Text("This provider does not expose any configurable options.") }
+                Section { Text("No Settings Available") }
                 .lunaSettingsCardRow()
             } else {
                 ForEach(Array(groupedFields.enumerated()), id: \.offset) { _, group in
                     Section {
                         ForEach(group.fields) { field in tvField(field) }
                     } header: {
-                        if let title = group.title { Text(title) }
+                        if let title = group.title { LunaSettingsSectionHeader(title) }
                     }
                     .lunaSettingsCardRow()
                     .disabled(!canAdminister)
@@ -148,7 +149,7 @@ struct NuvioScraperSettingsView: View {
                 ProgressView().progressViewStyle(.circular).tint(accent)
                 Text("Reading provider settings…")
                     .font(.subheadline)
-                    .foregroundColor(.white.opacity(0.7))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                 Spacer()
             }
             .padding(16)
@@ -163,12 +164,14 @@ struct NuvioScraperSettingsView: View {
                         .font(.system(size: 28))
                         .foregroundColor(color)
                     Text(title)
-                        .font(.headline)
-                        .foregroundColor(.white)
-                    Text(message)
-                        .font(.subheadline)
-                        .multilineTextAlignment(.center)
-                        .foregroundColor(.white.opacity(0.6))
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 19))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                    if !message.isEmpty {
+                        Text(message)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.center)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
@@ -233,7 +236,7 @@ struct NuvioScraperSettingsView: View {
                 .tint(accent)
             }
         case .select:
-            GlassDetailRow(icon: "list.bullet", iconColor: .purple, title: field.label) {
+            GlassDetailRow(icon: "list.bullet", iconColor: KitsuneVisualTheme.kitsune.accent, title: field.label) {
                 Menu {
                     ForEach(field.options) { option in
                         Button {
@@ -249,7 +252,7 @@ struct NuvioScraperSettingsView: View {
                 } label: {
                     Text(selectedOptionLabel(for: field))
                         .font(.subheadline)
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                         .lineLimit(1)
                 }
             }
@@ -262,7 +265,7 @@ struct NuvioScraperSettingsView: View {
                 .multilineTextAlignment(.trailing)
                 .providerUncapitalizedInput()
                 .autocorrectionDisabled()
-                .foregroundColor(.white)
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                 .tint(accent)
                 .frame(maxWidth: 180)
             }

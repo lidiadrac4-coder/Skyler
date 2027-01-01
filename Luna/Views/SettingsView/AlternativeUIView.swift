@@ -113,8 +113,12 @@ struct AlternativeUIView: View {
     @State private var mediaDetailElements = MediaDetailElement.orderedElements()
     @State private var hiddenMediaDetailElements = MediaDetailElement.hiddenElements()
 
+    // Gold for icons/headings. The lavender toggleTint is only
+    // the toggle track colour (toggles are unchanged); using it
+    // as the page accent made the Custom Background icon and
+    // reset icons purple (repeat, 2026-12-31).
     private var accent: Color {
-        KitsuneVisualTheme.kitsune.toggleTint
+        KitsuneVisualTheme.kitsune.accent
     }
 
     private var hideUnreleasedEpisodesBinding: Binding<Bool> {
@@ -145,6 +149,7 @@ struct AlternativeUIView: View {
         .lunaPageTitle("Appearance")
         .accessibilityIdentifier("tv.settings.appearance.screen")
         .lunaSettingsStyle()
+        .lunaSilverSettingsLining()
         .tint(KitsuneVisualTheme.kitsune.accent)
         .onAppear {
             KitsuneThemeAppearance.apply()
@@ -208,8 +213,8 @@ struct AlternativeUIView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(
-                                    KitsuneVisualTheme.kitsune.border,
-                                    lineWidth: 0.8
+                                    LunaGlassLining.silver.gradient,
+                                    lineWidth: LunaGlassLining.silver.lineWidth
                                 )
                         )
                 } else {
@@ -218,7 +223,7 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                         .frame(width: 54, height: 72)
                         .background(
-                            LunaLiquidGlassSurface(
+                            LunaPandoraGlassSurface(
                                 shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
                                 tint: Color.white.opacity(0.06),
                                 realGlass: true
@@ -229,14 +234,17 @@ struct AlternativeUIView: View {
                     Text("Custom Background")
                         .font(KitsuneVisualTheme.kitsune.itemTitleFont)
                         .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
-                    Text(customBackgroundStatusText)
-                        .font(KitsuneVisualTheme.kitsune.descriptionFont)
-                        .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
-                        .multilineTextAlignment(.leading)
+                    if !customBackgroundStatusText.isEmpty {
+                        Text(customBackgroundStatusText)
+                            .font(KitsuneVisualTheme.kitsune.descriptionFont)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
+                            .multilineTextAlignment(.leading)
+                    }
                 }
                 Spacer(minLength: 0)
                 if isImportingCustomBackground {
                     ProgressView()
+                        .tint(accent)
                 }
             }
             .padding(.vertical, 4)
@@ -287,10 +295,7 @@ struct AlternativeUIView: View {
                 .accessibilityIdentifier("settings.appearance.customBackground.remove")
             }
         } header: {
-            Text("CUSTOM BACKGROUND")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .tracking(1.2)
-                .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+            LunaSettingsSectionHeader("Custom Background")
         }
         .lunaSettingsCardRow()
     }
@@ -302,7 +307,8 @@ struct AlternativeUIView: View {
         if theme.hasCustomBackgroundImage {
             return "Imported picture saved. Turn on Use Custom Background to show it."
         }
-        return "Use your own picture instead of the Pandora background."
+        // No description sentence: only status is shown.
+        return ""
     }
 
     private func handleCustomBackgroundFileImport(_ result: Result<[URL], Error>) {
@@ -339,7 +345,6 @@ struct AlternativeUIView: View {
         Section {
             toggleRow(
                 title: "App Performance Overlay",
-                description: "Show live CPU, RAM, thermal state, and background quality diagnostics throughout Pandora. While visible, sparse samples and CPU spikes are added to Performance logs. Sampling and logging pause when the app is inactive or playback covers the interface.",
                 isOn: $appPerformanceOverlayEnabled
             )
             .id(AppearanceSettingsSearchTarget.appPerformanceOverlay.anchorID)
@@ -360,7 +365,6 @@ struct AlternativeUIView: View {
             } label: {
                 appearanceCategoryLabel(
                     title: "Detail Pages",
-                    description: "Season menus, episode lists, and title artwork.",
                     systemImage: "text.below.photo"
                 )
             }
@@ -372,7 +376,6 @@ struct AlternativeUIView: View {
             } label: {
                 appearanceCategoryLabel(
                     title: "Library",
-                    description: "Choose which sections appear and how collections are arranged.",
                     systemImage: "books.vertical"
                 )
             }
@@ -384,7 +387,6 @@ struct AlternativeUIView: View {
             } label: {
                 appearanceCategoryLabel(
                     title: "Media Detail Layout",
-                    description: "Choose and order sections on media detail pages.",
                     systemImage: "rectangle.3.group"
                 )
             }
@@ -426,28 +428,24 @@ struct AlternativeUIView: View {
         Section {
             toggleRow(
                 title: "Image Data Saver",
-                description: "Load smaller TMDB artwork throughout the app on this device. Applies to newly loaded images; provider artwork keeps its original quality.",
                 isOn: $imageDataSaverEnabled
             )
             .id(AppearanceSettingsSearchTarget.dataSaver.anchorID)
             toggleRow(
                 title: "Alternative Season Menu",
-                description: "Dropdown menus instead of horizontal scrolls for seasons, specials and OVAs.",
                 isOn: $useSeasonMenu
             )
             .id(AppearanceSettingsSearchTarget.alternativeSeasonMenu.anchorID)
             toggleRow(
                 title: "Horizontal Episode List",
-                description: "Use a horizontal instead of vertical episode list.",
                 isOn: $horizontalEpisodeList
             )
             .id(AppearanceSettingsSearchTarget.horizontalEpisodeList.anchorID)
             ColorPicker("Episode Card Color", selection: episodeCardColorBinding, supportsOpacity: true)
                 .id(AppearanceSettingsSearchTarget.episodeCardColor.anchorID)
-            Text("Portrait Detail Page").font(.subheadline.weight(.semibold))
+            Text("Portrait Detail Page").font(KitsuneVisualTheme.kitsune.sectionHeadingFont).foregroundStyle(KitsuneVisualTheme.kitsune.accent)
             sliderRow(
                 title: "Title Logo Vertical Position",
-                description: "Adjust the title logo position only in portrait detail pages.",
                 value: $titleLogoVerticalPosition,
                 range: MediaDetailTitleLogoPositionSettings.supportedRange,
                 step: MediaDetailTitleLogoPositionSettings.step
@@ -455,7 +453,6 @@ struct AlternativeUIView: View {
             .id(AppearanceSettingsSearchTarget.titleLogoPosition.anchorID)
             sliderRow(
                 title: "Title Logo Size",
-                description: "Adjust title logo size only in portrait detail pages.",
                 value: $titleLogoSize,
                 range: MediaDetailTitleLogoAppearanceSettings.sizeRange,
                 step: 0.05
@@ -463,7 +460,6 @@ struct AlternativeUIView: View {
             .id(AppearanceSettingsSearchTarget.titleLogoSize.anchorID)
             sliderRow(
                 title: "Title Logo Weight",
-                description: "Adjust title logo weight only in portrait detail pages.",
                 value: $titleLogoWeight,
                 range: MediaDetailTitleLogoAppearanceSettings.weightRange,
                 step: 0.05
@@ -471,7 +467,6 @@ struct AlternativeUIView: View {
             .id(AppearanceSettingsSearchTarget.titleLogoWeight.anchorID)
             sliderRow(
                 title: "Action Buttons Vertical Position",
-                description: "Adjust action button position only in portrait detail pages.",
                 value: $heroActionsOffset,
                 range: MediaDetailHeroContentPositionSettings.supportedRange,
                 step: MediaDetailHeroContentPositionSettings.step
@@ -479,7 +474,6 @@ struct AlternativeUIView: View {
             .id(AppearanceSettingsSearchTarget.heroActionPosition.anchorID)
             sliderRow(
                 title: "Synopsis Vertical Position",
-                description: "Adjust synopsis position only in portrait detail pages.",
                 value: $heroSynopsisOffset,
                 range: MediaDetailHeroContentPositionSettings.supportedRange,
                 step: MediaDetailHeroContentPositionSettings.step
@@ -487,46 +481,42 @@ struct AlternativeUIView: View {
             .id(AppearanceSettingsSearchTarget.heroSynopsisPosition.anchorID)
             sliderRow(
                 title: "Portrait Ratings & Notes Position",
-                description: "Adjust the Ratings & Notes section independently in portrait detail pages.",
                 value: $portraitRatingNotesOffset,
                 range: MediaDetailRatingNotesPositionSettings.supportedRange,
                 step: MediaDetailRatingNotesPositionSettings.step
             )
             sliderRow(
                 title: "Portrait Hero Color Bleed Intensity",
-                description: "Set how strongly the detail-page hero color extends down the page in portrait mode.",
                 value: $portraitHeroBleedIntensity,
                 range: 0...2,
                 step: 0.05
             )
             .id(AppearanceSettingsSearchTarget.portraitHeroBleedIntensity.anchorID)
 
-            Divider()
-            Text("Landscape Detail Page").font(.subheadline.weight(.semibold))
-            sliderRow(title: "Landscape Title Logo Vertical Position", description: "Move the title logo independently in landscape detail pages.", value: $landscapeTitleLogoPosition, range: LandscapeMediaDetailAppearanceSettings.logoPositionRange, step: 0.05)
+            GlassDivider(leadingInset: 0)
+            Text("Landscape Detail Page").font(KitsuneVisualTheme.kitsune.sectionHeadingFont).foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+            sliderRow(title: "Landscape Title Logo Vertical Position", value: $landscapeTitleLogoPosition, range: LandscapeMediaDetailAppearanceSettings.logoPositionRange, step: 0.05)
                 .id(AppearanceSettingsSearchTarget.landscapeTitleLogoPosition.anchorID)
-            sliderRow(title: "Landscape Title Logo Horizontal Position", description: "Move the title logo left or right independently in landscape detail pages.", value: $landscapeTitleLogoHorizontalPosition, range: LandscapeMediaDetailAppearanceSettings.logoHorizontalPositionRange, step: LandscapeMediaDetailAppearanceSettings.logoHorizontalPositionStep)
+            sliderRow(title: "Landscape Title Logo Horizontal Position", value: $landscapeTitleLogoHorizontalPosition, range: LandscapeMediaDetailAppearanceSettings.logoHorizontalPositionRange, step: LandscapeMediaDetailAppearanceSettings.logoHorizontalPositionStep)
                 .id(AppearanceSettingsSearchTarget.landscapeTitleLogoHorizontalPosition.anchorID)
-            sliderRow(title: "Landscape Title Logo Size", description: "Change title logo size only in landscape detail pages.", value: $landscapeTitleLogoSize, range: LandscapeMediaDetailAppearanceSettings.logoSizeRange, step: 0.05)
+            sliderRow(title: "Landscape Title Logo Size", value: $landscapeTitleLogoSize, range: LandscapeMediaDetailAppearanceSettings.logoSizeRange, step: 0.05)
                 .id(AppearanceSettingsSearchTarget.landscapeTitleLogoSize.anchorID)
-            sliderRow(title: "Landscape Title Logo Weight", description: "Change title logo weight only in landscape detail pages.", value: $landscapeTitleLogoWeight, range: LandscapeMediaDetailAppearanceSettings.logoWeightRange, step: 0.05)
+            sliderRow(title: "Landscape Title Logo Weight", value: $landscapeTitleLogoWeight, range: LandscapeMediaDetailAppearanceSettings.logoWeightRange, step: 0.05)
                 .id(AppearanceSettingsSearchTarget.landscapeTitleLogoWeight.anchorID)
-            sliderRow(title: "Landscape Action Buttons Vertical Position", description: "Move action buttons independently in landscape detail pages.", value: $landscapeHeroActionsOffset, range: LandscapeMediaDetailAppearanceSettings.offsetRange, step: LandscapeMediaDetailAppearanceSettings.offsetStep)
+            sliderRow(title: "Landscape Action Buttons Vertical Position", value: $landscapeHeroActionsOffset, range: LandscapeMediaDetailAppearanceSettings.offsetRange, step: LandscapeMediaDetailAppearanceSettings.offsetStep)
                 .id(AppearanceSettingsSearchTarget.landscapeHeroActionPosition.anchorID)
-            sliderRow(title: "Landscape Synopsis Vertical Position", description: "Move the synopsis independently in landscape detail pages.", value: $landscapeHeroSynopsisOffset, range: LandscapeMediaDetailAppearanceSettings.offsetRange, step: LandscapeMediaDetailAppearanceSettings.offsetStep)
+            sliderRow(title: "Landscape Synopsis Vertical Position", value: $landscapeHeroSynopsisOffset, range: LandscapeMediaDetailAppearanceSettings.offsetRange, step: LandscapeMediaDetailAppearanceSettings.offsetStep)
                 .id(AppearanceSettingsSearchTarget.landscapeHeroSynopsisPosition.anchorID)
-            sliderRow(title: "Landscape Content Horizontal Position", description: "Move the genre, action buttons, ratings, notes and episode content left or right on landscape detail pages.", value: $landscapeContentHorizontalOffset, range: LandscapeMediaDetailAppearanceSettings.contentHorizontalOffsetRange, step: LandscapeMediaDetailAppearanceSettings.contentHorizontalOffsetStep)
+            sliderRow(title: "Landscape Content Horizontal Position", value: $landscapeContentHorizontalOffset, range: LandscapeMediaDetailAppearanceSettings.contentHorizontalOffsetRange, step: LandscapeMediaDetailAppearanceSettings.contentHorizontalOffsetStep)
                 .id(AppearanceSettingsSearchTarget.landscapeContentHorizontalPosition.anchorID)
             sliderRow(
                 title: "Landscape Ratings & Notes Position",
-                description: "Adjust the Ratings & Notes section independently in landscape detail pages.",
                 value: $landscapeRatingNotesOffset,
                 range: MediaDetailRatingNotesPositionSettings.supportedRange,
                 step: MediaDetailRatingNotesPositionSettings.step
             )
             sliderRow(
                 title: "Landscape Hero Color Bleed Intensity",
-                description: "Adjust the strength of the artwork color fade at the bottom of the landscape detail hero.",
                 value: $landscapeHeroBleedIntensity,
                 range: 0...3.5,
                 step: 0.05
@@ -540,15 +530,13 @@ struct AlternativeUIView: View {
         Section {
             toggleRow(
                 title: "Show Bookmarks",
-                description: "Keep the Bookmarks section visible in Library. Hiding it does not remove any saved bookmarks.",
                 isOn: $showsBookmarksSection
             )
             .id(AppearanceSettingsSearchTarget.libraryBookmarks.anchorID)
 
 #if os(tvOS)
             settingRow(
-                title: "Collection Layout",
-                description: "Show collections in a horizontal row or a vertical grid."
+                title: "Collection Layout"
             ) {
                 Picker("", selection: $collectionLayoutRaw) {
                     ForEach(LibraryCollectionLayout.allCases) { layout in
@@ -569,8 +557,8 @@ struct AlternativeUIView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Reset Appearance")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
+                            .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                     }
                     Spacer()
                     Image(systemName: "arrow.counterclockwise")
@@ -620,14 +608,12 @@ struct AlternativeUIView: View {
 
             toggleRow(
                 title: "Show Age Rating",
-                description: "Display the available content age rating in the media detail layout.",
                 isOn: $mediaDetailAgeRatingEnabled
             )
             .id(AppearanceSettingsSearchTarget.ageRating.anchorID)
 
             toggleRow(
                 title: "Hide episodes with unknown air dates",
-                description: "Remove episodes without a known air date from show and anime episode lists.",
                 isOn: $hideEpisodesWithUnknownAirDates
             )
             .accessibilityIdentifier("mediaDetail.hideEpisodesWithUnknownAirDates")
@@ -635,7 +621,6 @@ struct AlternativeUIView: View {
 
             toggleRow(
                 title: "Hide episodes that have not released yet",
-                description: "Remove future episodes from show and anime episode lists until they are released.",
                 isOn: hideUnreleasedEpisodesBinding
             )
             .accessibilityIdentifier("mediaDetail.hideUnreleasedEpisodes")
@@ -645,8 +630,8 @@ struct AlternativeUIView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Reset Media Detail Layout")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
+                            .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                     }
                     Spacer()
                     Image(systemName: "arrow.counterclockwise")
@@ -673,7 +658,6 @@ struct AlternativeUIView: View {
 
     private func appearanceCategoryLabel(
         title: String,
-        description: String,
         systemImage: String
     ) -> some View {
         HStack(spacing: 12) {
@@ -690,7 +674,6 @@ struct AlternativeUIView: View {
 
     private func settingRow<Trailing: View>(
         title: String,
-        description: String,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         HStack {
@@ -704,7 +687,7 @@ struct AlternativeUIView: View {
         }
     }
 
-    private func toggleRow(title: String, description: String, isOn: Binding<Bool>) -> some View {
+    private func toggleRow(title: String, isOn: Binding<Bool>) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -715,13 +698,12 @@ struct AlternativeUIView: View {
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .tint(accent)
+                .tint(KitsuneVisualTheme.kitsune.toggleTint)
         }
     }
 
     private func sliderRow(
         title: String,
-        description: String,
         value: Binding<Double>,
         range: ClosedRange<Double>,
         step: Double
@@ -730,13 +712,13 @@ struct AlternativeUIView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
+                        .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                 }
                 Spacer()
                 Text(String(format: "%.2f", value.wrappedValue))
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                     .monospacedDigit()
             }
 #if os(tvOS)
@@ -767,11 +749,11 @@ struct AlternativeUIView: View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(element.displayName)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                 Text(isMediaDetailElementVisible(element) ? "Visible" : "Hidden")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
             }
             Spacer()
             Toggle("", isOn: Binding(
@@ -782,7 +764,7 @@ struct AlternativeUIView: View {
 #if os(tvOS)
             .accessibilityLabel(element.displayName)
 #endif
-            .tint(accent)
+            .tint(KitsuneVisualTheme.kitsune.toggleTint)
         }
         .padding(.vertical, 4)
     }
@@ -910,6 +892,7 @@ private struct AppearanceSettingsSubpage<Content: View>: View {
         }
         .lunaPageTitle(title)
         .lunaSettingsStyle()
+        .lunaSilverSettingsLining()
     }
 }
 

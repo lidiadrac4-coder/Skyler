@@ -445,6 +445,11 @@ struct SettingsView: View {
             content: content,
             results: { query in AnyView(subpageSettingsSearchResults(for: query)) }
         )
+        // Every destination pushed from the first Settings page
+        // is a deeper page: silver-lined Pandora glass cards,
+        // icon discs and section rows. The first page itself
+        // (settingsRootSearchableContent) keeps gold.
+        .lunaSilverSettingsLining()
         .tint(theme.effectiveAccentColor)
 #if os(iOS) && !targetEnvironment(macCatalyst)
         .background(AccentNavigationBarTint(color: UIColor(theme.effectiveAccentColor)))
@@ -1311,6 +1316,7 @@ private struct LunaRatingsFixtureContentView: View {
                     Button("Done") {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .accessibilityIdentifier("ratings.fixture.keyboardDone")
                 }
                 .lunaHideSharedToolbarBackground()
@@ -1713,7 +1719,7 @@ private struct RatingSettingsEntryRow: View {
                             )
                         }
                         .font(.caption)
-                        .buttonStyle(.lunaLiquidGlass)
+                        .buttonStyle(.lunaPandoraSilverGlass)
                         .accessibilityIdentifier("settings.ratings.attach.\(entry.id).\(UserRatingManager.storageKey(tmdbID: candidate.id, isMovie: candidate.isMovie))")
                     }
                     if attachmentFailed {
@@ -1858,6 +1864,7 @@ extension EnvironmentValues {
 struct SettingsSearchContainer<Content: View>: View {
     @Binding var text: String
     @ObservedObject private var theme = LunaTheme.shared
+    @Environment(\.lunaGlassLining) private var lining
     let showsResults: Bool
     let content: Content
     let results: (String) -> AnyView
@@ -1959,12 +1966,14 @@ struct SettingsSearchContainer<Content: View>: View {
         .padding(.horizontal, 16)
         .frame(height: 46)
         // Real interactive liquid glass: the capsule blubs/morphs
-        // under the finger and the single gold lining (drawn inside
-        // the glass shape by lunaLiquidGlass) morphs with it.
-        .lunaLiquidGlass(
+        // under the finger and the single lining (gold on the
+        // first Settings page, silver on deeper pages; drawn
+        // inside the glass shape) morphs with it.
+        .lunaPandoraGlass(
             in: Capsule(style: .continuous),
             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
-            interactive: true
+            interactive: true,
+            lining: lining
         )
         .contentShape(Capsule(style: .continuous))
         .padding(.horizontal, 16)
@@ -2961,13 +2970,13 @@ private struct TVDiagnosticsView: View {
 
     var body: some View {
         List {
-            Section("Build") {
+            Section(header: LunaSettingsSectionHeader("Build")) {
                 LabeledContent("App", value: "Pandora")
                     .focusable()
             }
             .lunaSettingsCardRow()
 
-            Section("Playback") {
+            Section(header: LunaSettingsSectionHeader("Playback")) {
                 LabeledContent("Selected Engine", value: PlaybackEngine.selected.displayName)
                     .focusable()
                 LabeledContent("MPV Metal", value: MPVTVRenderer.isAvailable ? "Available" : "Unavailable")
@@ -2977,7 +2986,7 @@ private struct TVDiagnosticsView: View {
             }
             .lunaSettingsCardRow()
 
-            Section("Status") {
+            Section(header: LunaSettingsSectionHeader("Status")) {
                 LabeledContent("Network", value: network.summary)
                     .focusable()
                 LabeledContent("Cloud Sync", value: syncManager.phase.title)
@@ -3116,7 +3125,7 @@ struct TVDataSettingsView: View {
                 }
                 .lunaSettingsCardRow()
             } else if syncManager.isRetainingAccountBoundaryRecovery {
-                Section("Sync Health") {
+                Section(header: LunaSettingsSectionHeader("Sync Health")) {
                     Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Pandora completes it, usually at the next app activation.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
@@ -3277,7 +3286,7 @@ private struct TVFocusableInfoBlock<Content: View>: View {
     var body: some View {
         content
             .background(
-                LunaLiquidGlassSurface(
+                LunaPandoraGlassSurface(
                     shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
                     tint: Color.white.opacity(isFocused ? 0.12 : 0.03),
                     realGlass: true
@@ -4705,7 +4714,7 @@ private struct SearchPrivacySettingsView: View {
                         }
                         SecureField(hasCataloguePassword ? "New catalogue password" : "Catalogue password",
                                     text: $cataloguePasswordInput)
-                            .textFieldStyle(LunaLiquidGlassTextFieldStyle())
+                            .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .silver))
                             .textContentType(.password)
                             .autocorrectionDisabled()
                             .providerUncapitalizedInput()
@@ -4718,7 +4727,7 @@ private struct SearchPrivacySettingsView: View {
                             Label("Save Catalogue Password", systemImage: "key.fill")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.lunaLiquidGlassProminent)
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
                         .disabled(cataloguePasswordInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("settings.cataloguePassword.save")
                         if hasCataloguePassword {
@@ -4730,7 +4739,7 @@ private struct SearchPrivacySettingsView: View {
                                 Label("Remove Catalogue Password", systemImage: "trash")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.lunaLiquidGlass)
+                            .buttonStyle(.lunaPandoraSilverGlass)
                             .accessibilityIdentifier("settings.cataloguePassword.remove")
                         }
                         if let cataloguePasswordStatus {

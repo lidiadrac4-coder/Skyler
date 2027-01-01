@@ -78,7 +78,7 @@ struct LogGlassContainer<Content: View>: View {
     var body: some View {
         content
             .padding(.vertical, 8)
-            .background(LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red:0.07,green:0.08,blue:0.20).opacity(0.42), realGlass: true))
+            .background(LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red:0.07,green:0.08,blue:0.20).opacity(0.42), realGlass: true))
             .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
     }
 }
@@ -157,10 +157,10 @@ struct LoggerView: View {
                             HStack(spacing: 4) {
                                 Text(selectedCategory)
                                     .font(.subheadline)
-                                    .foregroundColor(.white.opacity(0.6))
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(.white.opacity(0.4))
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                             }
                         }
                     }
@@ -183,14 +183,9 @@ struct LoggerView: View {
                 .padding(.horizontal, 60)
 #endif
 
-                if visibleLogs.isEmpty {
-                    LunaEmptyState(
-                        icon: "doc.text",
-                        title: "No logs found",
-                        message: ""
-                    )
-                    .padding(.top, 32)
-                } else {
+                // No empty-state text or document icon when
+                // there are no logs (user, 2026-12-31).
+                if !visibleLogs.isEmpty {
                     LogGlassContainer {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(visibleLogs.enumerated()), id: \.element.id) { index, log in
@@ -210,6 +205,7 @@ struct LoggerView: View {
             .background(LunaScrollTracker())
         }
         .lunaPageTitle(NSLocalizedString("Logs", comment: ""))
+        .lunaSilverSettingsLining()
         .lunaHideScrollIndicators()
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()

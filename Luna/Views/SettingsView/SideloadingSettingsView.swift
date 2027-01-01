@@ -18,6 +18,14 @@ struct SavedAppleDeveloperAccount: Codable, Identifiable {
 
 @MainActor
 final class SideloadingAppleAccountService: ObservableObject {
+    /// One shared instance for the app's lifetime: the Apple session
+    /// must not depend on the Sideloading settings page staying in
+    /// the navigation stack. Previously the view owned the service
+    /// via @StateObject, so leaving the page destroyed it and the
+    /// session had to be rebuilt from Keychain records that were
+    /// not all written on every sign-in path (see init/signIn).
+    static let shared = SideloadingAppleAccountService()
+
     @Published var appleID = ""
     @Published var password = ""
     @Published var status = "Apple Account is not connected."
@@ -49,6 +57,8 @@ final class SideloadingAppleAccountService: ObservableObject {
     @Published var manualDeviceUDID = ""
     @Published private(set) var manualUDIDStatus = "No manual UDID saved."
     @Published private(set) var isRefreshingQuotas = false
+    private var isRestoringSession = false
+    private var lastSessionValidationDate: Date?
 
     // SideSign's GrandSlam SRP requests carry the new Xcode client-app
     // identity headers, but its 2FA verify/resend requests
@@ -152,10 +162,26 @@ final class SideloadingAppleAccountService: ObservableObject {
                 teams = [restoredTeam]
             }
         }
+        // The toggle preference is persisted separately from the
+        // password itself. Previously the toggle only took effect
+        // at the next sign-in, so turning it on while already
+        // signed in saved nothing and the choice (and password)
+        // were gone after leaving the app; turning it off likewise
+        // left the saved password in the Keychain until a later
+        // sign-in happened to delete it.
+        let rememberPreference = UserDefaults.standard
+            .object(forKey: "luna.apple.rememberPassword") as? Bool
         if let data = Self.keychainData(account: "apple-account-password"),
            let savedPassword = String(data: data, encoding: .utf8), !savedPassword.isEmpty {
-            password = savedPassword
-            rememberPassword = true
+            if rememberPreference == false {
+                Self.deleteKeychainData(account: "apple-account-password")
+            } else {
+                password = savedPassword
+                rememberPassword = true
+            }
+        }
+        if let rememberPreference {
+            rememberPassword = rememberPreference
         }
         if appleID.isEmpty,
            let data = Self.keychainData(account: "apple-account-email"),
@@ -166,20 +192,24 @@ final class SideloadingAppleAccountService: ObservableObject {
            let saved = String(data: data, encoding: .utf8),
            let valid = Self.normalizedDeviceUDID(saved) {
             manualDeviceUDID = valid
-            manualUDIDStatus = "Manual UDID saved; it will be used for device registration and signing when pairing has not provided one."
+            manualUDIDStatus = "Manual UDID saved."
         }
-        let sessionValid = authenticatedSession?.session.isValid == true
-        if sessionValid, let authenticatedSession {
+        if let authenticatedSession {
+            // A stored session token exists: restore it as-is and
+            // let Apple be the judge of whether it has expired
+            // (restorePersistedSession). The local isValid flag
+            // alone used to declare the session expired and demand
+            // sign-in again after leaving the app, even when the
+            // developer session was still accepted.
             status = "Restored Apple Developer session for \(authenticatedSession.account.appleID). No sign-in needed."
+            Task { await restorePersistedSession() }
         } else if rememberPassword, !appleID.isEmpty, !password.isEmpty {
-            // Saved account with an expired session (Apple error 1100):
-            // renew silently with the saved credentials instead of
-            // asking the user to sign in again. A two-factor code may
-            // still be requested by Apple; that UI appears as usual.
-            status = "Saved Apple Account found. Renewing the expired session automatically\u{2026}"
+            // No session token stored at all, but saved credentials
+            // exist: renew silently instead of asking the user to
+            // sign in again. A two-factor code may still be
+            // requested by Apple; that UI appears as usual.
+            status = "Saved Apple Account found. Renewing the session automatically\u{2026}"
             Task { await signIn() }
-        } else if authenticatedSession != nil {
-            status = "Saved Apple Developer session expired. Sign in again to renew it."
         }
         if !savedAccounts.isEmpty {
             Task { await refreshAccountQuotas() }
@@ -258,6 +288,144 @@ final class SideloadingAppleAccountService: ObservableObject {
         UserDefaults.standard.set(identifier.uuidString, forKey: "luna.apple.anisette.identifier")
         if let adiBlob {
             Self.saveKeychainData(adiBlob, account: "anisette-adi-blob")
+        }
+    }
+
+    /// Persists the session token, account email and selected team
+    /// to the Keychain as one set, plus the saved-accounts record
+    /// when a team is selected. This must run on every path that
+    /// establishes or changes the session: previously the team was
+    /// only written inside the saved-accounts record (and only on
+    /// some sign-in paths), so if that record was missing or failed
+    /// to decode, a relaunch restored a session with no team and
+    /// no team list, which looked exactly like being signed out.
+    @discardableResult
+    private func persistSessionToKeychain() -> Bool {
+        guard let authenticatedSession else { return false }
+        var succeeded = true
+        if let data = try? JSONEncoder().encode(authenticatedSession) {
+            succeeded = Self.saveKeychainData(data, account: "apple-auth-session") && succeeded
+        } else {
+            succeeded = false
+        }
+        succeeded = Self.saveKeychainData(
+            Data(authenticatedSession.account.appleID.utf8),
+            account: "apple-account-email"
+        ) && succeeded
+        if let selectedTeam {
+            if let data = try? JSONEncoder().encode(selectedTeam) {
+                succeeded = Self.saveKeychainData(data, account: "apple-developer-team") && succeeded
+            } else {
+                succeeded = false
+            }
+            persistActiveAccount()
+        }
+        return succeeded
+    }
+
+    /// Applies the "Remember password securely for renewal" toggle
+    /// immediately, instead of only at the next sign-in. Session
+    /// tokens are persisted independently of this toggle; only the
+    /// password is gated by it.
+    func setRememberPassword(_ remember: Bool) {
+        rememberPassword = remember
+        UserDefaults.standard.set(remember, forKey: "luna.apple.rememberPassword")
+        if remember {
+            if !password.isEmpty {
+                Self.saveKeychainData(Data(password.utf8), account: "apple-account-password")
+            }
+            if !appleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Self.saveKeychainData(Data(appleID.utf8), account: "apple-account-email")
+            }
+            // With an empty password field (already signed in) the
+            // stored preference applies at the next sign-in; the
+            // session token itself is already in the Keychain.
+        } else {
+            Self.deleteKeychainData(account: "apple-account-password")
+        }
+    }
+
+    /// True only for an Apple auth/session rejection (expired or
+    /// revoked session), as opposed to a transient network/server
+    /// failure. Only this may demand a fresh sign-in.
+    static func isAppleSessionExpiredError(_ error: Error) -> Bool {
+        let text = error.localizedDescription.lowercased()
+        return text.contains("1100")
+            || text.contains("session has expired")
+            || text.contains("session expired")
+            || text.contains("invalid session")
+            || text.contains("unauthorized")
+            || text.contains("not authorized")
+    }
+
+    /// Restores and validates the persisted Apple session on
+    /// launch and on returning to the foreground (throttled to
+    /// once an hour while a team is selected). The session is
+    /// kept unless Apple itself rejects it as expired/revoked;
+    /// then it is renewed silently when password saving is on, or
+    /// the user is asked to sign in. Transient failures keep the
+    /// restored session untouched.
+    func restorePersistedSession() async {
+        guard !isSigningIn, !isRestoringSession else { return }
+        if authenticatedSession == nil,
+           let data = Self.keychainData(account: "apple-auth-session"),
+           let restored = try? JSONDecoder().decode(AuthSession.self, from: data) {
+            authenticatedSession = restored
+            appleID = restored.account.appleID
+            if selectedTeam == nil,
+               let teamData = Self.keychainData(account: "apple-developer-team"),
+               let team = try? JSONDecoder().decode(Team.self, from: teamData) {
+                selectedTeam = team
+                teams = [team]
+            }
+        }
+        guard let session = authenticatedSession else { return }
+        if selectedTeam != nil, let lastSessionValidationDate,
+           Date().timeIntervalSince(lastSessionValidationDate) < 3600 {
+            return
+        }
+        isRestoringSession = true
+        defer { isRestoringSession = false }
+        do {
+            let availableTeams = try await portal.fetchTeams(
+                for: session.account, session: session.session
+            )
+            guard !availableTeams.isEmpty else {
+                throw NSError(domain: "LunaAppleAccount", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Apple did not return a developer team for this account."])
+            }
+            teams = availableTeams
+            if let selectedTeam,
+               let refreshed = availableTeams.first(where: { $0.identifier == selectedTeam.identifier }) {
+                self.selectedTeam = refreshed
+            } else if availableTeams.count == 1 {
+                selectedTeam = availableTeams[0]
+            } else {
+                // Session is valid; the user still has to pick a
+                // team. That is not a sign-in failure.
+                selectedTeam = nil
+            }
+            lastSessionValidationDate = Date()
+            persistSessionToKeychain()
+            status = selectedTeam == nil
+                ? "Apple Account session restored. Select your developer team to continue."
+                : "Restored Apple Developer session for \(session.account.appleID). No sign-in needed."
+        } catch {
+            guard Self.isAppleSessionExpiredError(error) else {
+                // Network/server trouble says nothing about the
+                // session: keep it and do not demand sign-in.
+                return
+            }
+            authenticatedSession = nil
+            lastSessionValidationDate = nil
+            Self.deleteKeychainData(account: "apple-auth-session")
+            appleID = session.account.appleID
+            if rememberPassword, !password.isEmpty {
+                status = "Saved Apple session expired. Renewing it automatically\u{2026}"
+                await signIn()
+            } else {
+                status = "Saved Apple Developer session expired. Sign in again to renew it."
+            }
         }
     }
 
@@ -393,14 +561,16 @@ final class SideloadingAppleAccountService: ObservableObject {
                 teams = availableTeams
                 if availableTeams.count == 1 {
                     selectedTeam = availableTeams[0]
-                    persistActiveAccount()
                 } else if !availableTeams.contains(where: { $0.identifier == selectedTeam?.identifier }) {
                     selectedTeam = nil
-                } else {
-                    persistActiveAccount()
                 }
-                var keychainSaveFailed = !Self.saveKeychainData(try JSONEncoder().encode(authenticated), account: "apple-auth-session")
-                keychainSaveFailed = !Self.saveKeychainData(Data(email.utf8), account: "apple-account-email") || keychainSaveFailed
+                lastSessionValidationDate = Date()
+                // Always persist the session (and team, when one is
+                // selected), even when the user still has to pick a
+                // team: leaving the app at that point used to lose
+                // the sign-in entirely.
+                var keychainSaveFailed = !persistSessionToKeychain()
+                UserDefaults.standard.set(rememberPassword, forKey: "luna.apple.rememberPassword")
                 var passwordSaveFailed = false
                 if rememberPassword {
                     passwordSaveFailed = !Self.saveKeychainData(Data(password.utf8), account: "apple-account-password")
@@ -578,6 +748,10 @@ final class SideloadingAppleAccountService: ObservableObject {
         if text.contains("20970") {
             return "Apple refused Pandora's sign-in request before checking your password (error -20970) \u{2014} this does not mean your account information was wrong. Pandora retried with a fresh device identity; if it persists, wait a few minutes and sign in again, using only the newest code Apple sends."
         }
+        if text.contains("no current certificates")
+            || text.contains("matching the provided certificate") {
+            return "Apple no longer has the stored signing certificate on this team (error 35). Tap \u{201C}Create / renew signing certificate and profile\u{201D} to create a new one."
+        }
         if text.contains("1100") {
             return "Your saved Apple Developer session has expired (error 1100). Pandora will renew it with your saved account if password saving is on; otherwise sign in again."
         }
@@ -645,7 +819,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         }
         manualDeviceUDID = valid
         manualUDIDStatus = Self.saveKeychainData(Data(valid.utf8), account: "manual-device-udid")
-            ? "Manual UDID saved. Pandora can register this device and create signing profiles without pairing first. Installing/updating on-device still needs pairing."
+            ? "Manual UDID saved."
             : "Manual UDID is valid but could not be saved to the Keychain; it will be used for this session only."
     }
 
@@ -655,15 +829,46 @@ final class SideloadingAppleAccountService: ObservableObject {
         manualUDIDStatus = "Manual UDID removed."
     }
 
+    /// Apple error 35: "There are no current certificates on this
+    /// team matching the provided certificate IDs compatible with
+    /// IOS_APP_DEVELOPMENT profiles." The stored certificate was
+    /// revoked/expired on Apple's side, or belongs to another
+    /// team/account than the one now selected, so profile creation
+    /// can never succeed with it. Detection is text-based because
+    /// SideSign surfaces the developer-portal response in its
+    /// error description without a typed code.
+    static func isStaleCertificateError(_ error: Error) -> Bool {
+        let text = error.localizedDescription.lowercased()
+        if text.contains("no current certificates")
+            || text.contains("matching the provided certificate") {
+            return true
+        }
+        return text.contains("certificate")
+            && (text.contains("(35)") || text.contains("error 35")
+                || (error as NSError).code == 35)
+    }
+
+    /// Drops the stored signing certificate and the provisioning
+    /// profiles issued for it, so the next attempt creates a fresh
+    /// certificate through the normal create/renew flow instead of
+    /// reusing one Apple no longer has on this team.
+    private func clearStoredSigningIdentity() {
+        Self.deleteKeychainData(account: "apple-signing-identity")
+        Self.deleteKeychainData(account: "apple-signing-identity-team")
+        Self.deleteKeychainData(account: "apple-luna-provisioning-profiles")
+    }
+
     /// - Parameter forceNewProvisioningProfiles: create fresh profiles
     ///   instead of reusing still-valid ones. Reinstalling under the
     ///   same profile does not move its expiry, so Refresh App (and an
     ///   update meant to extend signing) must force new profiles; the
-    ///   certificate and App IDs are still reused.
+    ///   certificate and App IDs are still reused unless Apple reports
+    ///   error 35, which triggers one clear-and-recreate recovery.
     @discardableResult
     func createOrRenewSigningIdentity(
         deviceUDID: String,
-        forceNewProvisioningProfiles: Bool = false
+        forceNewProvisioningProfiles: Bool = false,
+        isStaleCertificateRecovery: Bool = false
     ) async -> Bool {
         guard self.authenticatedSession != nil, self.selectedTeam != nil else {
             signingStatus = "Sign in and select a developer team first."
@@ -717,8 +922,20 @@ final class SideloadingAppleAccountService: ObservableObject {
                 )
             }
 
+            // Reuse the stored certificate only while it is
+            // unexpired AND known to belong to the selected team.
+            // A certificate created under another team/account is
+            // exactly what Apple rejects with error 35 at profile
+            // creation; local expiry alone never proved the
+            // certificate still exists on this team. Legacy records
+            // without a team tag are still tried once, with the
+            // error-35 recovery below as the safety net.
+            let storedCertificateTeamID = Self.keychainData(account: "apple-signing-identity-team")
+                .flatMap { String(data: $0, encoding: .utf8) }
             let keyStore: KeyStore
             if let storedP12 = Self.keychainData(account: "apple-signing-identity"),
+               storedCertificateTeamID == nil
+                || storedCertificateTeamID == selectedTeam.identifier,
                let imported = try? KeyStore(p12Data: storedP12),
                imported.certificate.expiryDate > Date() {
                 keyStore = imported
@@ -731,6 +948,8 @@ final class SideloadingAppleAccountService: ObservableObject {
                 )
                 keyStore = created
                 Self.saveKeychainData(try created.exportP12(), account: "apple-signing-identity")
+                Self.saveKeychainData(Data(selectedTeam.identifier.utf8),
+                                      account: "apple-signing-identity-team")
             }
 
             let certificateID = keyStore.certificate.identifier ?? keyStore.certificate.serialNumber
@@ -805,13 +1024,33 @@ final class SideloadingAppleAccountService: ObservableObject {
                 }
             }
             Self.saveKeychainData(try JSONEncoder().encode(profiles), account: "apple-luna-provisioning-profiles")
+            Self.saveKeychainData(Data(selectedTeam.identifier.utf8),
+                                  account: "apple-signing-identity-team")
             persistActiveAccount()
             await refreshAccountQuotas()
             signingStatus = "Signing identity ready for \(profiles.count) app bundle(s). Certificate expires \(keyStore.certificate.expiryDate.formatted(date: .abbreviated, time: .omitted))."
             refreshSigningExpiryStatus()
             return true
         } catch {
-            signingStatus = Self.userFacingAppleMessage(for: error)
+            // Error 35 recovery, shared by Update, Refresh App, the
+            // manual create/renew button and IPA import (all funnel
+            // through here): clear the stale certificate/profiles,
+            // create a new certificate via the normal flow above,
+            // then retry profile creation once. The caller then
+            // continues to sign + install as usual instead of
+            // dead-ending on Apple's raw message.
+            if !isStaleCertificateRecovery, Self.isStaleCertificateError(error) {
+                clearStoredSigningIdentity()
+                signingStatus = "Apple no longer has the stored signing certificate on this team. Creating a new certificate and profile\u{2026}"
+                return await createOrRenewSigningIdentity(
+                    deviceUDID: deviceUDID,
+                    forceNewProvisioningProfiles: true,
+                    isStaleCertificateRecovery: true
+                )
+            }
+            signingStatus = Self.isStaleCertificateError(error)
+                ? "Signing certificate renewal failed: Apple still reports no matching current certificate on this team (error 35)."
+                : Self.userFacingAppleMessage(for: error)
             return false
         }
     }
@@ -1126,7 +1365,7 @@ final class SideloadingAppleAccountService: ObservableObject {
 
     func selectTeam(_ team: Team) {
         selectedTeam = team
-        persistActiveAccount()
+        persistSessionToKeychain()
         status = "Developer team selected: \(team.name)."
         Task { await refreshAccountQuotas() }
     }
@@ -1271,8 +1510,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         selectedTeam = chosen.team
         appleID = chosen.appleID
         teams = [chosen.team]
-        Self.saveKeychainData(try JSONEncoder().encode(chosen.authSession), account: "apple-auth-session")
-        Self.saveKeychainData(try JSONEncoder().encode(chosen.team), account: "apple-developer-team")
+        persistSessionToKeychain()
         status = "Using \(chosen.appleID) (\(chosen.team.name)) for signing."
     }
 
@@ -1295,12 +1533,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 selectedTeam = replacement.team
                 appleID = replacement.appleID
                 teams = [replacement.team]
-                if let data = try? JSONEncoder().encode(replacement.authSession) {
-                    Self.saveKeychainData(data, account: "apple-auth-session")
-                }
-                if let data = try? JSONEncoder().encode(replacement.team) {
-                    Self.saveKeychainData(data, account: "apple-developer-team")
-                }
+                persistSessionToKeychain()
             } else {
                 authenticatedSession = nil
                 selectedTeam = nil
@@ -1488,7 +1721,7 @@ struct SideloadingSettingsView: View {
     @State private var ipaImporterPresented = false
     @State private var pairingRecordStatus: String?
     @State private var hasStoredPairingRecord = false
-    @StateObject private var appleAccount = SideloadingAppleAccountService()
+    @StateObject private var appleAccount = SideloadingAppleAccountService.shared
     @StateObject private var pairingHost = SideloadingPairingHost.shared
     @StateObject private var loopback = SideloadingWireGuardServer.shared
     @StateObject private var connection = SideloadingRemotePairingConnection.shared
@@ -1525,7 +1758,10 @@ struct SideloadingSettingsView: View {
                             .autocorrectionDisabled()
                         SecureField("Apple Account password", text: $appleAccount.password)
                             .textContentType(.password)
-                        Toggle("Remember password securely for renewal", isOn: $appleAccount.rememberPassword)
+                        Toggle("Remember password securely for renewal", isOn: Binding(
+                            get: { appleAccount.rememberPassword },
+                            set: { appleAccount.setRememberPassword($0) }
+                        ))
                             .font(.footnote)
                         Button {
                             Task { await appleAccount.signIn() }
@@ -1543,7 +1779,7 @@ struct SideloadingSettingsView: View {
                         if let request = appleAccount.twoFactorRequest {
                             Divider()
                             switch request {
-                            case .selectDeliveryMethod(let preferredMode, let phones):
+                            case .selectDeliveryMethod(_, let phones):
                                 Text("Apple requires two-factor authentication.")
                                     .font(.subheadline.weight(.semibold))
                                 Button {
@@ -1571,9 +1807,6 @@ struct SideloadingSettingsView: View {
                                     }
                                     .buttonStyle(.lunaLiquidGlass)
                                 }
-                                Text("Preferred method: \(preferredMode.rawValue)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             case .trustedDevice(let error):
                                 Text(error.map { SideloadingAppleAccountService.userFacingAppleMessage(forRawMessage: $0) } ?? "Enter the verification code shown on your trusted device.")
                                     .font(.footnote)
@@ -1608,8 +1841,15 @@ struct SideloadingSettingsView: View {
                                 )
                             }
                         } label: {
-                            Label("Create / renew signing certificate and profile", systemImage: "signature")
-                                .frame(maxWidth: .infinity)
+                            HStack(spacing: 8) {
+                                Image(systemName: "signature")
+                                Text("Create / renew signing certificate and profile")
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.85)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.lunaLiquidGlassProminent)
                         .disabled(appleAccount.selectedTeam == nil || appleAccount.isSigningIn)
@@ -1626,11 +1866,6 @@ struct SideloadingSettingsView: View {
 
                         Toggle("Allow cellular data for Pandora updates", isOn: $allowCellularUpdates)
                             .font(.footnote)
-                        Text(allowCellularUpdates
-                             ? "Pandora may download the IPA and checksum over Wi-Fi or mobile data. Your carrier may charge for data."
-                             : "Pandora updates will use Wi-Fi only. Connect to Wi-Fi before updating.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
 
                         Button {
                             Task { await appleAccount.updateLunaFromLatestBuild() }
@@ -1651,11 +1886,11 @@ struct SideloadingSettingsView: View {
                         }
                         .buttonStyle(.lunaLiquidGlassProminent)
                         .disabled(appleAccount.isUpdatingLuna || !refreshDisabledReasons.isEmpty)
-                        Text(refreshDisabledReasons.isEmpty
-                             ? "Refresh App re-signs Pandora with fresh provisioning profiles and reinstalls it in place over the Loopback tunnel, extending the signing expiry (free teams: 7 days) without uninstalling or losing data. If a newer build exists, it is installed too."
-                             : "Refresh App is unavailable: \(refreshDisabledReasons.joined(separator: "; ")).")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        if !refreshDisabledReasons.isEmpty {
+                            Text("Refresh App is unavailable: \(refreshDisabledReasons.joined(separator: "; ")).")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         if !appleAccount.savedAccounts.isEmpty {
                             Divider()
                             HStack {
@@ -1796,10 +2031,6 @@ struct SideloadingSettingsView: View {
                                 }
                                 .buttonStyle(.lunaLiquidGlass)
                             }
-                        } else {
-                            Text("iOS 17–26: import a Lockdown pairing file from a computer.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
                         }
 
                         Button {
@@ -1869,8 +2100,8 @@ struct SideloadingSettingsView: View {
                             .buttonStyle(.lunaLiquidGlass)
                         }
 
-                        requirement("Wi-Fi and Local Network permission", detail: "Allow Local Network access when iOS asks.")
-                        requirement("Developer Mode", detail: "Enable in Settings → Privacy & Security, then Pair with Pandora.")
+                        requirement("Wi-Fi and Local Network permission")
+                        requirement("Developer Mode")
                     }
                     .padding(.vertical, 6)
                 }
@@ -1942,8 +2173,8 @@ struct SideloadingSettingsView: View {
                                 .foregroundStyle(.red)
                         }
 
-                        requirement("WireGuard import", detail: "On Wi-Fi, import Pandora-Loopback.conf in WireGuard and enable it.")
-                        requirement("LocalDevVPN alternative", detail: "Or enable LocalDevVPN instead of WireGuard Loopback — not both.")
+                        requirement("WireGuard import")
+                        requirement("LocalDevVPN alternative")
                     }
                     .padding(.vertical, 6)
                 }
@@ -2121,7 +2352,21 @@ struct SideloadingSettingsView: View {
                 pairingRecordStatus = error.localizedDescription
             }
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.didBecomeActiveNotification
+        )) { _ in
+            Task { await appleAccount.restorePersistedSession() }
+        }
+        .onDisappear {
+            // An unremembered password must not linger in memory
+            // after leaving the page; the session token itself is
+            // already persisted in the Keychain.
+            if !appleAccount.rememberPassword, !appleAccount.isSigningIn {
+                appleAccount.password = ""
+            }
+        }
         .task {
+            await appleAccount.restorePersistedSession()
             await pairingHost.refreshStatus()
             await loopback.begin()
             loopback.refreshStatus()
@@ -2174,15 +2419,9 @@ struct SideloadingSettingsView: View {
         }
     }
 
-    private func requirement(_ title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Label(title, systemImage: "checkmark.circle")
-                .font(.subheadline.weight(.semibold))
-            Text(detail)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 25)
-        }
+    private func requirement(_ title: String) -> some View {
+        Label(title, systemImage: "checkmark.circle")
+            .font(.subheadline.weight(.semibold))
     }
 }
 

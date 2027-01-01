@@ -294,7 +294,7 @@ private struct SkyStreamIconView: View {
         }
         .frame(width: size, height: size)
         .background(
-            LunaLiquidGlassSurface(
+            LunaPandoraGlassSurface(
                 shape: RoundedRectangle(cornerRadius: max(7, size * 0.2), style: .continuous),
                 tint: Color.secondary.opacity(0.12),
                 realGlass: true
@@ -340,7 +340,7 @@ private struct SkyStreamIconView: View {
     private var fallback: some View {
         Image(systemName: fallbackSystemName)
             .font(.system(size: size * 0.48, weight: .semibold))
-            .foregroundStyle(.tint)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
     }
 
     nonisolated private static func decodeThumbnail(_ data: Data) -> SkyStreamDecodedIcon? {
@@ -447,16 +447,15 @@ struct SkyStreamManagerView: View {
                         }
                     }
                     .disabled(!canAdminister || isResolving || inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .buttonStyle(.lunaLiquidGlassProminent)
+                    .buttonStyle(.lunaPandoraSilverGlassProminent)
+                    .fixedSize(horizontal: true, vertical: false)
                 } header: {
-                    Text("Add SkyStream Plugin")
-                        .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-                        .listRowBackground(Color.clear)
+                    LunaSettingsSectionHeader("Add SkyStream Plugin")
                 }
                 .lunaSettingsCardRow()
 
                 if !manager.installedPlugins.isEmpty {
-                    Section("Installed Plugins") {
+                    Section(header: LunaSettingsSectionHeader("Installed Plugins")) {
                         ForEach(manager.installedPlugins) { plugin in
                             NavigationLink {
                                 SkyStreamPluginSettingsView(packageName: plugin.id)
@@ -469,16 +468,18 @@ struct SkyStreamManagerView: View {
                 }
 
                 if !manager.repositories.isEmpty {
-                    Section("Saved Repositories") {
+                    Section(header: LunaSettingsSectionHeader("Saved Repositories")) {
                         ForEach(manager.repositories) { repository in
                             NavigationLink {
                                 SkyStreamRepositoryDetailView(repositoryID: repository.id)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(repository.name)
+                                        .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                                        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                                     Text("\(repository.plugins.count) plugins")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                                 }
                             }
                         }
@@ -501,13 +502,14 @@ struct SkyStreamManagerView: View {
             // inset-grouped card over the Sakura backdrop.
             .lunaExperimentalSettingsRows()
             .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
 #if os(tvOS)
             .accessibilityIdentifier("tv.skyStream.manager")
 #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .buttonStyle(.lunaLiquidGlassProminent)
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
@@ -576,7 +578,7 @@ struct SkyStreamManagerView: View {
                 if manager.stateLoadDidFail, let detail = manager.lastErrorMessage {
                     Text(detail)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                 }
             }
 
@@ -635,6 +637,8 @@ struct SkyStreamManagerView: View {
             )
             VStack(alignment: .leading, spacing: 3) {
                 Text(plugin.manifest.name)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                 HStack(spacing: 6) {
                     Text("v\(plugin.manifest.version)")
                     if plugin.compatibility.status != .untested {
@@ -643,7 +647,7 @@ struct SkyStreamManagerView: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(plugin.compatibility.status == .incompatible ? .red : .secondary)
+                .foregroundStyle(plugin.compatibility.status == .incompatible ? .red : KitsuneVisualTheme.kitsune.secondaryText)
             }
         }
     }
@@ -814,7 +818,7 @@ private struct SkyStreamRepositoryDetailView: View {
                         catalogRow(entry, repository: repository)
                     }
                 } header: {
-                    Text("Plugins")
+                    LunaSettingsSectionHeader("Plugins")
                 }
                 .lunaSettingsCardRow()
 
@@ -843,7 +847,7 @@ private struct SkyStreamRepositoryDetailView: View {
             } else {
                 Section {
                     Text("Repository unavailable")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                 }
                 .lunaSettingsCardRow()
             }
@@ -851,6 +855,7 @@ private struct SkyStreamRepositoryDetailView: View {
         .lunaPageTitle(repository?.name ?? "Repository")
         .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
         .searchable(text: $searchText, prompt: "Search plugins")
         .task(id: repositoryIndexIdentity) {
             guard let plugins = repository?.plugins else {
@@ -946,20 +951,13 @@ private struct SkyStreamRepositoryDetailView: View {
             )
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.manifest.name)
-                    .font(.headline)
-                Text(entry.manifest.description ?? entry.manifest.packageName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Text([
-                    "v\(entry.manifest.version)",
-                    entry.manifest.authors.joined(separator: ", "),
-                    entry.manifest.languages.joined(separator: ", "),
-                    entry.manifest.categories.joined(separator: ", ")
-                ].filter { !$0.isEmpty }.joined(separator: " • "))
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
+                // Version/compatibility status only: no manifest
+                // description or author/language subtitle.
+                Text("v\(entry.manifest.version)")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                 if compatibility.status != .untested {
                     Label(
                         compatibility.status.rawValue,
@@ -970,7 +968,7 @@ private struct SkyStreamRepositoryDetailView: View {
                     if let explanation = compatibility.reasons.first?.message {
                         Text(explanation)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                             .lineLimit(2)
                     }
                 }
@@ -993,7 +991,8 @@ private struct SkyStreamRepositoryDetailView: View {
                     showUntestedWarning = true
                 }
             }
-            .buttonStyle(.lunaLiquidGlass)
+            .buttonStyle(.lunaPandoraSilverGlass)
+            .fixedSize(horizontal: true, vertical: false)
             .disabled(!canAdminister || isAlreadyCurrent(entry, repository: repository))
         }
     }
@@ -1137,7 +1136,7 @@ struct SkyStreamPluginSettingsView: View {
             LunaScrollingPageHeading(plugin?.manifest.name ?? "SkyStream Plugin")
                 .lunaSettingsHeadingRow()
             if let plugin {
-                Section("Plugin") {
+                Section(header: LunaSettingsSectionHeader("Plugin")) {
                     valueRow("Name", plugin.manifest.name)
                     valueRow("Package", plugin.id)
                     valueRow("Version", String(plugin.manifest.version))
@@ -1146,7 +1145,7 @@ struct SkyStreamPluginSettingsView: View {
                         if let reason = plugin.compatibility.reasons.first?.message {
                             Text(reason)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                         }
                     }
                     if !plugin.manifest.authors.isEmpty {
@@ -1156,7 +1155,7 @@ struct SkyStreamPluginSettingsView: View {
                 .lunaSettingsCardRow()
 
                 if let domains = plugin.manifest.domains, !domains.isEmpty {
-                    Section("Mirror Domain") {
+                    Section(header: LunaSettingsSectionHeader("Mirror Domain")) {
                         Picker("Domain", selection: Binding(
                             get: { plugin.selectedDomainURL ?? domains.first?.url ?? plugin.manifest.baseURL },
                             set: { value in
@@ -1176,11 +1175,11 @@ struct SkyStreamPluginSettingsView: View {
                     .disabled(!canAdminister)
                 }
 
-                Section("Source") {
+                Section(header: LunaSettingsSectionHeader("Source")) {
                     valueRow("Installed From", plugin.provenance.kind.rawValue)
                     Text(SkyStreamRemoteURLPolicy.redactedDescription(of: plugin.provenance.repositoryURL ?? plugin.provenance.sourceURL))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                     if plugin.provenance.frozenAt != nil {
                         Label("Update provenance is frozen", systemImage: "snowflake")
                             .foregroundStyle(.orange)
@@ -1211,7 +1210,7 @@ struct SkyStreamPluginSettingsView: View {
                     Section {
                         Text("This is a kids profile, so it can see this plugin but not change or remove it. Switch to a grown-up profile to make those changes.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                     }
                     .lunaSettingsCardRow()
                 }
@@ -1220,6 +1219,7 @@ struct SkyStreamPluginSettingsView: View {
         .lunaPageTitle(plugin?.manifest.name ?? "SkyStream Plugin")
         .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
         .alert("Reset Preferences?", isPresented: $showResetConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Reset", role: .destructive) {
@@ -1259,9 +1259,11 @@ struct SkyStreamPluginSettingsView: View {
     private func valueRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
+                .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
             Spacer(minLength: 12)
             Text(value)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                 .multilineTextAlignment(.trailing)
         }
     }
@@ -1297,10 +1299,11 @@ struct SkyStreamProviderRow: View {
                     )
                     VStack(alignment: .leading, spacing: 3) {
                         Text(currentProvider.displayName)
-                            .font(.headline)
+                            .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                         Text(providerSubtitle)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                         healthLabel
                     }
                     Spacer()
@@ -1318,6 +1321,7 @@ struct SkyStreamProviderRow: View {
                     showingSettings = true
                 } label: {
                     Image(systemName: "gearshape")
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Settings for \(currentProvider.displayName)")
@@ -1329,7 +1333,7 @@ struct SkyStreamProviderRow: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showingSettings = false }
-                                .buttonStyle(.lunaLiquidGlassProminent)
+                                .buttonStyle(.lunaPandoraSilverGlassProminent)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                         .lunaHideSharedToolbarBackground()
@@ -1381,7 +1385,7 @@ struct SkyStreamProviderRow: View {
         case .stale:
             Label("Health check pending", systemImage: "clock")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }

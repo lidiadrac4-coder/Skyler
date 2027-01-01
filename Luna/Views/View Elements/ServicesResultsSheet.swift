@@ -2060,7 +2060,8 @@ struct ModulesSearchResultsSheet: View {
                     .foregroundColor(sourceSecondaryColor)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.top, 12)
+        .padding(.bottom, 6)
         .listRowBackground(Color.clear)
         .lunaHideListRowSeparator()
     }
@@ -2087,7 +2088,7 @@ struct ModulesSearchResultsSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
                 .background {
-                    LunaLiquidGlassSurface(
+                    LunaPandoraGlassSurface(
                         shape: Capsule(style: .continuous),
                         tint: isSelected
                             ? (kitsuneSheet ? KitsuneVisualTheme.kitsune.accent.opacity(0.45) : Color.accentColor)
@@ -2547,7 +2548,7 @@ struct ModulesSearchResultsSheet: View {
                     }
                 }
                 .padding(30)
-                .applyLiquidGlassBackground(cornerRadius: 16)
+                .lunaPandoraGlassBackground(cornerRadius: 16)
                 .padding(.horizontal, 40)
             }
         }
@@ -4570,12 +4571,12 @@ struct ModulesSearchResultsSheet: View {
                 .accessibilityIdentifier("tv.autoMode.cancel")
                 .onExitCommand(perform: cancelAutoModeProgress)
                 #else
-                .buttonStyle(.lunaLiquidGlass)
+                .buttonStyle(.lunaPandoraSilverGlass)
                 #endif
             }
             .padding(28)
             .frame(maxWidth: isTvOS ? 800 : 360)
-            .applyLiquidGlassBackground(cornerRadius: 24, realGlass: kitsuneSheet)
+            .lunaPandoraGlassBackground(cornerRadius: 24, realGlass: kitsuneSheet)
             .padding(.horizontal, 28)
         }
     }
@@ -5986,6 +5987,7 @@ struct ModulesSearchResultsSheet: View {
                                 : AnyShapeStyle(Color.primary)
                         )
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .lunaHideSharedToolbarBackground()
 
@@ -5995,13 +5997,21 @@ struct ModulesSearchResultsSheet: View {
                             Button("Skip") {
                                 skipCurrentDownloadTarget()
                             }
-                            .buttonStyle(.lunaLiquidGlass)
+                            .buttonStyle(.lunaPandoraSilverGlass)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
                         }
 
+                        // Whole "Done" always visible on the
+                        // right: fixed-size + layout priority so
+                        // the principal title/Skip cannot squeeze
+                        // it to "D..." (repeat, 2026-12-31).
                         Button("Done") {
                             dismissSheetWithoutPlaybackHandoff()
                         }
-                        .buttonStyle(.lunaLiquidGlassProminent)
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                     }
                 }
                 .lunaHideSharedToolbarBackground()
@@ -10522,7 +10532,7 @@ struct ModulesSearchResultsSheet: View {
 /// lunaNoScrollEdgeBlur. Hiding the toolbar background let result
 /// cards scroll up and show through / overlap the title and Done
 /// button. Here the navigation bar keeps an opaque indigo glass
-/// header (gold hairline + fade below it), so scrolling text can
+/// header (silver hairline + fade below it), so scrolling text can
 /// never show through the header.
 private struct LunaSourceSheetStyleModifier: ViewModifier {
     @ObservedObject private var theme = LunaTheme.shared
@@ -10538,8 +10548,9 @@ private struct LunaSourceSheetStyleModifier: ViewModifier {
     func body(content: Content) -> some View {
         let kitsune = !isTvOS
         content
+            .lunaSilverSettingsLining()
             .kitsuneToggleStyleIfNeeded()
-            .textFieldStyle(LunaLiquidGlassTextFieldStyle())
+            .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .silver))
             .lunaHideScrollBackground()
             .lunaGradientBackground()
             .lunaDarkToolbar()
@@ -10556,7 +10567,7 @@ private struct LunaSourceSheetStyleModifier: ViewModifier {
                 if kitsune {
                     VStack(spacing: 0) {
                         Rectangle()
-                            .fill(KitsuneVisualTheme.kitsune.border.opacity(0.55))
+                            .fill(LunaGlassLining.silver.gradient.opacity(0.55))
                             .frame(height: 0.7)
                         LinearGradient(
                             colors: [
@@ -10579,14 +10590,14 @@ private extension View {
     @ViewBuilder
     func stremioStyleStreamCard() -> some View {
         if !isTvOS {
-            // Pandora: real liquid-glass card with the single gold
-            // lining. Fixed appearance; there is no stream-results
+            // Pandora: real liquid-glass card with the single
+            // silver lining. Fixed appearance; there is no stream-results
             // appearance setting anymore.
             self
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
-                    LunaLiquidGlassSurface(
+                    LunaPandoraGlassSurface(
                         shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
                         tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
                         realGlass: true

@@ -91,11 +91,12 @@ struct AddToCollectionView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .buttonStyle(.lunaLiquidGlass)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .buttonStyle(.lunaLiquidGlassProminent)
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()

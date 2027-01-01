@@ -25,19 +25,23 @@ struct MangayomiMediaSettingsView: View {
                     Button(busy ? "Loading…" : "Add Repository") {
                         run { try await manager.addRepository(repositoryURL); repositoryURL = "" }
                     }
+                    .buttonStyle(.lunaPandoraSilverGlassProminent)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(busy || repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("mangayomi.addRepository")
                 }
                 .lunaSettingsCardRow()
-                Section("Repositories") {
+                Section(header: LunaSettingsSectionHeader("Repositories")) {
                     ForEach(manager.state.repositories) { repository in
                         NavigationLink {
                             MangayomiMediaRepositoryView(repositoryURL: repository.url)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(URL(string: repository.url)?.host ?? "Repository")
+                                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                                 Text("\(repository.sources.count) anime sources")
-                                    .font(.caption).foregroundColor(.secondary)
+                                    .font(.caption).foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                             }
                         }
                     }
@@ -49,15 +53,17 @@ struct MangayomiMediaSettingsView: View {
                     }
                 }
                 .lunaSettingsCardRow()
-                Section("Installed Sources") {
+                Section(header: LunaSettingsSectionHeader("Installed Sources")) {
                     ForEach(manager.state.installed) { source in
                         NavigationLink {
                             MangayomiMediaSourceView(sourceID: source.id)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(source.name)
+                                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                                 Text(manager.readySourceIDs.contains(source.id) ? (source.enabled ? "Enabled" : "Disabled") : "Code missing · repair required")
-                                    .font(.caption).foregroundColor(.secondary)
+                                    .font(.caption).foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                             }
                         }
                     }
@@ -70,11 +76,12 @@ struct MangayomiMediaSettingsView: View {
             }
             .lunaExperimentalSettingsRows()
             .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
             .lunaPageTitle("Mangayomi Media")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .buttonStyle(.lunaLiquidGlassProminent)
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
@@ -124,6 +131,8 @@ private struct MangayomiMediaRepositoryView: View {
                         do { try await manager.addRepository(repositoryURL) } catch { failure = error.localizedDescription }
                     }
                 }
+                .buttonStyle(.lunaPandoraSilverGlass)
+                .fixedSize(horizontal: true, vertical: false)
             }
             .lunaSettingsCardRow()
             Section {
@@ -134,8 +143,10 @@ private struct MangayomiMediaRepositoryView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(source.name)
+                                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             Text("\(source.language.uppercased()) · \(source.version)")
-                                .font(.caption).foregroundColor(.secondary)
+                                .font(.caption).foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                         }
                         Spacer()
                         if manager.state.installed.contains(where: { $0.id == source.id && $0.version == source.version && manager.readySourceIDs.contains($0.id) }) {
@@ -149,7 +160,8 @@ private struct MangayomiMediaRepositoryView: View {
                                     do { try await manager.install(source) } catch { failure = error.localizedDescription }
                                 }
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.lunaPandoraSilverGlass)
+                            .fixedSize(horizontal: true, vertical: false)
                             .disabled(busy != nil)
                         }
                     }
@@ -163,6 +175,7 @@ private struct MangayomiMediaRepositoryView: View {
         }
         .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
         .lunaPageTitle("Anime Sources")
         .preferredColorScheme(.dark)
     }
@@ -194,11 +207,13 @@ struct MangayomiMediaSourceView: View {
                             do { try await manager.install(source); await loadPreferences() } catch { failure = error.localizedDescription }
                         }
                     }
+                    .buttonStyle(.lunaPandoraSilverGlass)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(busy)
                 }
                 .lunaSettingsCardRow()
                 if !schema.isEmpty {
-                    Section("Source Preferences") {
+                    Section(header: LunaSettingsSectionHeader("Source Preferences")) {
                         ForEach(schema.indices, id: \.self) { index in
                             preferenceRow(schema[index])
                         }
@@ -219,6 +234,7 @@ struct MangayomiMediaSourceView: View {
         }
         .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
         .lunaPageTitle(source?.name ?? "Source")
         .preferredColorScheme(.dark)
         .task(id: sourceID) { await loadPreferences() }
@@ -250,7 +266,7 @@ struct MangayomiMediaSourceView: View {
             } else if let setting = row["multiSelectListPreference"] as? [String: Any],
                       let values = setting["entryValues"] as? [String],
                       let labels = setting["entries"] as? [String], values.count == labels.count {
-                Section(setting["title"] as? String ?? key) {
+                Section(header: LunaSettingsSectionHeader(setting["title"] as? String ?? key)) {
                     ForEach(values.indices, id: \.self) { index in
                         Toggle(labels[index], isOn: Binding(
                             get: { selections(key: key, setting: setting).contains(values[index]) },

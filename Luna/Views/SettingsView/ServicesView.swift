@@ -203,6 +203,7 @@ struct ServicesView: View {
             }
             .lunaPageTitle("Services")
             .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
 #if !os(tvOS)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -217,7 +218,7 @@ struct ServicesView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                             .frame(width: 40, height: 40)
-                            .background(LunaLiquidGlassSurface(shape: Circle(), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true))
+                            .background(LunaPandoraGlassSurface(shape: Circle(), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(
@@ -237,7 +238,7 @@ struct ServicesView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                             .frame(width: 40, height: 40)
-                            .background(LunaLiquidGlassSurface(shape: Circle(), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true))
+                            .background(LunaPandoraGlassSurface(shape: Circle(), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true))
                     }
                     .accessibilityLabel("Add Source")
                     }
@@ -354,11 +355,11 @@ struct ServicesView: View {
         VStack(spacing: 20) {
             Image(systemName: "square.stack.3d.up")
                 .font(.system(size: 60))
-                .foregroundColor(.secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
 
             Text("No Services")
-                .font(.title2)
-                .fontWeight(.semibold)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 22))
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
 #if !os(tvOS)
             if isAdministrable {
                 Menu {
@@ -366,7 +367,8 @@ struct ServicesView: View {
                 } label: {
                     Label("Add Source", systemImage: "plus")
                 }
-                .buttonStyle(.lunaLiquidGlassProminent)
+                .buttonStyle(.lunaPandoraSilverGlassProminent)
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel("Add Source")
             }
 #endif
@@ -832,7 +834,7 @@ struct ServicesView: View {
                     Toggle("Auto Mode Error Intelligence", isOn: administrableBinding($autoModeErrorIntelligenceEnabled))
                         .id(ServicesSettingsSearchTarget.autoModeErrorIntelligence.anchorID)
                 } header: {
-                    Text("Selection")
+                    LunaSettingsSectionHeader("Selection")
                 }
                 .lunaSettingsCardRow()
                 .disabled(!servicesAutoModeEnabled)
@@ -858,8 +860,10 @@ struct ServicesView: View {
                             let item = autoModeItems[index]
                             HStack {
                                 Image(systemName: "line.3.horizontal")
-                                    .foregroundColor(.secondary)
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                                 Text(item.displayName)
+                                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                                 Spacer()
                                 Toggle("", isOn: autoModeSelectionBinding(for: item))
                                     .labelsHidden()
@@ -888,7 +892,7 @@ struct ServicesView: View {
 #endif
                     }
                 } header: {
-                    Text("Sources")
+                    LunaSettingsSectionHeader("Sources")
                 }
                 .lunaSettingsCardRow()
                 .disabled(!servicesAutoModeEnabled)
@@ -897,6 +901,7 @@ struct ServicesView: View {
             .disabled(!isAdministrable)
             .lunaPageTitle("Auto Mode")
             .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
             .onAppear {
                 reloadAutoModeSelectionFromDefaults()
                 focusInitialAutoModeSearchTarget(using: scrollProxy)
@@ -929,7 +934,7 @@ struct ServicesView: View {
             LunaScrollingPageHeading("Services")
                 .lunaSettingsHeadingRow()
 #if os(tvOS)
-            Section("Manage Sources") {
+            Section(header: LunaSettingsSectionHeader("Manage Sources")) {
                 if isAdministrable {
                     Button {
                         showDownloadAlert = true
@@ -984,7 +989,7 @@ struct ServicesView: View {
                         Text("Auto Mode")
                         Spacer()
                         Text(autoModeSettingsSummary)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                     }
                 }
 
@@ -1003,7 +1008,7 @@ struct ServicesView: View {
             Section(header: unifiedSectionHeader) {
                 if !hasAnyInstalledSources {
                     Text("No stream sources installed")
-                        .foregroundColor(.secondary)
+                        .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                         .font(.subheadline)
                 } else {
                     sourceActivationBulkControls
@@ -1133,7 +1138,7 @@ struct ServicesView: View {
 #if os(tvOS)
     private func tvPluginSourceDetails(_ item: UnifiedItem, index: Int, count: Int) -> some View {
         List {
-            Section("Provider") {
+            Section(header: LunaSettingsSectionHeader("Provider")) {
                 switch item {
                 case .skyStream(let provider):
                     Toggle("Enabled", isOn: Binding(
@@ -1180,7 +1185,7 @@ struct ServicesView: View {
             }
             .lunaSettingsCardRow()
             if isAdministrable {
-                Section("Source Order") {
+                Section(header: LunaSettingsSectionHeader("Source Order")) {
                     Button("Move Up") { moveUnifiedItem(withID: item.id, direction: -1) }
                         .disabled(index == 0)
                     Button("Move Down") { moveUnifiedItem(withID: item.id, direction: 1) }
@@ -1225,14 +1230,14 @@ struct ServicesView: View {
 
     @ViewBuilder
     private var unifiedSectionHeader: some View {
-        Text("Sources")
+        LunaSettingsSectionHeader("Sources")
     }
 
 #if os(tvOS)
     private func tvUnifiedSourceLabel(_ item: UnifiedItem) -> some View {
         HStack(spacing: 14) {
             Image(systemName: item.isStremio ? "play.circle" : "shippingbox")
-                .foregroundColor(item.isCompatible ? .accentColor : .orange)
+                .foregroundColor(item.isCompatible ? KitsuneVisualTheme.kitsune.accent : .orange)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayName)
                     .font(.headline)
@@ -1242,7 +1247,7 @@ struct ServicesView: View {
             }
             Spacer()
             Text("Manage")
-                .foregroundColor(.secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
         }
     }
 #endif
@@ -1799,10 +1804,10 @@ struct ServiceRow: View {
     var body: some View {
         HStack {
             PinnedProviderImage(URL(string: service.metadata.iconUrl)) {
-                LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
+                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
                     .overlay(
                         Image(systemName: "app.dashed")
-                            .foregroundColor(.secondary)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     )
             }
                 .frame(width: 40, height: 40)
@@ -1811,30 +1816,14 @@ struct ServiceRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(service.metadata.sourceName)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
 
-                HStack(spacing: 8) {
-                    Text(service.metadata.author.name)
-                        .font(.caption)
-                        .foregroundStyle(.gray)
-
-                    Text("•")
-                        .font(.caption)
-                        .foregroundStyle(.gray)
-
-                    Text(service.metadata.language)
-                        .font(.caption)
-                        .foregroundStyle(.gray)
-
-                    Text("•")
-                        .font(.caption)
-                        .foregroundStyle(.gray)
-
-                    Text("v\(service.metadata.version)")
-                        .font(.caption)
-                        .foregroundStyle(.gray)
-                }
+                // Version/reachable status only: no author or
+                // language description subtitle.
+                Text("v\(service.metadata.version)")
+                    .font(.caption)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
 
                 healthStatusLabel
                 if let source = service.mangayomiSource,
@@ -1852,7 +1841,7 @@ struct ServiceRow: View {
                 } else if let advisory = service.platformCompatibilityAdvisory {
                     Label(advisory.localizedDescription, systemImage: "exclamationmark.circle")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                         .lineLimit(2)
                 }
 
@@ -1888,7 +1877,7 @@ struct ServiceRow: View {
                         Label("Edit Settings", systemImage: "gearshape")
 #else
                         Image(systemName: "pencil")
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
                             .frame(width: 20, height: 20)
 #endif
                     }
@@ -1944,7 +1933,7 @@ struct ServiceRow: View {
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") { showingSettings = false }
-                                    .buttonStyle(.lunaLiquidGlassProminent)
+                                    .buttonStyle(.lunaPandoraSilverGlassProminent)
                                     .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
@@ -1987,7 +1976,7 @@ struct ServiceRow: View {
         case .stale:
             Label("Health check pending", systemImage: "clock")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }
@@ -2026,14 +2015,13 @@ private struct AddServiceInputModifier: ViewModifier {
                                 TextField("JSON URL", text: $downloadURL)
                                     .providerUncapitalizedInput()
                                     .disableAutocorrection(true)
-                            } header: {
-                                Text("Enter the direct JSON file URL")
                             }
                             .lunaSettingsCardRow()
                         }
                         .lunaPageTitle("Add Service")
                         .lunaExperimentalSettingsRows()
                         .lunaSettingsStyle()
+                        .lunaSilverSettingsLining()
                         #if !os(tvOS)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -2042,6 +2030,8 @@ private struct AddServiceInputModifier: ViewModifier {
                                     downloadURL = ""
                                     isPresented = false
                                 }
+                                .buttonStyle(.lunaPandoraSilverGlass)
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
                             ToolbarItem(placement: .confirmationAction) {
@@ -2049,7 +2039,7 @@ private struct AddServiceInputModifier: ViewModifier {
                                     isPresented = false
                                     onAdd()
                                 }
-                                .buttonStyle(.lunaLiquidGlassProminent)
+                                .buttonStyle(.lunaPandoraSilverGlassProminent)
                                 .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
@@ -2147,20 +2137,20 @@ struct StremioAddonRow: View {
                     stremioResource: addon.manifest.logo,
                     configuredBaseURL: addon.configuredURL
                 ) {
-                    LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
+                    LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
                         .overlay(
                             Image(systemName: "play.circle")
-                                .foregroundColor(.secondary)
+                                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                         )
                 }
                     .frame(width: 40, height: 40)
                     .clipShape(Circle())
                     .padding(.trailing, 10)
             } else {
-                LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
+                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
                     .overlay(
                         Image(systemName: "play.circle")
-                            .foregroundColor(.secondary)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     )
                     .frame(width: 40, height: 40)
                     .clipShape(Circle())
@@ -2169,26 +2159,15 @@ struct StremioAddonRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(addon.manifest.name)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                    .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
 
-                HStack(spacing: 8) {
-                    if let version = addon.manifest.version {
-                        Text("v\(version)")
-                            .font(.caption)
-                            .foregroundStyle(.gray)
-                    }
-
-                    if let desc = addon.manifest.description, !desc.isEmpty {
-                        Text("•")
-                            .font(.caption)
-                            .foregroundStyle(.gray)
-
-                        Text(desc)
-                            .font(.caption)
-                            .foregroundStyle(.gray)
-                            .lineLimit(1)
-                    }
+                // Version/reachable status only: no manifest
+                // description subtitle.
+                if let version = addon.manifest.version {
+                    Text("v\(version)")
+                        .font(.caption)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                 }
 
                 if !resourceLabels.isEmpty {
@@ -2197,7 +2176,7 @@ struct StremioAddonRow: View {
                             let label = resourceLabels[index]
                             Label(label.dimmed ? "\(label.title) (Off)" : label.title, systemImage: label.systemImage)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                                 .opacity(label.dimmed ? 0.4 : 1)
                         }
                     }
@@ -2361,7 +2340,7 @@ struct StremioAddonRow: View {
         case .stale:
             Label("Health check pending", systemImage: "clock")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }
@@ -2418,14 +2397,13 @@ private struct AddStremioAddonInputModifier: ViewModifier {
                                 TextField("Addon URL", text: $addonURL)
                                     .providerUncapitalizedInput()
                                     .disableAutocorrection(true)
-                            } header: {
-                                Text("Enter the Stremio addon manifest URL")
                             }
                             .lunaSettingsCardRow()
                         }
                         .lunaPageTitle("Add Stremio Addon")
                         .lunaExperimentalSettingsRows()
                         .lunaSettingsStyle()
+                        .lunaSilverSettingsLining()
                         #if !os(tvOS)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -2434,6 +2412,8 @@ private struct AddStremioAddonInputModifier: ViewModifier {
                                     addonURL = ""
                                     isPresented = false
                                 }
+                                .buttonStyle(.lunaPandoraSilverGlass)
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
                             ToolbarItem(placement: .confirmationAction) {
@@ -2441,7 +2421,7 @@ private struct AddStremioAddonInputModifier: ViewModifier {
                                     isPresented = false
                                     onAdd()
                                 }
-                                .buttonStyle(.lunaLiquidGlassProminent)
+                                .buttonStyle(.lunaPandoraSilverGlassProminent)
                                 .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
@@ -2486,14 +2466,13 @@ private struct ReconfigureStremioAddonModifier: ViewModifier {
                                 TextField("New Addon URL", text: $addonURL)
                                     .providerUncapitalizedInput()
                                     .disableAutocorrection(true)
-                            } header: {
-                                Text("Paste the new configured addon URL")
                             }
                             .lunaSettingsCardRow()
                         }
                         .lunaPageTitle("Reconfigure Addon")
                         .lunaExperimentalSettingsRows()
                         .lunaSettingsStyle()
+                        .lunaSilverSettingsLining()
                         #if !os(tvOS)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -2502,6 +2481,8 @@ private struct ReconfigureStremioAddonModifier: ViewModifier {
                                     addonURL = ""
                                     isPresented = false
                                 }
+                                .buttonStyle(.lunaPandoraSilverGlass)
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
                             ToolbarItem(placement: .confirmationAction) {
@@ -2509,7 +2490,7 @@ private struct ReconfigureStremioAddonModifier: ViewModifier {
                                     isPresented = false
                                     onReconfigure()
                                 }
-                                .buttonStyle(.lunaLiquidGlassProminent)
+                                .buttonStyle(.lunaPandoraSilverGlassProminent)
                                 .fixedSize(horizontal: true, vertical: false)
                             }
                             .lunaHideSharedToolbarBackground()
@@ -2666,7 +2647,7 @@ private struct ExtraServiceSettingsView: View {
     // is now a ScrollView of GlassSections (same pattern as
     // Search & Privacy / Age Filters): no List/Form anywhere, so
     // nothing opaque can cover the backdrop; every section is a
-    // real-liquid-glass card with the single gold lining and gold
+    // real-liquid-glass card with the single silver lining and gold
     // serif label, cream text, gold dividers. All settings,
     // bindings, IDs, disabled state and footers are preserved.
     @ViewBuilder
@@ -2742,6 +2723,7 @@ private struct ExtraServiceSettingsView: View {
                                     in: ServicesResultRankingSettings.minimumSimilarityRange,
                                     step: 0.01
                                 )
+                                .tint(KitsuneVisualTheme.kitsune.accent)
                                 .accessibilityValue("\(Int(sanitizedServiceResultMinimumSimilarity * 100)) percent")
 #endif
                             }
@@ -2911,6 +2893,7 @@ private struct ExtraServiceSettingsView: View {
             .scrollContentBackground(.hidden)
             .lunaPageTitle("Extra Source Settings")
             .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
             .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
             .tint(LunaTheme.shared.effectiveAccentColor)
             .preferredColorScheme(.dark)

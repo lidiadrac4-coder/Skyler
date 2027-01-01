@@ -40,6 +40,7 @@ struct ServiceSettingsView: View {
             }
             .lunaPageTitle("\(service.metadata.sourceName)")
             .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
 #if os(tvOS)
             .lunaDarkToolbar()
 #endif
@@ -52,6 +53,8 @@ struct ServiceSettingsView: View {
                     Button("Cancel") {
                         dismiss()
                     }
+                    .buttonStyle(.lunaPandoraSilverGlass)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
 
@@ -59,6 +62,8 @@ struct ServiceSettingsView: View {
                     Button("Save") {
                         saveSettings()
                     }
+                    .buttonStyle(.lunaPandoraSilverGlassProminent)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(isSaving || !hasChanges)
                 }
                 .lunaHideSharedToolbarBackground()
@@ -90,7 +95,7 @@ struct ServiceSettingsView: View {
                 .scaleEffect(1.5)
             Text("Loading settings...")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                 .padding(.top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -101,17 +106,11 @@ struct ServiceSettingsView: View {
         VStack(spacing: 20) {
             Image(systemName: "gear.badge.xmark")
                 .font(.system(size: 60))
-                .foregroundColor(.secondary)
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
 
             Text("No Settings Available")
-                .font(.title2)
-                .fontWeight(.semibold)
-
-            Text("This service doesn't have configurable settings.")
-                .font(.body)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 22))
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
 
 #if os(tvOS)
 
@@ -149,7 +148,7 @@ struct ServiceSettingsView: View {
                     )
                 }
             } header: {
-                Text("Configuration")
+                LunaSettingsSectionHeader("Configuration")
             }
             .lunaSettingsCardRow()
 
@@ -183,14 +182,14 @@ struct ServiceSettingsView: View {
     private var serviceHeaderView: some View {
         HStack(spacing: 16) {
             PinnedProviderImage(URL(string: service.metadata.iconUrl)) {
-                LunaLiquidGlassSurface(
+                LunaPandoraGlassSurface(
                     shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
                     tint: Color.white.opacity(0.08),
                     realGlass: true
                 )
                     .overlay(
                         Image(systemName: "app.dashed")
-                            .foregroundColor(.secondary)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     )
             }
                 .frame(width: 60, height: 60)
@@ -198,35 +197,13 @@ struct ServiceSettingsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(service.metadata.sourceName)
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundStyle(.primary)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 22))
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
 
-                HStack(spacing: 4) {
-                    Text("v\(service.metadata.version)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text("•")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text(service.metadata.author.name)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Text(service.metadata.language)
+                // Version only: no author/language description.
+                Text("v\(service.metadata.version)")
                     .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(
-                        LunaLiquidGlassSurface(
-                            shape: Capsule(style: .continuous),
-                            tint: Color.secondary.opacity(0.20),
-                            realGlass: true
-                        )
-                    )
+                    .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
             }
 
             Spacer()
@@ -282,17 +259,9 @@ struct SettingRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(setting.key)
-                    .font(.headline)
-                    .fontWeight(.semibold)
-
-                if let comment = setting.comment {
-                    Text(comment)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
+            Text(setting.key)
+                .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
 
             settingInputView
         }
@@ -364,16 +333,16 @@ struct SettingRow: View {
                 } label: {
                     HStack {
                         Text(value.isEmpty ? "Select" : value)
-                            .foregroundColor(.primary)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                         Spacer()
                         Image(systemName: "chevron.down")
-                            .foregroundColor(.secondary)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
 #if !os(tvOS)
                     .background(
-                        LunaLiquidGlassSurface(
+                        LunaPandoraGlassSurface(
                             shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
                             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.30),
                             interactive: true
@@ -413,7 +382,7 @@ struct ModernTextFieldStyle: TextFieldStyle {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .background {
-                LunaLiquidGlassSurface(
+                LunaPandoraGlassSurface(
                     shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
                     tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
                     realGlass: true

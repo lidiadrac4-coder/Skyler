@@ -240,6 +240,362 @@ struct LunaScrollingPageHeading: View {
     }
 }
 
+/// Which lining a Pandora glass surface carries. Gold is the
+/// first Settings page, back buttons, detail episodes/buttons and
+/// the player. Deeper/deepest Settings pages and their sheets use
+/// silver: the exact gradient/weight of the Library/Browse poster
+/// lining (white 0.95, silver-blue 0.75, white 0.55, 1.2pt,
+/// top-leading to bottom-trailing). The default environment value
+/// is gold, so a page only turns silver where it (or the Settings
+/// destination wrapper) explicitly opts in with
+/// `lunaSilverSettingsLining()`; the first Settings page, detail
+/// pages and the player never do.
+enum LunaGlassLining {
+    case gold
+    case silver
+
+    var gradient: LinearGradient {
+        switch self {
+        case .gold:
+            return LinearGradient(
+                colors: [
+                    KitsuneVisualTheme.kitsune.accent.opacity(0.85),
+                    KitsuneVisualTheme.kitsune.border.opacity(0.45),
+                    KitsuneVisualTheme.kitsune.accent.opacity(0.65)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        case .silver:
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.95),
+                    Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75),
+                    Color.white.opacity(0.55)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+
+    /// Vertical form for the side edges of a unified List section
+    /// card, continuous across row boundaries.
+    var sideGradient: LinearGradient {
+        switch self {
+        case .gold:
+            return LinearGradient(
+                colors: [
+                    KitsuneVisualTheme.kitsune.accent.opacity(0.85),
+                    KitsuneVisualTheme.kitsune.border.opacity(0.45),
+                    KitsuneVisualTheme.kitsune.accent.opacity(0.65)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        case .silver:
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.95),
+                    Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75),
+                    Color.white.opacity(0.55)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    var lineWidth: CGFloat {
+        self == .silver ? 1.2 : 0.9
+    }
+
+    /// Faint inner ring of the round settings icon discs.
+    var innerRingColor: Color {
+        self == .silver
+            ? Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.45)
+            : KitsuneVisualTheme.kitsune.border.opacity(0.35)
+    }
+
+    /// Sparkle points on the icon-disc ring.
+    var sparkleColor: Color {
+        self == .silver
+            ? Color.white.opacity(0.85)
+            : KitsuneVisualTheme.kitsune.accent
+    }
+}
+
+private struct LunaGlassLiningKey: EnvironmentKey {
+    static let defaultValue: LunaGlassLining = .gold
+}
+
+extension EnvironmentValues {
+    var lunaGlassLining: LunaGlassLining {
+        get { self[LunaGlassLiningKey.self] }
+        set { self[LunaGlassLiningKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Opt a deeper/deepest Settings page (and everything pushed or
+    /// presented from it) into silver-lined Pandora glass. Cards,
+    /// section rows, icon discs, dividers and footers read the
+    /// lining from the environment; headings and icon glyphs stay
+    /// Pandora gold serif.
+    func lunaSilverSettingsLining() -> some View {
+        environment(\.lunaGlassLining, .silver)
+    }
+
+    /// Real liquid glass with a chosen lining. Gold delegates to
+    /// the existing `lunaLiquidGlass`; silver draws the poster
+    /// silver gradient inside the glass shape (before
+    /// `glassEffect`, so it morphs with interactive glass) and
+    /// falls back to material + tint + specular sheen + the same
+    /// silver stroke before iOS 26.
+    @ViewBuilder
+    func lunaPandoraGlass<S: InsettableShape>(
+        in shape: S,
+        tint: Color,
+        interactive: Bool = false,
+        realGlass: Bool = false,
+        lining: LunaGlassLining = .silver,
+        showsLining: Bool = true,
+        fallbackSheen: Bool = true
+    ) -> some View {
+        if lining == .gold {
+            lunaLiquidGlass(
+                in: shape,
+                tint: tint,
+                interactive: interactive,
+                realGlass: realGlass,
+                showsLining: showsLining,
+                fallbackSheen: fallbackSheen
+            )
+        } else if interactive || realGlass {
+#if compiler(>=6.0)
+            if #available(iOS 26.0, tvOS 26.0, macOS 26.0, *) {
+                if interactive {
+                    self
+                        .overlay {
+                            if showsLining {
+                                shape.strokeBorder(lining.gradient, lineWidth: lining.lineWidth)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .glassEffect(.regular.tint(tint).interactive(), in: shape)
+                } else {
+                    self
+                        .overlay {
+                            if showsLining {
+                                shape.strokeBorder(lining.gradient, lineWidth: lining.lineWidth)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .glassEffect(.regular.tint(tint), in: shape)
+                }
+            } else {
+                lunaSilverGlassFallback(in: shape, tint: tint, showsLining: showsLining, fallbackSheen: fallbackSheen)
+            }
+#else
+            lunaSilverGlassFallback(in: shape, tint: tint, showsLining: showsLining, fallbackSheen: fallbackSheen)
+#endif
+        } else {
+            background {
+                shape
+                    .fill(LinearGradient(
+                        colors: [tint, tint.opacity(0.72)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        shape.fill(LinearGradient(
+                            colors: [Color.white.opacity(0.22),
+                                     Color.white.opacity(0.05),
+                                     Color.clear,
+                                     Color.clear],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
+                    .overlay {
+                        shape.fill(LinearGradient(
+                            colors: [Color.white.opacity(0.18), Color.clear],
+                            startPoint: .top, endPoint: .center))
+                    }
+                    .overlay {
+                        if showsLining {
+                            shape.strokeBorder(lining.gradient, lineWidth: lining.lineWidth)
+                        }
+                    }
+            }
+        }
+    }
+
+    private func lunaSilverGlassFallback<S: InsettableShape>(
+        in shape: S,
+        tint: Color,
+        showsLining: Bool,
+        fallbackSheen: Bool
+    ) -> some View {
+        background {
+            shape
+                .fill(.ultraThinMaterial)
+                .overlay(shape.fill(tint))
+                .overlay {
+                    if fallbackSheen {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.28),
+                                    Color.white.opacity(0.06),
+                                    Color.clear
+                                ],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                    }
+                }
+                .overlay {
+                    if showsLining {
+                        shape.strokeBorder(LunaGlassLining.silver.gradient, lineWidth: LunaGlassLining.silver.lineWidth)
+                    }
+                }
+        }
+    }
+
+    /// Card background with a chosen lining (silver by default),
+    /// for surfaces that used `applyLiquidGlassBackground`.
+    func lunaPandoraGlassBackground(
+        cornerRadius: CGFloat,
+        tint: Color = Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+        lining: LunaGlassLining = .silver,
+        realGlass: Bool = true
+    ) -> some View {
+        lunaPandoraGlass(
+            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+            tint: tint,
+            realGlass: realGlass,
+            lining: lining
+        )
+    }
+}
+
+/// Standalone liquid-glass surface with a chosen lining, the
+/// silver-capable counterpart of `LunaLiquidGlassSurface`.
+struct LunaPandoraGlassSurface<S: InsettableShape>: View {
+    let shape: S
+    var tint: Color
+    var lining: LunaGlassLining = .silver
+    var showsLining: Bool = true
+    var interactive: Bool = false
+    var realGlass: Bool = false
+    var fallbackSheen: Bool = true
+
+    var body: some View {
+        Color.clear
+            .lunaPandoraGlass(
+                in: shape,
+                tint: tint,
+                interactive: interactive,
+                realGlass: realGlass,
+                lining: lining,
+                showsLining: showsLining,
+                fallbackSheen: fallbackSheen
+            )
+    }
+}
+
+/// Gold Pandora serif heading for a List/Form section, replacing
+/// the plain grey system section header on deeper Settings pages.
+struct LunaSettingsSectionHeader: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
+            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
+            .textCase(nil)
+            .listRowBackground(Color.clear)
+    }
+}
+
+/// Settings text field with a chosen lining (silver on deeper
+/// pages): translucent indigo real glass, cream text.
+struct LunaPandoraGlassTextFieldStyle: TextFieldStyle {
+    var lining: LunaGlassLining = .silver
+
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
+            .tint(KitsuneVisualTheme.kitsune.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background {
+                LunaPandoraGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                    tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+                    lining: lining,
+                    realGlass: true
+                )
+            }
+    }
+}
+
+/// Pandora liquid-glass button with a chosen lining. Toolbar
+/// Done/Cancel/Create call sites pass
+/// fixedSize(horizontal: true, vertical: false) so the label can
+/// never truncate to "D..." in the iOS 26 toolbar capsule even
+/// when a principal title and a second button share the bar
+/// (repeat, 2026-12-31); the style itself must not fixed-size
+/// the label, or full-width buttons would shrink to content.
+/// Prominent keeps the gold tint with dark indigo text; the
+/// lining is what turns silver on deeper Settings pages.
+struct LunaPandoraGlassButtonStyle: ButtonStyle {
+    var prominent: Bool = false
+    var lining: LunaGlassLining = .silver
+
+    func makeBody(configuration: Configuration) -> some View {
+        let destructive = configuration.role == .destructive
+        let tint: Color = destructive
+            ? Color.red.opacity(0.32)
+            : prominent
+                ? KitsuneVisualTheme.kitsune.accent.opacity(0.50)
+                : Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38)
+        let foreground: Color = destructive
+            ? Color.red.opacity(0.95)
+            : prominent
+                ? Color(red: 0.05, green: 0.05, blue: 0.13)
+                : KitsuneVisualTheme.kitsune.primaryText
+        return configuration.label
+            .lineLimit(1)
+            .foregroundStyle(foreground)
+            .tint(foreground)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background {
+                LunaPandoraGlassSurface(
+                    shape: Capsule(style: .continuous),
+                    tint: tint,
+                    lining: lining,
+                    interactive: true
+                )
+            }
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == LunaPandoraGlassButtonStyle {
+    static var lunaPandoraSilverGlass: LunaPandoraGlassButtonStyle {
+        LunaPandoraGlassButtonStyle(lining: .silver)
+    }
+    static var lunaPandoraSilverGlassProminent: LunaPandoraGlassButtonStyle {
+        LunaPandoraGlassButtonStyle(prominent: true, lining: .silver)
+    }
+}
+
 extension ToolbarContent {
     /// iOS 26 wraps toolbar items in a shared silver liquid-glass
     /// capsule. Luna's custom toolbar buttons already carry their
@@ -661,7 +1017,7 @@ extension View {
             .lunaHideScrollIndicators()
             .labelStyle(.lunaPandora)
             .kitsuneToggleStyleIfNeeded()
-            .textFieldStyle(LunaLiquidGlassTextFieldStyle())
+            .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .silver))
             .lunaNoScrollEdgeBlur()
             .lunaHideScrollBackground()
             .lunaGradientBackground()
@@ -685,7 +1041,8 @@ extension View {
     /// the row background is a continuous square glass surface with
     /// no vertical gap, so rows inside a section read as one card
     /// divided by hairlines instead of separate pills per row
-    /// (user, 2026-12-31). Gold lining runs down both sides of the
+    /// (user, 2026-12-31). The lining (silver on deeper pages)
+    /// runs down both sides of the
     /// card; per-row top/bottom strokes would re-split the card.
     @ViewBuilder
     func lunaExperimentalSettingsRows() -> some View {
@@ -774,7 +1131,8 @@ extension View {
 /// listRowBackground is sized to one row and cannot know whether
 /// it is the section's first/last row, so the surface is square
 /// and inset-grouped clipping rounds the unified card's outer
-/// corners. The single gold lining therefore runs continuously
+/// corners. The single lining (silver on deeper pages, gold
+/// elsewhere) therefore runs continuously
 /// down both sides of the card (same gradient colours and 0.9pt
 /// weight as lunaGlassLining, vertical so it is continuous
 /// across rows); a per-row top/bottom stroke would draw a gold
@@ -782,37 +1140,31 @@ extension View {
 /// the card's top/bottom edges are defined by the glass edge
 /// itself, divided inside only by hairline separators.
 struct LunaSettingsCardRowBackground: View {
-    /// Vertical form of the lunaGlassLining gradient: continuous
-    /// down the side of the section card across row boundaries.
-    private var sideLining: LinearGradient {
-        LinearGradient(
-            colors: [
-                KitsuneVisualTheme.kitsune.accent.opacity(0.85),
-                KitsuneVisualTheme.kitsune.border.opacity(0.45),
-                KitsuneVisualTheme.kitsune.accent.opacity(0.65)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
+    /// Silver on deeper/deepest Settings pages (opted in via
+    /// lunaSilverSettingsLining), gold anywhere else.
+    @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
-        LunaLiquidGlassSurface(
+        LunaPandoraGlassSurface(
             shape: RoundedRectangle(cornerRadius: 0, style: .continuous),
             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+            lining: lining,
             showsLining: false,
             realGlass: true,
             fallbackSheen: false
         )
+        // Side edges only: a full per-row stroke would draw a
+        // line between every pair of rows and re-split the
+        // unified card.
         .overlay(alignment: .leading) {
             Rectangle()
-                .fill(sideLining)
-                .frame(width: 0.9)
+                .fill(lining.sideGradient)
+                .frame(width: lining.lineWidth)
         }
         .overlay(alignment: .trailing) {
             Rectangle()
-                .fill(sideLining)
-                .frame(width: 0.9)
+                .fill(lining.sideGradient)
+                .frame(width: lining.lineWidth)
         }
     }
 }

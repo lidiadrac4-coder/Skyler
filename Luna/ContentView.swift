@@ -153,12 +153,25 @@ struct MainTabCustomizationView: View {
                         Text(section.title)
                             .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
                             .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                        Spacer()
+                            .lineLimit(1)
+                        Spacer(minLength: 12)
+                        // Explicit fixed-size label beside an
+                        // unlabelled toggle: the custom toggle
+                        // style renders its label in a squeezed
+                        // HStack, which wrapped "Show" as
+                        // "Sho/w" (repeat, 2026-12-31).
+                        Text("Show")
+                            .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
                         Toggle("Show", isOn: Binding(
                             get: { configuration.visibleSections.contains(section) },
                             set: { configuration.setVisible(section, $0) }
                         ))
                         .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .accessibilityIdentifier("settings.tabs.\\(section.rawValue)")
                 }
@@ -179,6 +192,7 @@ struct MainTabCustomizationView: View {
         // Plain List painted its opaque system background over the
         // Kitsune backdrop; hide it and put the backdrop behind.
         .lunaSettingsStyle()
+        .lunaSilverSettingsLining()
         .environment(\.editMode, .constant(.active))
     }
 }

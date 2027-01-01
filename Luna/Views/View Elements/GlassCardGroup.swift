@@ -4,7 +4,11 @@ struct GlassCardGroup<Content: View>: View {
     // No LunaTheme observation: the card surface is constant
     // Pandora glass, and observing the theme re-rendered every
     // glass card (including the full-height Ratings & Notes
-    // card) on any theme publish for no visual change.
+    // card) on any theme publish for no visual change. The
+    // lining comes from the environment: gold by default (first
+    // Settings page, detail, player), silver where a deeper
+    // Settings page opted in with lunaSilverSettingsLining().
+    @Environment(\.lunaGlassLining) private var lining
     let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -18,12 +22,14 @@ struct GlassCardGroup<Content: View>: View {
 
     @ViewBuilder
     private var cardBackground: some View {
-        // Pandora: translucent dark glass grouped card — material blur
-        // over the backdrop, indigo tint, thin gold gradient border and
-        // a specular top edge. Background image itself is untouched.
-        LunaLiquidGlassSurface(
+        // Pandora: translucent dark real-liquid-glass grouped
+        // card over the backdrop, indigo tint, single lining
+        // (silver on deeper Settings pages, gold elsewhere).
+        // Background image itself is untouched.
+        LunaPandoraGlassSurface(
             shape: RoundedRectangle(cornerRadius: 24, style: .continuous),
             tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+            lining: lining,
             realGlass: true
         )
         .shadow(color: Color.black.opacity(0.22), radius: 12, x: 0, y: 7)
@@ -36,20 +42,24 @@ struct GlassCardGroup<Content: View>: View {
 struct KitsuneSettingsIcon: View {
     let icon: String
     var size: CGFloat = 42
+    // Gold glyph always; the disc lining is silver on deeper
+    // Settings pages, gold on the first page/detail/player.
+    @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
         ZStack {
-            LunaLiquidGlassSurface(
+            LunaPandoraGlassSurface(
                 shape: Circle(),
-                tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55), realGlass: true)
-            // Outer gold ring = the glass surface's own lining.
+                tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
+                lining: lining, realGlass: true)
+            // Outer ring = the glass surface's own lining.
             Circle()
-                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
+                .strokeBorder(lining.innerRingColor, lineWidth: 0.7)
                 .padding(3)
             // Sparkle points on the ring, as in the reference artwork.
             ForEach(0..<4, id: \.self) { index in
                 Circle()
-                    .fill(KitsuneVisualTheme.kitsune.accent)
+                    .fill(lining.sparkleColor)
                     .frame(width: 2.2, height: 2.2)
                     .offset(
                         x: cos(Double(index) * .pi / 2 + .pi / 4) * Double(size) / 2,
@@ -80,16 +90,19 @@ struct KitsuneSettingsIcon: View {
 /// the first Settings page icons, instead of a plain coloured
 /// glyph (user, 2026-12-31). Applied by lunaSettingsStyle().
 struct LunaPandoraLabelStyle: LabelStyle {
+    @Environment(\.lunaGlassLining) private var lining
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
             ZStack {
-                LunaLiquidGlassSurface(
+                LunaPandoraGlassSurface(
                     shape: Circle(),
                     tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
+                    lining: lining,
                     realGlass: true
                 )
                 Circle()
-                    .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
+                    .strokeBorder(lining.innerRingColor, lineWidth: 0.7)
                     .padding(3)
                 configuration.icon
                     .font(.system(size: 17, weight: .regular))
@@ -180,6 +193,7 @@ extension GlassSettingsRow where Trailing == AnyView {
 struct GlassSection<Content: View>: View {
     let header: String?
     let content: Content
+    @Environment(\.lunaGlassLining) private var lining
 
     init(header: String? = nil, @ViewBuilder content: () -> Content) {
         self.header = header
@@ -198,16 +212,7 @@ struct GlassSection<Content: View>: View {
                         .padding(.bottom, 10)
 
                     Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    KitsuneVisualTheme.kitsune.border.opacity(0.55),
-                                    KitsuneVisualTheme.kitsune.border.opacity(0.15)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
+                        .fill(lining.gradient.opacity(0.55))
                         .frame(height: 0.6)
                         .padding(.horizontal, 18)
                 }
@@ -220,19 +225,11 @@ struct GlassSection<Content: View>: View {
 
 struct GlassDivider: View {
     var leadingInset: CGFloat = 68
+    @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
         Rectangle()
-            .fill(
-                LinearGradient(
-                    colors: [
-                        KitsuneVisualTheme.kitsune.border.opacity(0.50),
-                        KitsuneVisualTheme.kitsune.border.opacity(0.12)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
+            .fill(lining.gradient.opacity(0.50))
             .frame(height: 0.6)
             .padding(.leading, leadingInset)
             .padding(.trailing, 18)
@@ -244,7 +241,8 @@ struct GlassRowIcon: View {
     var iconColor: Color = .white
 
     // Every settings row icon is the Pandora icon from the first
-    // Settings page (gold glyph, dark glass disc, gold lining).
+    // Settings page (gold glyph, dark glass disc; lining gold
+    // on the first page, silver on deeper pages).
     // The old grey rounded square with a coloured SF symbol read
     // as a different theme on deeper pages (user, 2026-12-31).
     // iconColor is kept for call-site compatibility and ignored.
@@ -305,6 +303,7 @@ struct GlassDetailRow<Trailing: View>: View {
 
 struct GlassSectionFooter: View {
     let text: String
+    @Environment(\.lunaGlassLining) private var lining
 
     init(_ text: String) {
         self.text = text
@@ -320,18 +319,31 @@ struct GlassSectionFooter: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(
-                LunaLiquidGlassSurface(
+                LunaPandoraGlassSurface(
                     shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
                     tint: Color(red: 0.06, green: 0.07, blue: 0.18).opacity(0.42),
+                    lining: lining,
                     realGlass: true
                 )
             )
     }
 }
 
+private struct LunaGlassCardModifier: ViewModifier {
+    var cornerRadius: CGFloat?
+    @Environment(\.lunaGlassLining) private var lining
+
+    func body(content: Content) -> some View {
+        content.lunaPandoraGlassBackground(
+            cornerRadius: cornerRadius ?? LunaRadius.card,
+            lining: lining
+        )
+    }
+}
+
 extension View {
     func glassCard(cornerRadius: CGFloat? = nil) -> some View {
-        applyLiquidGlassBackground(cornerRadius: cornerRadius ?? LunaRadius.card, realGlass: true)
+        modifier(LunaGlassCardModifier(cornerRadius: cornerRadius))
     }
 }
 
@@ -339,6 +351,7 @@ struct LunaSectionHeader: View {
     let title: String
     var count: Int? = nil
     var showsChevron: Bool = false
+    @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -370,9 +383,10 @@ struct LunaSectionHeader: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(
-                        LunaLiquidGlassSurface(
+                        LunaPandoraGlassSurface(
                             shape: Capsule(),
                             tint: Color.white.opacity(0.08),
+                            lining: lining,
                             realGlass: true
                         )
                     )
@@ -396,21 +410,27 @@ struct LunaEmptyState: View {
     let message: String
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    @Environment(\.lunaGlassLining) private var lining
 
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: 46, weight: .regular))
-                .foregroundColor(.white.opacity(0.5))
+                .foregroundColor(lining == .silver
+                    ? KitsuneVisualTheme.kitsune.accent
+                    : .white.opacity(0.5))
 
             Text(title)
-                .font(.system(size: isTvOS ? 34 : 19, weight: .semibold))
-                .foregroundColor(.white)
+                .font(lining == .silver && !isTvOS
+                    ? KitsuneVisualTheme.kitsune.headingFont(size: 19)
+                    : .system(size: isTvOS ? 34 : 19, weight: .semibold))
+                .foregroundColor(lining == .silver
+                    ? KitsuneVisualTheme.kitsune.primaryText
+                    : .white)
                 .multilineTextAlignment(.center)
 
             // No message view (and no stack spacing for it) when
-            // the caller passes an empty message, e.g. Logger's
-            // "No logs found" title-only empty state.
+            // the caller passes an empty message.
             if !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(message)
                     .font(.system(size: isTvOS ? 27 : 14))
@@ -432,7 +452,7 @@ struct LunaEmptyState: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 9)
-                        .background(LunaLiquidGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.08), realGlass: true))
+                        .background(LunaPandoraGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.08), lining: lining, realGlass: true))
                 }
                 .buttonStyle(.plain)
 #endif
@@ -446,6 +466,7 @@ struct LunaEmptyState: View {
 
 #if os(tvOS)
 struct TVGlassRowButtonStyle: ButtonStyle {
+    @Environment(\.lunaGlassLining) private var lining
     @Environment(\.isFocused) private var isFocused
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -453,9 +474,10 @@ struct TVGlassRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
-                LunaLiquidGlassSurface(
+                LunaPandoraGlassSurface(
                     shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
-                    tint: Color.white.opacity(configuration.isPressed ? 0.10 : (isFocused ? 0.06 : 0.02)), realGlass: true)
+                    tint: Color.white.opacity(configuration.isPressed ? 0.10 : (isFocused ? 0.06 : 0.02)),
+                    lining: lining, realGlass: true)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)

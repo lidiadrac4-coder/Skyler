@@ -51,11 +51,12 @@ struct NuvioPluginManagerView: View {
 #endif
             .background(SettingsGradientBackground().ignoresSafeArea())
             .lunaDarkToolbar()
+            .lunaSilverSettingsLining()
 #if !os(tvOS)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { presentationMode.wrappedValue.dismiss() }
-                        .buttonStyle(.lunaLiquidGlassProminent)
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
@@ -107,7 +108,7 @@ struct NuvioPluginManagerView: View {
     private var tvContent: some View {
         List {
             if manager.storedStateIsUnreadable {
-                Section("Plugin Data Preserved") {
+                Section(header: LunaSettingsSectionHeader("Plugin Data Preserved")) {
                     Text("The installed plugin data could not be read. Restore a valid backup or reset the preserved data before making changes.")
                     Button("Reset Nuvio Plugin Data", role: .destructive) {
                         guard canAdminister else { return }
@@ -117,7 +118,7 @@ struct NuvioPluginManagerView: View {
                 }
                 .lunaSettingsCardRow()
             } else {
-                Section("Add Repository") {
+                Section(header: LunaSettingsSectionHeader("Add Repository")) {
                     TextField("Manifest URL", text: $repositoryURL)
                         .providerUncapitalizedInput()
                         .autocorrectionDisabled()
@@ -129,7 +130,7 @@ struct NuvioPluginManagerView: View {
                 .lunaSettingsCardRow()
             }
             if let progress = manager.installProgress {
-                Section("Installation") {
+                Section(header: LunaSettingsSectionHeader("Installation")) {
                     Text(progress.label)
                     if progress.total > 0 {
                         ProgressView(value: progress.fractionCompleted)
@@ -138,9 +139,9 @@ struct NuvioPluginManagerView: View {
                 }
                 .lunaSettingsCardRow()
             }
-            Section("Installed Repositories") {
+            Section(header: LunaSettingsSectionHeader("Installed Repositories")) {
                 if manager.repositories.isEmpty {
-                    Text("No repositories installed. Enter a manifest URL to add providers.")
+                    Text("No Repositories")
                 }
                 ForEach(manager.repositories) { repository in
                     NavigationLink {
@@ -148,7 +149,7 @@ struct NuvioPluginManagerView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(repository.displayName)
-                            Text(subtitle(for: repository)).font(.caption).foregroundStyle(.secondary)
+                            Text(subtitle(for: repository)).font(.caption).foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                         }
                     }
                 }
@@ -174,10 +175,9 @@ struct NuvioPluginManagerView: View {
                         .providerURLInput()
                         .providerUncapitalizedInput()
                         .autocorrectionDisabled()
-                        .foregroundColor(.white)
-                        .tint(accent)
+                        .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .silver))
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, 10)
 
                     GlassDivider(leadingInset: 16)
 
@@ -203,7 +203,7 @@ struct NuvioPluginManagerView: View {
         GlassSection(header: "Plugin Data Preserved") {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Changes are blocked", systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
                     .foregroundColor(.orange)
                 Text("Pandora could not read the installed Nuvio data, so it preserved the original bytes instead of replacing them. Restore a valid backup or explicitly reset Nuvio plugin data before making changes.")
                     .font(.subheadline)
@@ -249,14 +249,10 @@ struct NuvioPluginManagerView: View {
             VStack(spacing: 10) {
                 Image(systemName: "puzzlepiece.extension")
                     .font(.system(size: 30))
-                    .foregroundColor(.white.opacity(0.4))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                 Text("No Repositories")
-                    .font(.headline)
-                    .foregroundColor(.white)
-                Text("Providers from installed repositories appear in Services alongside your other sources.")
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.white.opacity(0.6))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 19))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 26)
@@ -407,10 +403,11 @@ struct NuvioProviderRow: View {
                     .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(currentScraper.displayName)
-                        .font(.headline)
+                        .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                     healthLabel
                 }
                 Spacer()
@@ -451,7 +448,7 @@ struct NuvioProviderRow: View {
         case .stale:
             Label("Health check pending", systemImage: "clock")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
         case .unchecked:
             EmptyView()
         }
@@ -512,6 +509,7 @@ struct NuvioRepositoryDetailView: View {
 #endif
         .background(SettingsGradientBackground().ignoresSafeArea())
         .lunaDarkToolbar()
+        .lunaSilverSettingsLining()
         .searchable(text: $searchText, prompt: "Search providers")
 #if os(tvOS)
         .alert("Remove Repository?", isPresented: $showRemovalConfirmation) {
@@ -531,7 +529,7 @@ struct NuvioRepositoryDetailView: View {
     private var tvContent: some View {
         List {
             if let repository {
-                Section("Repository") {
+                Section(header: LunaSettingsSectionHeader("Repository")) {
                     Toggle("Enabled", isOn: Binding(
                         get: { repository.isEnabled },
                         set: {
@@ -552,7 +550,7 @@ struct NuvioRepositoryDetailView: View {
                                 }
                             }
                             .disabled(!canAdminister || repository.isRefreshing)
-                            Text(retrySubtitle(status)).font(.caption).foregroundStyle(.secondary)
+                            Text(retrySubtitle(status)).font(.caption).foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                         }
                     }
                     if let error = repository.errorMessage, !error.isEmpty {
@@ -582,7 +580,7 @@ struct NuvioRepositoryDetailView: View {
                 }
                 .lunaSettingsCardRow()
             }
-            Section("Providers") {
+            Section(header: LunaSettingsSectionHeader("Providers")) {
                 ForEach(scrapers) { scraper in
                     NavigationLink {
                         NuvioScraperSettingsView(scraper: scraper, manager: manager)
@@ -590,7 +588,7 @@ struct NuvioRepositoryDetailView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(scraper.name)
                             Text(providerSubtitle(scraper, codePending: manager.codeReadiness.pendingProviderIDs.contains(scraper.id)))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                         }
                     }
                 }

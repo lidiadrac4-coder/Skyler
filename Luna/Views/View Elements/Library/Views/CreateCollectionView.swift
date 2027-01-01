@@ -19,12 +19,13 @@ struct CreateCollectionView: View {
         NavigationView {
             Form {
                 LunaScrollingPageHeading("New Collection")
+                    .lunaSettingsHeadingRow()
                 Section {
                     TextField("Collection Name", text: $name)
 #if os(tvOS)
                         .textFieldStyle(.plain)
                         .padding(12)
-                        .background(Color.white.opacity(0.08))
+                        .background(LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), lining: .silver, realGlass: true))
                         .cornerRadius(8)
                         .accessibilityIdentifier("tv.createCollection.name")
 #endif
@@ -32,7 +33,7 @@ struct CreateCollectionView: View {
 #if os(tvOS)
                         .textFieldStyle(.plain)
                         .padding(12)
-                        .background(Color.white.opacity(0.08))
+                        .background(LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), lining: .silver, realGlass: true))
                         .cornerRadius(8)
                         .accessibilityIdentifier("tv.createCollection.description")
 #endif
@@ -43,6 +44,7 @@ struct CreateCollectionView: View {
                             .foregroundColor(.red)
                     }
                 }
+                .lunaSettingsCardRow()
 
 #if os(tvOS)
 
@@ -56,16 +58,29 @@ struct CreateCollectionView: View {
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("tv.createCollection.cancel")
                 }
+                .lunaSettingsCardRow()
 #endif
             }
+            // Unified silver-lined liquid-glass card like deeper
+            // Settings: without the per-section card row the Form
+            // drew an opaque dark grey grouped card with plain
+            // system Cancel/Create (repeat, 2026-12-31).
+            .lunaExperimentalSettingsRows()
             .lunaPageTitle("New Collection")
             .lunaSettingsStyle()
+            .lunaSilverSettingsLining()
 #if !os(tvOS)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .buttonStyle(.lunaPandoraSilverGlass)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
                 .lunaHideSharedToolbarBackground()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { createCollection() }
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
+                        .fixedSize(horizontal: true, vertical: false)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 .lunaHideSharedToolbarBackground()

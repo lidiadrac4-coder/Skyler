@@ -72,7 +72,7 @@ struct PlayerLanguageSelectionView: View {
                     dismiss()
                 }
                 .disabled(!canSelect)
-                .buttonStyle(.lunaLiquidGlassProminent)
+                .buttonStyle(.lunaPandoraSilverGlassProminent)
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("player-language-done")
             }
@@ -334,7 +334,7 @@ struct StreamLanguageSelectionView: View {
                     dismiss()
                 }
                 .disabled(!canSelect)
-                .buttonStyle(.lunaLiquidGlassProminent)
+                .buttonStyle(.lunaPandoraSilverGlassProminent)
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("stream-language-done")
             }
