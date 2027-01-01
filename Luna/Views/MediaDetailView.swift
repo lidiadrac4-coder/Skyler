@@ -4048,11 +4048,10 @@ struct MediaDetailContentView: View {
         case .similarTitles:
             similarTitlesSection
         case .ratingNotes:
-            // The action-orbs row lives in the header under Play
-            // in model order; this case is retained only so the
-            // element switch stays exhaustive. The rating-notes
-            // position offset no longer moves it.
-            detailUtilityActionsSection
+            // Rating & Notes is already part of the single header
+            // action-orbs row. Do not render that row again in the
+            // configurable section switch (which duplicated Download).
+            EmptyView()
         case .episodes:
             episodesSection
                 .id(Self.notificationEpisodesAnchor)
