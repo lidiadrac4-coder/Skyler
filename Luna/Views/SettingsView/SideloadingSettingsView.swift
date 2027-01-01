@@ -2941,6 +2941,37 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
+    /// Confirms the app identity is present in GrandSlam's plist cpd,
+    /// not merely in HTTP headers. Log only the expected fixed value.
+    private static func hasXcodeClientAppPayload(in request: URLRequest) -> Bool {
+        guard let body = request.httpBody,
+              let propertyList = try? PropertyListSerialization.propertyList(
+                from: body, options: [], format: nil
+              ),
+              let root = propertyList as? [String: Any],
+              let requestPayload = root["Request"] as? [String: Any],
+              let clientPayload = requestPayload["cpd"] as? [String: Any] else {
+            return false
+        }
+        return clientPayload["capp"] as? String == "Xcode"
+    }
+
+    /// GrandSlam plist status is safe to log as a numeric code; never log
+    /// the response body, account identifiers, tokens, or server messages.
+    private static func grandSlamErrorCode(in data: Data?) -> Int? {
+        guard let data,
+              let propertyList = try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil
+              ),
+              let root = propertyList as? [String: Any] else {
+            return nil
+        }
+        let status = root["Status"] as? [String: Any] ?? root
+        if let code = status["ec"] as? Int { return code }
+        if let code = status["ec"] as? String { return Int(code) }
+        return nil
+    }
+
     override func startLoading() {
         guard let url = request.url, let tier = Self.tier(for: url),
               let mutable = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest else {
@@ -2971,8 +3002,9 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
             // Apple-side rejection after the identity was attached.
             let hasClientInfo = mutable.value(forHTTPHeaderField: "X-MMe-Client-Info") != nil
             let hasSerial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO") != nil
+            let hasXcodeCapp = Self.hasXcodeClientAppPayload(in: mutable as URLRequest)
             Logger.shared.breadcrumb(
-                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") != nil) bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") != nil) appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") != nil) xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial)"
+                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "Xcode") bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.apple.dt.Xcode") appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") == "com.apple.gs.xcode.auth") xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial) cappXcode=\(hasXcodeCapp)"
             )
         }
         let serial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO")?
@@ -3001,6 +3033,13 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
             if let error {
                 self.client?.urlProtocol(self, didFailWithError: error)
                 return
+            }
+            if tier == .grandSlam {
+                let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let responseCode = Self.grandSlamErrorCode(in: data).map(String.init) ?? "none"
+                Logger.shared.breadcrumb(
+                    "AppleAuth: GrandSlam response method=\(self.request.httpMethod ?? "GET") path=\(url.path) httpStatus=\(httpStatus) errorCode=\(responseCode)"
+                )
             }
             if let response {
                 self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
