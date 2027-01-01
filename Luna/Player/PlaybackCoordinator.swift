@@ -79,11 +79,6 @@ final class PlaybackCoordinator {
            Self.isKnownAVPlayerIncompatibleContainer(request.url) {
             return .mpv
         }
-        if plan.primary == .mpv,
-           (Self.shouldPreferAVPlayerForDolbyVision(request: request, effectiveEngine: effectiveEngine)
-                || Self.shouldPreferAVPlayerForDolbyAtmos(request: request, effectiveEngine: effectiveEngine)) {
-            return .avPlayer
-        }
 #endif
         return plan.primary
     }
@@ -316,27 +311,9 @@ final class PlaybackCoordinator {
             )
             return makeIOSMPVPlayer(for: request)
         }
-        if plan.primary == .mpv,
-           Self.shouldPreferAVPlayerForDolbyVision(request: request, effectiveEngine: effectiveEngine) {
-            // AVPlayer is the only path here that can really render
-            // Dolby Vision; the OpenGL MPV renderer tone-maps the
-            // base layer and cannot apply the RPU. MPV stays armed
-            // as the startup fallback if AVPlayer cannot play it.
-            Logger.shared.breadcrumb(
-                "PlaybackCoordinator: preferring AVPlayer for Dolby Vision stream \(Self.breadcrumbOrigin(for: request.url))"
-            )
-            return makeIOSAVPlayer(for: request, preStartFallback: .mpv)
-        }
-        if plan.primary == .mpv,
-           Self.shouldPreferAVPlayerForDolbyAtmos(request: request, effectiveEngine: effectiveEngine) {
-            // AVPlayer/AVAudioSession provide the system's native
-            // E-AC-3 JOC and spatial-audio path. Keep MPV armed as a
-            // startup fallback for sources AVPlayer cannot decode.
-            Logger.shared.breadcrumb(
-                "PlaybackCoordinator: preferring AVPlayer for Dolby Atmos stream \(Self.breadcrumbOrigin(for: request.url))"
-            )
-            return makeIOSAVPlayer(for: request, preStartFallback: .mpv)
-        }
+        // Keep the selected/default engine. Dolby Vision and Atmos
+        // are handled by MPV's own decode, video and audio pipeline;
+        // never silently switch the user to AVPlayer for these formats.
         switch plan.primary {
         case .avPlayer:
             return makeIOSAVPlayer(for: request, preStartFallback: plan.preStartFallback)
@@ -945,41 +922,9 @@ final class PlaybackCoordinator {
     }
 #endif
 
-    /// Prefer the native system audio path for streams explicitly
-    /// labelled Dolby Atmos when they use an AVPlayer-compatible
-    /// container. MPV remains the fallback if AVPlayer cannot start.
-    private static func shouldPreferAVPlayerForDolbyAtmos(
-        request: PlaybackRequest,
-        effectiveEngine: PlaybackEngine
-    ) -> Bool {
-        guard effectiveEngine != .avPlayer,
-              request.launchContext?.sourceKind != .skyStream,
-              !PlaybackExternalAudioTransport.requiresMPV(request.url),
-              request.externalAudioTracks.isEmpty,
-              ["m3u8", "mp4", "mov", "m4v"].contains(request.url.pathExtension.lowercased())
-        else { return false }
-        let persistedEngine = ProfileSettingsStore.active.string(forKey: PlaybackEngine.defaultsKey)
-        guard persistedEngine == nil || persistedEngine == PlaybackEngine.automatic.rawValue
-        else { return false }
-        let hintText = [
-            request.launchContext?.streamName ?? "",
-            request.url.lastPathComponent
-        ].joined(separator: " ").lowercased()
-        let tokens = Set(hintText.components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty })
-        return tokens.contains("atmos")
-            || hintText.contains("dolby atmos")
-            || hintText.contains("eac3-joc")
-            || hintText.contains("ec-3-joc")
-    }
+    // Dolby-specific engine rerouting intentionally removed: the
+    // app's selected/default MPV engine remains active for DV and Atmos.
 
-    /// Whether this stream should start in AVPlayer because it is
-    /// signalled as Dolby Vision in a container AVPlayer can play
-    /// (HLS/MP4/MOV/M4V). The signal is only a routing hint from
-    /// the stream name / file name — it is never shown as a Dolby
-    /// Vision label, which comes from real track metadata in the
-    /// player. An explicit user choice of MPV is respected, as is
-    /// the SkyStream MPV policy and external-audio MPV requirement.
     private static func shouldPreferAVPlayerForDolbyVision(
         request: PlaybackRequest,
         effectiveEngine: PlaybackEngine
