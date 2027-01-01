@@ -296,9 +296,9 @@ enum LunaGlassLining {
         case .silver:
             return LinearGradient(
                 colors: [
-                    Color.white.opacity(0.95),
-                    Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75),
-                    Color.white.opacity(0.55)
+                    Color.white.opacity(0.62),
+                    Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.42),
+                    Color.white.opacity(0.30)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -306,9 +306,7 @@ enum LunaGlassLining {
         }
     }
 
-    var lineWidth: CGFloat {
-        self == .silver ? 0.7 : 0.7
-    }
+    var lineWidth: CGFloat { 0.7 }
 
     /// Faint inner ring of the round settings icon discs.
     var innerRingColor: Color {
