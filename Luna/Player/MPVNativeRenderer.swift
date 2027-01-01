@@ -2193,6 +2193,10 @@ final class MPVNativeRenderer: PlayerRenderer {
         refreshVideoState()
         let elapsed = currentLoadStartedAt.map { String(format: "%.2f", Date().timeIntervalSince($0)) } ?? "nil"
         logMPV("file loaded gen=\(loadGeneration) elapsed=\(elapsed)s duration=\(String(format: "%.2f", cachedDuration)) position=\(String(format: "%.2f", cachedPosition))")
+        if let handle = mpv {
+            let activeAudioOutput = getStringProperty(handle: handle, name: "current-ao") ?? "unavailable"
+            logMPV("[MPVAudio] activeAO=\(activeAudioOutput) preferredOrder=\(PlaybackAudioOutputPolicy.driverList)")
+        }
         logTrackSummaryIfChanged(reason: "file-loaded")
         startForegroundDisplayLink(reason: "file-loaded")
         if let initialSeek = pendingInitialSeek {
