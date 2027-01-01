@@ -1770,6 +1770,7 @@ struct MediaDetailContentView: View {
         // Pandora is the only theme: native portrait/landscape artwork
         // (or the user's custom background) with the hero bleed above it.
         KitsuneAppBackdrop()
+            .blur(radius: 2.2)
     }
 
     @ViewBuilder
@@ -2997,7 +2998,16 @@ struct MediaDetailContentView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .lunaLiquidGlass(in: Capsule(), tint: pandoraDarkGlassTint, interactive: false)
+                    .lunaLiquidGlass(
+                        in: Capsule(),
+                        tint: pandoraDarkGlassTint,
+                        interactive: false,
+                        realGlass: true
+                    )
+                    .overlay {
+                        Capsule()
+                            .stroke(kitsuneGold.opacity(0.72), lineWidth: 0.8)
+                    }
             }
         }
         .minimumScaleFactor(0.68)
