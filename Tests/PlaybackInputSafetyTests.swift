@@ -1418,6 +1418,29 @@ final class MPVDolbyPlaybackSettingsTests: XCTestCase {
     }
     #endif
 
+    func testDolbyVisionEnabledPreservesHDRMetadataAndDoesNotInstallRemovalFilter() throws {
+        let suite = "Pandora.DolbyVisionPreserve.\\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "mpvDolbyVisionEnabled")
+
+        let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        XCTAssertEqual(settings.videoFilterChain, "")
+        XCTAssertEqual(settings.options["tone-mapping"], "auto")
+        XCTAssertEqual(settings.options["hdr-compute-peak"], "yes")
+        XCTAssertNil(settings.options["vf"])
+    }
+
+    func testDisablingDolbyVisionInstallsOnlyTheExplicitRemovalFilter() throws {
+        let suite = "Pandora.DolbyVisionDisabled.\\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "mpvDolbyVisionEnabled")
+
+        let settings = MPVDolbyPlaybackSettings(defaults: defaults)
+        XCTAssertEqual(settings.options["vf"], "@luna-dolby-vision:format=dolbyvision=no")
+    }
+
     func testTrueHDAtmosIsEnabledByDefaultForNewProfiles() throws {
         let suite = "Pandora.TrueHDAtmosDefaults.\\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
