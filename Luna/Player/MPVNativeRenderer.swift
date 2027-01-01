@@ -1709,72 +1709,49 @@ final class MPVNativeRenderer: PlayerRenderer {
         guard let handle = mpv else { return }
         logMPV("creating OpenGL render context with gpu-next preference")
 
-        func createContext(rendererName: String) -> Int32 {
-            var status: Int32 = 0
-            performOnMainSync {
-                EAGLContext.setCurrent(glContext)
-                var initParams = LunaMPVOpenGLInitParams(
-                    get_proc_address: lunaMPVGetOpenGLProcAddress,
-                    get_proc_address_ctx: nil
-                )
-                var rendererType = Array(rendererName.utf8CString)
-                var advanced: Int32 = 1
-                status = openGLAPIType.withUnsafeMutableBufferPointer { apiPointer in
-                    rendererType.withUnsafeMutableBufferPointer { rendererPointer in
-                        withUnsafeMutablePointer(to: &initParams) { initPointer in
-                            withUnsafeMutablePointer(to: &advanced) { advancedPointer in
-                                var params = [
-                                    mpv_render_param(
-                                        type: MPV_RENDER_PARAM_API_TYPE,
-                                        data: UnsafeMutableRawPointer(apiPointer.baseAddress)
-                                    ),
-                                    mpv_render_param(
-                                        type: MPV_RENDER_PARAM_RENDERER,
-                                        data: UnsafeMutableRawPointer(rendererPointer.baseAddress)
-                                    ),
-                                    mpv_render_param(
-                                        type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
-                                        data: UnsafeMutableRawPointer(initPointer)
-                                    ),
-                                    mpv_render_param(
-                                        type: MPV_RENDER_PARAM_ADVANCED_CONTROL,
-                                        data: UnsafeMutableRawPointer(advancedPointer)
-                                    ),
-                                    mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil)
-                                ]
-                                return params.withUnsafeMutableBufferPointer { buffer -> Int32 in
-                                    guard let baseAddress = buffer.baseAddress else { return -1 }
-                                    return mpv_render_context_create(&renderContext, handle, baseAddress)
-                                }
-                            }
+        // The bundled mpv revision defaults the OpenGL render API to gpu-next.
+        // Do not pass MPV_RENDER_PARAM_RENDERER here: the distributed MPVKit
+        // headers may predate that enum even though the pinned mpv source supports it.
+        var status: Int32 = 0
+        performOnMainSync {
+            EAGLContext.setCurrent(glContext)
+            var initParams = LunaMPVOpenGLInitParams(
+                get_proc_address: lunaMPVGetOpenGLProcAddress,
+                get_proc_address_ctx: nil
+            )
+            var advanced: Int32 = 1
+            status = openGLAPIType.withUnsafeMutableBufferPointer { apiPointer in
+                withUnsafeMutablePointer(to: &initParams) { initPointer in
+                    withUnsafeMutablePointer(to: &advanced) { advancedPointer in
+                        var params = [
+                            mpv_render_param(
+                                type: MPV_RENDER_PARAM_API_TYPE,
+                                data: UnsafeMutableRawPointer(apiPointer.baseAddress)
+                            ),
+                            mpv_render_param(
+                                type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                                data: UnsafeMutableRawPointer(initPointer)
+                            ),
+                            mpv_render_param(
+                                type: MPV_RENDER_PARAM_ADVANCED_CONTROL,
+                                data: UnsafeMutableRawPointer(advancedPointer)
+                            ),
+                            mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil)
+                        ]
+                        return params.withUnsafeMutableBufferPointer { buffer -> Int32 in
+                            guard let baseAddress = buffer.baseAddress else { return -1 }
+                            return mpv_render_context_create(&renderContext, handle, baseAddress)
                         }
                     }
                 }
-                EAGLContext.setCurrent(nil)
             }
-            return status
+            EAGLContext.setCurrent(nil)
         }
-
-        var status = createContext(rendererName: "gpu-next")
-        if status >= 0, renderContext != nil {
-            selectedRenderBackend = "gpu-next"
-        } else {
-            if let failedContext = renderContext {
-                performOnMainSync {
-                    EAGLContext.setCurrent(glContext)
-                    mpv_render_context_free(failedContext)
-                    renderContext = nil
-                    EAGLContext.setCurrent(nil)
-                }
-            }
-            logMPV("gpu-next render backend unavailable status=\(status); retrying legacy gpu")
-            status = createContext(rendererName: "gpu")
-            guard status >= 0, renderContext != nil else {
-                logMPV("OpenGL render context creation failed status=\(status)")
-                throw RendererError.renderContextCreation(status)
-            }
-            selectedRenderBackend = "gpu"
+        guard status >= 0, renderContext != nil else {
+            logMPV("OpenGL gpu-next render context creation failed status=\(status)")
+            throw RendererError.renderContextCreation(status)
         }
+        selectedRenderBackend = "gpu-next"
 
         installRenderUpdateCallback()
         logMPV("OpenGL render context ready renderer=\(selectedRenderBackend) pacing=display-link-throttled renderBlockForTargetTime=\(blockForTargetTime)")
