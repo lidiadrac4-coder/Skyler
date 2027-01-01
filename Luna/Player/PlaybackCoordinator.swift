@@ -924,34 +924,6 @@ final class PlaybackCoordinator {
 
     // Dolby-specific engine rerouting intentionally removed: the
     // app's selected/default MPV engine remains active for DV and Atmos.
-
-    private static func shouldPreferAVPlayerForDolbyVision(
-        request: PlaybackRequest,
-        effectiveEngine: PlaybackEngine
-    ) -> Bool {
-        guard effectiveEngine != .avPlayer,
-              request.launchContext?.sourceKind != .skyStream,
-              !PlaybackExternalAudioTransport.requiresMPV(request.url),
-              request.externalAudioTracks.isEmpty,
-              ["m3u8", "mp4", "mov", "m4v"].contains(request.url.pathExtension.lowercased())
-        else { return false }
-        // Respect an explicit MPV selection; only the default /
-        // automatic choice is rerouted for Dolby Vision.
-        let persistedEngine = ProfileSettingsStore.active.string(forKey: PlaybackEngine.defaultsKey)
-        guard persistedEngine == nil || persistedEngine == PlaybackEngine.automatic.rawValue
-        else { return false }
-        let hintText = [
-            request.launchContext?.streamName ?? "",
-            request.url.lastPathComponent
-        ].joined(separator: " ").lowercased()
-        let tokens = Set(hintText.components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty })
-        if tokens.contains("dvhe") || tokens.contains("dvh1")
-            || tokens.contains("dovi") || tokens.contains("dv") {
-            return true
-        }
-        return hintText.contains("dolby vision") || hintText.contains("dolby-vision")
-    }
 }
 
 /// Pandora playback-failure card, shared by every player surface
