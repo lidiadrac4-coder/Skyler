@@ -2997,6 +2997,30 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
                              forHTTPHeaderField: "X-MMe-Client-Info")
         }
         if tier == .grandSlam {
+            // Apple's current GrandSlam edge requires the client-app
+            // identity in BOTH the HTTP headers and Request.cpd.capp.
+            // SideSign's request builder can omit capp on SRP init even
+            // when the Xcode headers are present, which produces -20970.
+            // Add the fixed Xcode value to the plist body before sending.
+            if let body = mutable.httpBody {
+                var format = PropertyListSerialization.PropertyListFormat.binary
+                if var root = (try? PropertyListSerialization.propertyList(
+                    from: body, options: [], format: &format
+                )) as? [String: Any] {
+                    var requestPayload = root["Request"] as? [String: Any] ?? [:]
+                    var clientPayload = requestPayload["cpd"] as? [String: Any] ?? [:]
+                    clientPayload["capp"] = "Xcode"
+                    requestPayload["cpd"] = clientPayload
+                    root["Request"] = requestPayload
+                    if let updatedBody = try? PropertyListSerialization.data(
+                        fromPropertyList: root, format: format, options: 0
+                    ) {
+                        mutable.httpBody = updatedBody
+                        mutable.setValue(String(updatedBody.count),
+                                         forHTTPHeaderField: "Content-Length")
+                    }
+                }
+            }
             // Record only presence/shape flags, never header contents,
             // credentials, cookies, or request bodies. This lets a
             // -20970 report distinguish an interception gap from an
