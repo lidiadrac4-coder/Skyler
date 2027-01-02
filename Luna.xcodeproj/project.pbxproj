@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CLOUDSTREAMBF00000000000001 /* CloudstreamExtensionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLOUDSTREAMFR00000000000001 /* CloudstreamExtensionManager.swift */; };
 		LUNAWDGT0000000000000001 /* LunaExpiryWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = LUNAWDGT0000000000000011 /* LunaExpiryWidget.swift */; };
 		LUNAWDGT0000000000000002 /* LunaExpiryShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = LUNAWDGT0000000000000014 /* LunaExpiryShared.swift */; };
 		LUNAWDGT0000000000000003 /* LunaExpiryShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = LUNAWDGT0000000000000014 /* LunaExpiryShared.swift */; };
@@ -293,6 +294,7 @@
 
 
 /* Begin PBXFileReference section */
+		CLOUDSTREAMFR00000000000001 /* CloudstreamExtensionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Luna/JSLoader/Cloudstream/CloudstreamExtensionManager.swift"; sourceTree = SOURCE_ROOT; };
 		SIDERF000000000000000001 /* SideloadingSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SideloadingSettingsView.swift; sourceTree = "<group>"; };
 		SIDEPAIRFR00000000000001 /* SideloadingPairingVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SideloadingPairingVault.swift; sourceTree = "<group>"; };
 		LUNAPIRFR000000000000001 /* SideloadingPairingHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SideloadingPairingHost.swift; sourceTree = "<group>"; };
@@ -1316,6 +1318,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CLOUDSTREAMBF00000000000001 /* CloudstreamExtensionManager.swift in Sources */,
 				SIDEBF000000000000000001 /* SideloadingSettingsView.swift in Sources */,
 				LUNAWDGT0000000000000003 /* LunaExpiryShared.swift in Sources */,
 				SIDEPAIRBF00000000000001 /* SideloadingPairingVault.swift in Sources */,
