@@ -2093,6 +2093,56 @@ private struct MPVPlayerSettingsPage: View {
         disclosureHeader("MPV Rendering", icon: "display", iconColor: .cyan, key: "rendering")
         if isExpanded("rendering") {
             GlassDivider(leadingInset: 16)
+            // Upscaling controls live here in MPV Rendering and
+            // must NOT be gated on the MoltenVK/Metal backend:
+            // the shipping OpenGL renderer implements them
+            // (literal 4K FBO + ArtCNN/FSR), and gating them on
+            // metalRenderingSettingsAvailable hid them entirely
+            // (user 2027-01-02). Same persisted keys/bindings.
+            #if !os(tvOS)
+            if PlatformCapabilities.current.intelMacCompatibility.supportsEnhancedMPVRendering {
+                GlassDetailRow(title: "Anime Upscaling") {
+                    Picker("", selection: $store.mpvAnimeUpscalingMode) {
+                        ForEach(MPVUpscalingMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .playerSettingsMenuStyle()
+                }
+                .id(PlayerSettingsSearchTarget.upscaling.anchorID)
+
+                GlassDivider(leadingInset: 16)
+                GlassDetailRow(title: "TV & Movies Upscaling") {
+                    Picker("", selection: $store.mpvLiveUpscalingMode) {
+                        ForEach(MPVUpscalingMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .playerSettingsMenuStyle()
+                }
+
+                GlassDivider(leadingInset: 16)
+                settingsToggleRow(
+                    title: "Additional Enhancement",
+                    binding: $store.mpvAdditionalUpscalingEnabled
+                )
+
+                if MPVUserShaderLibrary.isAvailable {
+                    GlassDivider(leadingInset: 16)
+                    GlassDetailRow(title: "Enhanced Upscaling") {
+                        Picker("", selection: $store.mpvNeuralUpscaler) {
+                            ForEach(MPVUserShaderLibrary.pickerUpscalers(including: store.mpvNeuralUpscaler)) { upscaler in
+                                Text(upscaler.displayName).tag(upscaler)
+                            }
+                        }
+                        .playerSettingsMenuStyle()
+                    }
+                    .id(PlayerSettingsSearchTarget.neuralUpscaling.anchorID)
+                }
+
+                GlassDivider(leadingInset: 16)
+            }
+            #endif
             if metalRenderingSettingsAvailable {
                 if PlatformCapabilities.current.intelMacCompatibility.supportsEnhancedMPVRendering {
                     #if !os(tvOS)
@@ -2107,47 +2157,6 @@ private struct MPVPlayerSettingsPage: View {
                     .id(PlayerSettingsSearchTarget.moltenVKQuality.anchorID)
 
                     GlassDivider(leadingInset: 16)
-                    #endif
-                    #if !os(tvOS)
-                    GlassDetailRow(title: "Anime Upscaling") {
-                        Picker("", selection: $store.mpvAnimeUpscalingMode) {
-                            ForEach(MPVUpscalingMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
-                        }
-                        .playerSettingsMenuStyle()
-                    }
-                    .id(PlayerSettingsSearchTarget.upscaling.anchorID)
-
-                    GlassDivider(leadingInset: 16)
-                    GlassDetailRow(title: "TV & Movies Upscaling") {
-                        Picker("", selection: $store.mpvLiveUpscalingMode) {
-                            ForEach(MPVUpscalingMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
-                        }
-                        .playerSettingsMenuStyle()
-                    }
-
-                    GlassDivider(leadingInset: 16)
-                    settingsToggleRow(
-                        title: "Additional Enhancement",
-                        binding: $store.mpvAdditionalUpscalingEnabled
-                    )
-
-                    if MPVUserShaderLibrary.isAvailable,
-                       store.mpvAnimeUpscalingMode != .off || store.mpvLiveUpscalingMode != .off {
-                        GlassDivider(leadingInset: 16)
-                        GlassDetailRow(title: "Enhanced Upscaling") {
-                            Picker("", selection: $store.mpvNeuralUpscaler) {
-                                ForEach(MPVUserShaderLibrary.pickerUpscalers(including: store.mpvNeuralUpscaler)) { upscaler in
-                                    Text(upscaler.displayName).tag(upscaler)
-                                }
-                            }
-                            .playerSettingsMenuStyle()
-                        }
-                        .id(PlayerSettingsSearchTarget.neuralUpscaling.anchorID)
-                    }
                     #endif
                 }
 
@@ -2180,37 +2189,50 @@ private struct MPVPlayerSettingsPage: View {
                 }
                 #endif
 
-                if PlatformCapabilities.current.intelMacCompatibility.supportsEnhancedMPVRendering {
-                    GlassDivider(leadingInset: 16)
-                }
-                settingsToggleRow(
-                    title: "Performance Overlay",
-                    binding: $store.mpvPerformanceOverlayEnabled
-                )
-                .id(PlayerSettingsSearchTarget.performanceOverlay.anchorID)
-
-                if PlatformCapabilities.current.intelMacCompatibility.supportsEnhancedMPVRendering {
-                    GlassDivider(leadingInset: 16)
-                    GlassDetailRow(title: "HDR Output") {
-                        Picker("", selection: $store.mpvHDRMode) {
-                            ForEach(MPVHDRMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
-                        }
-                        .playerSettingsMenuStyle()
-                    }
-                    .id(PlayerSettingsSearchTarget.hdrOutput.anchorID)
-                }
-
+                #if os(tvOS)
                 GlassDivider(leadingInset: 16)
-                settingsToggleRow(
-                    title: "Dolby Vision",
-                    binding: $store.mpvDolbyVisionEnabled
-                )
-                .id(PlayerSettingsSearchTarget.dolbyVision.anchorID)
-
-                GlassDivider(leadingInset: 16)
+                #endif
             }
+
+            // Performance Overlay and Dolby Vision must NOT be
+            // gated on the MoltenVK/Metal backend, same as the
+            // upscaling controls above: the overlay is read by
+            // the OpenGL player (NormalPlayer /
+            // PlayerViewController) and the Dolby Vision toggle
+            // feeds PlaybackRequest's visionEnabled detection/
+            // routing, so gating them on
+            // metalRenderingSettingsAvailable hid both in the
+            // shipping OpenGL build (user 2027-01-02). Same
+            // persisted keys/bindings/anchors, no duplicates:
+            // MoltenVK Quality and HDR Output stay Metal-gated.
+            settingsToggleRow(
+                title: "Performance Overlay",
+                binding: $store.mpvPerformanceOverlayEnabled
+            )
+            .id(PlayerSettingsSearchTarget.performanceOverlay.anchorID)
+
+            if metalRenderingSettingsAvailable,
+               PlatformCapabilities.current.intelMacCompatibility.supportsEnhancedMPVRendering {
+                GlassDivider(leadingInset: 16)
+                GlassDetailRow(title: "HDR Output") {
+                    Picker("", selection: $store.mpvHDRMode) {
+                        ForEach(MPVHDRMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .playerSettingsMenuStyle()
+                }
+                .id(PlayerSettingsSearchTarget.hdrOutput.anchorID)
+            }
+
+            GlassDivider(leadingInset: 16)
+            settingsToggleRow(
+                title: "Dolby Vision",
+                binding: $store.mpvDolbyVisionEnabled
+            )
+            .id(PlayerSettingsSearchTarget.dolbyVision.anchorID)
+
+            GlassDivider(leadingInset: 16)
 
             settingsToggleRow(
                 title: "Surround Sound",

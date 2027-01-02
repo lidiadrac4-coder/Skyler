@@ -413,9 +413,22 @@ private struct LunaMPVOpenGLFBO {
 
 private final class MPVOpenGLView: GLKView {
     weak var renderer: MPVNativeRenderer?
+    private var lastLayoutBoundsSize: CGSize = .zero
 
     override func draw(_ rect: CGRect) {
         renderer?.drawOpenGLFrame()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Rotation empty-screen guard (2027-01-02): the drawable
+        // must be rebuilt/re-presented at the final bounds even
+        // if the container's layout pass is missed or coalesced
+        // away. The renderer coalesces intermediate sizes.
+        let size = bounds.size
+        guard size.width > 0, size.height > 0, size != lastLayoutBoundsSize else { return }
+        lastLayoutBoundsSize = size
+        renderer?.openGLViewBoundsDidChange(size)
     }
 }
 
@@ -1064,6 +1077,25 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var lastRenderingLayoutSize: CGSize = .zero
     private var pendingLayoutWorkItem: DispatchWorkItem?
     private var pendingLayoutSize: CGSize = .zero
+    /// A frame still has to be presented into the current
+    /// drawable (rotation, PiP restore, target-size change).
+    /// A deleted/recreated GLKView drawable is black until a
+    /// frame is rendered into it, and a paused player produces
+    /// no new mpv frame update, so this must survive until a
+    /// render at the final drawable size actually succeeds --
+    /// it is never consumed by a zero/stale-size attempt.
+    private var needsFrameAtFinalSize = true
+    private var framePresentRetryCount = 0
+    private var lastPresentedDrawableSize: CGSize = .zero
+    /// Literal-4K offscreen target (see desiredOffscreenRenderSize).
+    private var offscreenFramebuffer: GLuint = 0
+    private var offscreenTexture: GLuint = 0
+    private var offscreenSize: CGSize = .zero
+    private var lastOffscreenTargetSize: CGSize = .zero
+    private var lastActualRenderSize: CGSize = .zero
+    private var offscreenUnavailableSignature = ""
+    private var thermalStepDownLogged = false
+    private var thermalObserver: NSObjectProtocol?
 
     weak var delegate: MPVNativeRendererDelegate?
 
@@ -1139,32 +1171,55 @@ final class MPVNativeRenderer: PlayerRenderer {
         glView
     }
 
+    func openGLViewBoundsDidChange(_ size: CGSize) {
+        renderingLayoutDidChange(containerSize: size)
+    }
+
     func renderingLayoutDidChange(containerSize: CGSize) {
         let updateLayout = { [weak self] in
             guard let self else { return }
-            // Rotation fires layout for every intermediate animation size.
-            // Deleting/recreating the GL drawable and drawing synchronously
-            // inside those passes leaves mpv rendering into a stale-sized
-            // drawable (stretched/frozen/black after portrait->landscape),
-            // and the size guard then skips the final redraw. Coalesce an
-            // aspect flip until the size is stable, then rebuild once at
-            // the real final bounds. Playback/position are untouched.
+            // Rotation fires layout for every intermediate animation
+            // size. Deleting/recreating the GL drawable and drawing
+            // synchronously inside those passes leaves mpv rendering
+            // into a stale/zero-sized drawable (empty/black screen
+            // after rotating to landscape, user 2027-01-02), and the
+            // forced frame was consumed by that attempt. Coalesce an
+            // aspect flip until the bounds are stable (checked, not
+            // a fixed long delay), keep the old drawable on screen
+            // meanwhile, then rebuild once at the real final bounds
+            // and keep re-presenting until a frame lands there.
+            // Playback/position are untouched.
             let last = self.lastRenderingLayoutSize
             let aspectFlipped = last.width > 0 && last.height > 0
+                && containerSize.width > 0 && containerSize.height > 0
                 && (last.width > last.height) != (containerSize.width > containerSize.height)
             if aspectFlipped || self.pendingLayoutWorkItem != nil {
+                if aspectFlipped, self.pendingLayoutWorkItem == nil {
+                    self.needsFrameAtFinalSize = true
+                    self.framePresentRetryCount = 0
+                    self.logMPV("rotation layout flip container=\(String(format: "%.0fx%.0f", containerSize.width, containerSize.height)) glBounds=\(String(format: "%.0fx%.0f", self.glView.bounds.width, self.glView.bounds.height)) drawable=\(self.glView.drawableWidth)x\(self.glView.drawableHeight) glHidden=\(self.glView.isHidden) glAlpha=\(String(format: "%.2f", self.glView.alpha)) paused=\(self.isPaused) mode=\(self.currentMode)")
+                }
                 self.pendingLayoutSize = containerSize
                 self.pendingLayoutWorkItem?.cancel()
                 let work = DispatchWorkItem { [weak self] in
                     guard let self else { return }
                     self.pendingLayoutWorkItem = nil
-                    let finalSize = self.glView.bounds.size.width > 0
-                        ? self.glView.bounds.size : self.pendingLayoutSize
+                    let bounds = self.glView.bounds.size
+                    // Still moving (bounds differ from the last
+                    // coalesced size): wait for stability instead
+                    // of rebuilding at an intermediate size.
+                    if bounds.width > 0, bounds.height > 0,
+                       (abs(bounds.width - self.pendingLayoutSize.width) > 0.5
+                        || abs(bounds.height - self.pendingLayoutSize.height) > 0.5) {
+                        self.renderingLayoutDidChange(containerSize: bounds)
+                        return
+                    }
+                    let finalSize = bounds.width > 0 ? bounds : self.pendingLayoutSize
                     self.lastRenderingLayoutSize = .zero
                     self.applyRenderingLayout(containerSize: finalSize)
                 }
                 self.pendingLayoutWorkItem = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.09, execute: work)
                 return
             }
             self.applyRenderingLayout(containerSize: containerSize)
@@ -1183,25 +1238,51 @@ final class MPVNativeRenderer: PlayerRenderer {
             glView.layer.contentsScale = scale
             displayLayer.contentsScale = scale
             displayLayer.frame = CGRect(origin: .zero, size: containerSize)
+            if currentMode == .openGL {
+                // The GL view is the visible surface; never inherit
+                // a hidden/transparent state across rotation/PiP.
+                glView.isHidden = false
+                glView.alpha = 1.0
+                displayLayer.isHidden = true
+                displayLayer.opacity = 0.0
+                displayLayer.zPosition = -1
+            }
 
             guard containerSize.width > 0, containerSize.height > 0 else { return }
             let changed = abs(lastRenderingLayoutSize.width - containerSize.width) > 0.5
                 || abs(lastRenderingLayoutSize.height - containerSize.height) > 0.5
-            guard changed else { return }
+            // Same size but no frame presented into this drawable
+            // yet (black after rotation) must still re-present.
+            guard changed || needsFrameAtFinalSize else { return }
             lastRenderingLayoutSize = containerSize
             guard isRunning else { return }
+            needsFrameAtFinalSize = true
+            framePresentRetryCount = 0
             refreshSubtitleStyleIfViewportChanged()
             if currentMode == .openGL {
-                EAGLContext.setCurrent(glContext)
-                glView.deleteDrawable()
-                EAGLContext.setCurrent(nil)
+                // Only delete the drawable when its pixel size no
+                // longer matches the final bounds; deleting on
+                // every layout pass blackens a good frame.
+                let expected = expectedDrawablePixelSize(for: containerSize, scale: scale)
+                let drawableMatches = glView.drawableWidth > 0 && glView.drawableHeight > 0
+                    && abs(CGFloat(glView.drawableWidth) - expected.width) <= 2
+                    && abs(CGFloat(glView.drawableHeight) - expected.height) <= 2
+                if changed && !drawableMatches {
+                    EAGLContext.setCurrent(glContext)
+                    glView.deleteDrawable()
+                    EAGLContext.setCurrent(nil)
+                }
                 glView.setNeedsDisplay()
                 glView.display()
-                requestRenderBurst(reason: "layout-change", count: 6, interval: 0.05)
+                requestRenderBurst(reason: "layout-change", count: 10, interval: 0.06)
             } else {
                 renderPiPFrame(force: true, immediate: true)
             }
-            logMPV("layout changed container=\(String(format: "%.0fx%.0f", containerSize.width, containerSize.height)) scale=\(String(format: "%.2f", scale)) mode=\(currentMode)")
+            logMPV("layout changed container=\(String(format: "%.0fx%.0f", containerSize.width, containerSize.height)) scale=\(String(format: "%.2f", scale)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight) glHidden=\(glView.isHidden) mode=\(currentMode)")
+    }
+
+    private func expectedDrawablePixelSize(for size: CGSize, scale: CGFloat) -> CGSize {
+        CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
     }
 
     func start() throws {
@@ -1273,6 +1354,26 @@ final class MPVNativeRenderer: PlayerRenderer {
         // never inherit a hidden state from a previous PiP cycle.
         glView.isHidden = false
         glView.alpha = 1.0
+        needsFrameAtFinalSize = true
+        framePresentRetryCount = 0
+        offscreenUnavailableSignature = ""
+        if thermalObserver == nil {
+            thermalObserver = NotificationCenter.default.addObserver(
+                forName: ProcessInfo.thermalStateDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self, self.isRunning, !self.isStopping else { return }
+                // Serious/critical steps the neural shader and the
+                // literal-4K target down (and back up on recovery);
+                // repaint so a paused frame reflects it too.
+                self.logMPV("thermal state changed state=\(ProcessInfo.processInfo.thermalState.rawValue)")
+                self.lastLegacyUpscalingSignature = ""
+                self.applyLegacyUpscaling()
+                self.needsFrameAtFinalSize = true
+                self.requestRenderBurst(reason: "thermal-change", count: 3, interval: 0.06)
+            }
+        }
         mpv_request_log_messages(handle, Logger.isEnabled ? "v" : "error")
         do {
             try createOpenGLRenderContext()
@@ -1295,6 +1396,10 @@ final class MPVNativeRenderer: PlayerRenderer {
     func stop() {
         pendingLayoutWorkItem?.cancel()
         pendingLayoutWorkItem = nil
+        if let thermalObserver {
+            NotificationCenter.default.removeObserver(thermalObserver)
+            self.thermalObserver = nil
+        }
         if isStopping { return }
         if !isRunning, mpv == nil { return }
         loadGeneration += 1
@@ -1438,22 +1543,16 @@ final class MPVNativeRenderer: PlayerRenderer {
         let size = currentVideoSize()
         let source = size.width > 0 && size.height > 0
             ? "\(Int(size.width.rounded()))x\(Int(size.height.rounded()))" : "unknown"
-        let drawableWidth = glView.drawableWidth
-        let drawableHeight = glView.drawableHeight
         let upscaleLine: String
-        if size.width > 0, size.height > 0, drawableWidth > 0, drawableHeight > 0 {
-            let aspect = size.width / size.height
-            let drawableAspect = CGFloat(drawableWidth) / CGFloat(drawableHeight)
-            let fittedWidth = drawableAspect > aspect ? CGFloat(drawableHeight) * aspect : CGFloat(drawableWidth)
-            let fittedHeight = drawableAspect > aspect ? CGFloat(drawableHeight) : CGFloat(drawableWidth) / aspect
-            let target = "\(Int(fittedWidth.rounded()))x\(Int(fittedHeight.rounded()))"
-            let active = fittedWidth > size.width + 1 && fittedHeight > size.height + 1
-            upscaleLine = "upscaling \(active ? "YES" : "NO") source \(source) → render \(target) (OpenGL drawable)"
+        if let render = legacyUpscaledRenderSize {
+            upscaleLine = "upscaling YES source \(source) \u{2192} render \(Int(render.width))x\(Int(render.height))"
+        } else if size.width > 0, size.height > 0 {
+            upscaleLine = "upscaling NO source \(source)"
         } else {
             upscaleLine = "upscaling unavailable (source/render size pending)"
         }
         let pipSummary = pipBridge.performanceSnapshot()
-        return "MPV \(currentMode) \(isPaused ? "paused" : "playing")\(isLoading ? " loading" : "")\npos \(String(format: "%.1f", cachedPosition))/\(String(format: "%.1f", cachedDuration))\nfg \(foregroundFramesPerSecond)fps target PiP 24fps target\nvideo \(source)\n\(upscaleLine)\nscaler MPV OpenGL default (custom GPU upscalers unavailable)\n\(pipSummary)"
+        return "MPV \(currentMode) \(isPaused ? "paused" : "playing")\(isLoading ? " loading" : "")\npos \(String(format: "%.1f", cachedPosition))/\(String(format: "%.1f", cachedDuration))\nfg \(foregroundFramesPerSecond)fps target PiP 24fps target\nvideo \(source)\n\(upscaleLine)\nscaler \(legacyUpscalingSummary)\n\(pipSummary)"
     }
 
     /// Real overlay data straight from MPV properties, sampled on
@@ -1654,6 +1753,8 @@ final class MPVNativeRenderer: PlayerRenderer {
             self.displayLayer.opacity = 0.0
             self.displayLayer.zPosition = -1
             self.glView.isHidden = false
+            self.glView.alpha = 1.0
+            self.needsFrameAtFinalSize = true
         }
         restoreSelectedVideoTrack(reason: "finish-pip")
         refreshVideoState()
@@ -1704,6 +1805,9 @@ final class MPVNativeRenderer: PlayerRenderer {
             self.displayLayer.opacity = 0.0
             self.displayLayer.zPosition = -1
             self.glView.isHidden = false
+            self.glView.alpha = 1.0
+            self.needsFrameAtFinalSize = true
+            self.framePresentRetryCount = 0
             self.glView.setNeedsLayout()
             EAGLContext.setCurrent(self.glContext)
             self.glView.deleteDrawable()
@@ -1831,6 +1935,9 @@ final class MPVNativeRenderer: PlayerRenderer {
             EAGLContext.setCurrent(glContext)
             mpv_render_context_set_update_callback(context, nil, nil)
             mpv_render_context_free(context)
+            deleteOffscreenFramebuffer()
+            lastOffscreenTargetSize = .zero
+            lastActualRenderSize = .zero
             glView.deleteDrawable()
             EAGLContext.setCurrent(nil)
         }
@@ -2073,40 +2180,316 @@ final class MPVNativeRenderer: PlayerRenderer {
         guard isRunning, !isStopping, currentMode == .openGL,
               let context = renderContext, let glContext else { return }
         guard glView.bounds.width > 0, glView.bounds.height > 0 else { return }
-        guard !isForegroundUIRenderSuppressed() || forcedOpenGLRenderCount > 0 else { return }
+        guard !isForegroundUIRenderSuppressed() || forcedOpenGLRenderCount > 0
+                || needsFrameAtFinalSize else { return }
         refreshSubtitleStyleIfViewportChanged()
 
-        lastForegroundRenderTime = CACurrentMediaTime()
         EAGLContext.setCurrent(glContext)
         glView.bindDrawable()
 
+        // Rotation empty screen: after deleteDrawable / a bounds
+        // change the drawable can still report zero or the old
+        // portrait size for a pass. Rendering then consumed the
+        // forced frame and reported a swap for a black drawable.
+        // Rebind once; if it still does not match the final
+        // bounds, retry shortly WITHOUT consuming the forced /
+        // needs-frame state (bounded, then render at whatever
+        // non-zero drawable exists rather than staying black).
+        let scale = glView.contentScaleFactor > 0 ? glView.contentScaleFactor : glView.layer.contentsScale
+        let expected = expectedDrawablePixelSize(for: glView.bounds.size, scale: scale)
+        func drawableMatches() -> Bool {
+            glView.drawableWidth > 0 && glView.drawableHeight > 0
+                && abs(CGFloat(glView.drawableWidth) - expected.width) <= 2
+                && abs(CGFloat(glView.drawableHeight) - expected.height) <= 2
+        }
+        if !drawableMatches() {
+            glView.deleteDrawable()
+            glView.bindDrawable()
+        }
+        if !drawableMatches() {
+            if framePresentRetryCount < 40 {
+                framePresentRetryCount += 1
+                if framePresentRetryCount == 1 || framePresentRetryCount % 10 == 0 {
+                    logMPV("drawable not ready bounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height)) expected=\(Int(expected.width))x\(Int(expected.height)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight) glHidden=\(glView.isHidden) glAlpha=\(String(format: "%.2f", glView.alpha)) retry=\(framePresentRetryCount)")
+                }
+                EAGLContext.setCurrent(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    guard let self, self.isRunning, !self.isStopping,
+                          self.currentMode == .openGL else { return }
+                    self.glView.display()
+                }
+                return
+            }
+            if glView.drawableWidth <= 0 || glView.drawableHeight <= 0 {
+                // Bounded retries exhausted at zero size; keep
+                // needsFrameAtFinalSize for the next layout/burst
+                // rather than spinning or presenting black.
+                logMPV("drawable still zero after retries bounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height))")
+                EAGLContext.setCurrent(nil)
+                return
+            }
+            logMPV("drawable size mismatch accepted bounds=\(String(format: "%.0fx%.0f", glView.bounds.width, glView.bounds.height)) drawable=\(glView.drawableWidth)x\(glView.drawableHeight)")
+        }
+
+        lastForegroundRenderTime = CACurrentMediaTime()
         let updateFlags = UInt32(mpv_render_context_update(context))
+        // A target-size change (source known, mode/thermal change,
+        // rotation into/out of the 4K path) needs a repaint even
+        // when paused and mpv reports no new frame.
+        let offscreenTarget = desiredOffscreenRenderSize()
+        let targetChanged = offscreenTarget != lastOffscreenTargetSize
         let shouldForceRender = forcedOpenGLRenderCount > 0
-        if shouldForceRender {
+            || needsFrameAtFinalSize || targetChanged
+        guard updateFlags & MPV_RENDER_UPDATE_FRAME.rawValue != 0 || shouldForceRender else {
+            if updateFlags > 0 { scheduleRender() }
+            return
+        }
+        if forcedOpenGLRenderCount > 0 {
             forcedOpenGLRenderCount -= 1
         }
-        if updateFlags & MPV_RENDER_UPDATE_FRAME.rawValue != 0 || shouldForceRender {
-            var framebuffer: GLint = 0
-            glGetIntegerv(GLenum(GL_FRAMEBUFFER_BINDING), &framebuffer)
-            glViewport(0, 0, GLsizei(glView.drawableWidth), GLsizei(glView.drawableHeight))
+        lastOffscreenTargetSize = offscreenTarget
 
+        var drawableFramebuffer: GLint = 0
+        glGetIntegerv(GLenum(GL_FRAMEBUFFER_BINDING), &drawableFramebuffer)
+        let drawableWidth = glView.drawableWidth
+        let drawableHeight = glView.drawableHeight
+        var flipY: Int32 = 1
+        var renderResult: Int32 = -1
+        var renderedSize = CGSize.zero
+
+        if let target = offscreenTarget,
+           let offscreen = ensureOffscreenFramebuffer(size: target, glContext: glContext) {
+            // Literal 4K: mpv (Lanczos + ArtCNN/FSR shader chain)
+            // renders into the 3840x2160-box FBO, then a filtered
+            // blit supersamples it down into the panel drawable,
+            // aspect-fit/letterboxed. Same flipY as the drawable
+            // path: both are GL FBOs and the blit copies rows
+            // as-is, so orientation is preserved.
+            glBindFramebuffer(GLenum(GL_FRAMEBUFFER), offscreen)
+            glViewport(0, 0, GLsizei(Int(target.width)), GLsizei(Int(target.height)))
             var fbo = LunaMPVOpenGLFBO(
-                fbo: Int32(framebuffer),
-                w: Int32(glView.drawableWidth),
-                h: Int32(glView.drawableHeight),
+                fbo: Int32(offscreen),
+                w: Int32(target.width),
+                h: Int32(target.height),
                 internal_format: lunaMPVFBOInternalFormat(for: glContext)
             )
-            var flipY: Int32 = 1
-            _ = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
+            renderResult = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
+            if renderResult >= 0 {
+                let dest = aspectFitRect(
+                    contentSize: target,
+                    in: CGSize(width: CGFloat(drawableWidth), height: CGFloat(drawableHeight))
+                )
+                // GL_READ_FRAMEBUFFER / GL_DRAW_FRAMEBUFFER /
+                // GL_COLOR_BUFFER_BIT raw values (GLES3); the
+                // offscreen path only runs on a GLES3 context.
+                glBindFramebuffer(GLenum(0x8CA8), offscreen)
+                glBindFramebuffer(GLenum(0x8CA9), GLuint(drawableFramebuffer))
+                glViewport(0, 0, GLsizei(drawableWidth), GLsizei(drawableHeight))
+                glClearColor(0, 0, 0, 1)
+                glClear(GLbitfield(0x4000))
+                glBlitFramebuffer(
+                    0, 0, GLint(target.width), GLint(target.height),
+                    GLint(dest.minX), GLint(dest.minY), GLint(dest.maxX), GLint(dest.maxY),
+                    GLbitfield(0x4000), GLenum(GL_LINEAR)
+                )
+                glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(drawableFramebuffer))
+                renderedSize = target
+            }
+        } else {
+            glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(drawableFramebuffer))
+            glViewport(0, 0, GLsizei(drawableWidth), GLsizei(drawableHeight))
+            var fbo = LunaMPVOpenGLFBO(
+                fbo: Int32(drawableFramebuffer),
+                w: Int32(drawableWidth),
+                h: Int32(drawableHeight),
+                internal_format: lunaMPVFBOInternalFormat(for: glContext)
+            )
+            renderResult = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
+            if renderResult >= 0 {
+                renderedSize = aspectFitSize(
+                    contentSize: currentVideoSize(),
+                    in: CGSize(width: CGFloat(drawableWidth), height: CGFloat(drawableHeight))
+                )
+            }
+        }
+
+        if renderResult >= 0 {
+            needsFrameAtFinalSize = false
+            framePresentRetryCount = 0
+            lastPresentedDrawableSize = CGSize(width: CGFloat(drawableWidth), height: CGFloat(drawableHeight))
+            if renderedSize.width > 0, renderedSize.height > 0 {
+                if lastActualRenderSize != renderedSize {
+                    logMPV("render target actual=\(Int(renderedSize.width))x\(Int(renderedSize.height)) drawable=\(drawableWidth)x\(drawableHeight) src=\(Int(currentVideoSize().width))x\(Int(currentVideoSize().height)) offscreen=\(offscreenTarget != nil)")
+                }
+                lastActualRenderSize = renderedSize
+            }
             if !hasLoggedFirstFrame {
                 hasLoggedFirstFrame = true
-                logMPV("first foreground frame rendered glHidden=\(glView.isHidden) drawable=\(glView.drawableWidth)x\(glView.drawableHeight)")
+                logMPV("first foreground frame rendered glHidden=\(glView.isHidden) drawable=\(drawableWidth)x\(drawableHeight)")
             }
+        } else {
+            // Keep needsFrameAtFinalSize so a later burst retries
+            // instead of leaving the recreated drawable black.
+            needsFrameAtFinalSize = true
         }
 
         if updateFlags > 0 {
             scheduleRender()
         }
+    }
+
+    private func aspectFitSize(contentSize: CGSize, in container: CGSize) -> CGSize {
+        guard contentSize.width > 0, contentSize.height > 0,
+              container.width > 0, container.height > 0 else { return .zero }
+        let scale = min(container.width / contentSize.width,
+                        container.height / contentSize.height)
+        return CGSize(width: (contentSize.width * scale).rounded(),
+                      height: (contentSize.height * scale).rounded())
+    }
+
+    private func aspectFitRect(contentSize: CGSize, in container: CGSize) -> CGRect {
+        let size = aspectFitSize(contentSize: contentSize, in: container)
+        return CGRect(
+            x: ((container.width - size.width) / 2).rounded(),
+            y: ((container.height - size.height) / 2).rounded(),
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    /// Literal 4K render target for the shipping OpenGL renderer.
+    /// When the per-category mode is Upscale to 4K and the source
+    /// is below 4K, mpv renders into an offscreen FBO aspect-fit
+    /// inside a 3840x2160 box (3840x2160 for 16:9, 3840x1600 for
+    /// 2.4:1, 2880x2160 for 4:3) and the result is blitted down
+    /// to the panel -- supersampled, not panel-fit 2144x1206
+    /// (user 2027-01-02). Inactive when: mode is not 4K, source
+    /// is already >=4K (no double upscale), the drawable already
+    /// reaches the target (external 4K display renders direct),
+    /// GLES2 fallback, FBO allocation failed for this size, or
+    /// thermal state is serious/critical (step-down, logged).
+    /// HDR/DV keep the existing rgba8 FBO format and tone
+    /// mapping; this changes size only.
+    private func desiredOffscreenRenderSize() -> CGSize? {
+        let mode = contentIsAnimation
+            ? Settings.shared.mpvAnimeUpscalingMode
+            : Settings.shared.mpvLiveUpscalingMode
+        guard mode == .upscaleTo4K, glContext?.api == .openGLES3 else { return nil }
+        let thermal = ProcessInfo.processInfo.thermalState
+        if thermal == .serious || thermal == .critical {
+            if !thermalStepDownLogged {
+                thermalStepDownLogged = true
+                logMPV("upscaling thermal step-down thermal=\(thermal == .serious ? "serious" : "critical") literal4K=off neural=off")
+            }
+            return nil
+        }
+        thermalStepDownLogged = false
+        let source = currentVideoSize()
+        guard source.width > 0, source.height > 0 else { return nil }
+        let scale = min(3840.0 / Double(source.width), 2160.0 / Double(source.height))
+        guard scale > 1.01 else { return nil }
+        var width = (Double(source.width) * scale).rounded()
+        var height = (Double(source.height) * scale).rounded()
+        if abs(width - 3840) <= 2 { width = 3840 }
+        if abs(height - 2160) <= 2 { height = 2160 }
+        width = min(3840, width)
+        height = min(2160, height)
+        let target = CGSize(width: width, height: height)
+        // Panel/external drawable already at/above the target:
+        // direct rendering is already literal 4K.
+        if glView.drawableWidth > 0, glView.drawableHeight > 0 {
+            let fitted = aspectFitSize(
+                contentSize: source,
+                in: CGSize(width: CGFloat(glView.drawableWidth),
+                           height: CGFloat(glView.drawableHeight))
+            )
+            if fitted.width >= target.width - 2, fitted.height >= target.height - 2 {
+                return nil
+            }
+        }
+        let signature = "\(Int(target.width))x\(Int(target.height))"
+        guard signature != offscreenUnavailableSignature else { return nil }
+        return target
+    }
+
+    /// Create/reuse the offscreen RGBA8 FBO at `size`. Caller has
+    /// the GL context current. Returns nil (and remembers the
+    /// size so it is not retried every frame) on any failure;
+    /// the caller then renders direct to the drawable.
+    private func ensureOffscreenFramebuffer(size: CGSize, glContext: EAGLContext) -> GLuint? {
+        _ = glContext
+        if offscreenFramebuffer != 0, offscreenSize == size {
+            return offscreenFramebuffer
+        }
+        deleteOffscreenFramebuffer()
+        let width = Int(size.width)
+        let height = Int(size.height)
+        var maxTexture: GLint = 0
+        var maxRenderbuffer: GLint = 0
+        glGetIntegerv(GLenum(GL_MAX_TEXTURE_SIZE), &maxTexture)
+        // GL_MAX_RENDERBUFFER_SIZE raw value (GLES3).
+        glGetIntegerv(GLenum(0x84E8), &maxRenderbuffer)
+        guard width > 0, height > 0,
+              width <= Int(maxTexture), height <= Int(maxTexture),
+              maxRenderbuffer == 0 || (width <= Int(maxRenderbuffer) && height <= Int(maxRenderbuffer))
+        else {
+            offscreenUnavailableSignature = "\(width)x\(height)"
+            logMPV("literal4K FBO unavailable size=\(width)x\(height) maxTexture=\(maxTexture) maxRenderbuffer=\(maxRenderbuffer) fallback=panel")
+            return nil
+        }
+        // Drain stale errors so the checks below are ours (the
+        // INVALID_ENUM history must not be misattributed).
+        while glGetError() != GLenum(GL_NO_ERROR) {}
+        var texture: GLuint = 0
+        glGenTextures(1, &texture)
+        glBindTexture(GLenum(GL_TEXTURE_2D), texture)
+        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MIN_FILTER), GLint(GL_LINEAR))
+        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MAG_FILTER), GLint(GL_LINEAR))
+        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_S), GLint(GL_CLAMP_TO_EDGE))
+        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_T), GLint(GL_CLAMP_TO_EDGE))
+        // Sized GL_RGBA8 internal format on GLES3 (unsized
+        // GL_RGBA here is the INVALID_ENUM from 92c4166).
+        glTexImage2D(
+            GLenum(GL_TEXTURE_2D), 0, lunaGLRGBA8,
+            GLsizei(width), GLsizei(height), 0,
+            GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), nil
+        )
+        var framebuffer: GLuint = 0
+        glGenFramebuffers(1, &framebuffer)
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), framebuffer)
+        glFramebufferTexture2D(
+            GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0),
+            GLenum(GL_TEXTURE_2D), texture, 0
+        )
+        let status = glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER))
+        let error = glGetError()
+        guard status == GLenum(GL_FRAMEBUFFER_COMPLETE), error == GLenum(GL_NO_ERROR) else {
+            offscreenUnavailableSignature = "\(width)x\(height)"
+            logMPV("literal4K FBO failed size=\(width)x\(height) status=\(status) glError=\(error) fallback=panel")
+            glBindFramebuffer(GLenum(GL_FRAMEBUFFER), 0)
+            glDeleteFramebuffers(1, &framebuffer)
+            glDeleteTextures(1, &texture)
+            return nil
+        }
+        offscreenFramebuffer = framebuffer
+        offscreenTexture = texture
+        offscreenSize = size
+        logMPV("literal4K FBO ready size=\(width)x\(height) format=rgba8")
+        return framebuffer
+    }
+
+    /// Caller must have the GL context current (or accept the
+    /// objects being released with the context).
+    private func deleteOffscreenFramebuffer() {
+        if offscreenFramebuffer != 0 {
+            glDeleteFramebuffers(1, &offscreenFramebuffer)
+            offscreenFramebuffer = 0
+        }
+        if offscreenTexture != 0 {
+            glDeleteTextures(1, &offscreenTexture)
+            offscreenTexture = 0
+        }
+        offscreenSize = .zero
     }
 
     private func renderOpenGLFrame(
@@ -2581,9 +2964,11 @@ final class MPVNativeRenderer: PlayerRenderer {
     /// TV & movies, both default 4K), ArtCNN for animation and
     /// FSR for live action via the bundled licensed shaders,
     /// Lanczos scalers, deband, and additional enhancement
-    /// (antiring + tuned deband). Render target stays
-    /// panel-capped; already-4K and HDR>1080p sources skip the
-    /// shader; serious/critical thermal pressure steps down.
+    /// (antiring + tuned deband). Upscale-to-4K renders into a
+    /// literal 3840x2160-box offscreen FBO supersampled down to
+    /// the panel (desiredOffscreenRenderSize); already-4K and
+    /// HDR>1080p sources skip the shader; serious/critical
+    /// thermal pressure steps down.
     var legacyUpscalingSummary: String {
         let mode = contentIsAnimation
             ? Settings.shared.mpvAnimeUpscalingMode
@@ -2591,24 +2976,38 @@ final class MPVNativeRenderer: PlayerRenderer {
         if mode == .off { return "Off" }
         let neural = legacyNeuralUpscaler(mode: mode)
         let category = contentIsAnimation ? "Anime" : "TV & Movies"
-        return neural == .off
-            ? "\(category) \(mode.displayName) · Lanczos"
-            : "\(category) \(mode.displayName) · \(neural.displayName)"
+        var summary = neural == .off
+            ? "\(category) \(mode.displayName) \u{00B7} Lanczos"
+            : "\(category) \(mode.displayName) \u{00B7} \(neural.displayName)"
+        if let render = legacyUpscaledRenderSize {
+            summary += " \u{2192} \(Int(render.width))\u{00D7}\(Int(render.height))"
+        }
+        return summary
     }
 
+    /// Actual render size for the overlay Resolution row: the
+    /// last size a frame really rendered at (3840x2160-box FBO
+    /// when literal 4K is active), else the desired 4K target,
+    /// else the panel-fitted size. Never claims 4K the FBO did
+    /// not reach; nil when not upscaling beyond the source.
     var legacyUpscaledRenderSize: CGSize? {
         let size = currentVideoSize()
-        guard size.width > 0, size.height > 0,
-              glView.drawableWidth > 0, glView.drawableHeight > 0 else { return nil }
-        let scale = min(
-            Double(glView.drawableWidth) / Double(size.width),
-            Double(glView.drawableHeight) / Double(size.height)
+        guard size.width > 0, size.height > 0 else { return nil }
+        if lastActualRenderSize.width > size.width + 1,
+           lastActualRenderSize.height > size.height + 1 {
+            return lastActualRenderSize
+        }
+        if let target = desiredOffscreenRenderSize() {
+            return target
+        }
+        guard glView.drawableWidth > 0, glView.drawableHeight > 0 else { return nil }
+        let fitted = aspectFitSize(
+            contentSize: size,
+            in: CGSize(width: CGFloat(glView.drawableWidth),
+                       height: CGFloat(glView.drawableHeight))
         )
-        guard scale > 1.0 else { return nil }
-        return CGSize(
-            width: (Double(size.width) * scale).rounded(),
-            height: (Double(size.height) * scale).rounded()
-        )
+        guard fitted.width > size.width + 1, fitted.height > size.height + 1 else { return nil }
+        return fitted
     }
 
     private func legacyNeuralUpscaler(mode: MPVUpscalingMode) -> MPVNeuralUpscaler {
@@ -2645,7 +3044,7 @@ final class MPVNativeRenderer: PlayerRenderer {
             && scalers.qualityScaling
             && thermal != .serious && thermal != .critical
         let shaderPath = MPVUserShaderLibrary.shaderPath(for: neural)
-        let signature = "\(mode.rawValue)/\(contentIsAnimation)/\(scalers.scale)/\(scalers.cscale)/\(scalers.deband)/\(enhancement)/\(shaderPath ?? "none")/\(Int(size.height.rounded()))"
+        let signature = "\(mode.rawValue)/\(contentIsAnimation)/\(scalers.scale)/\(scalers.cscale)/\(scalers.deband)/\(enhancement)/\(shaderPath ?? "none")/\(Int(size.width.rounded()))x\(Int(size.height.rounded()))/\(thermal.rawValue)"
         guard signature != lastLegacyUpscalingSignature else { return }
         lastLegacyUpscalingSignature = signature
         let quality = scalers.qualityScaling ? "yes" : "no"
@@ -2667,7 +3066,11 @@ final class MPVNativeRenderer: PlayerRenderer {
         } else {
             command(handle, ["change-list", "glsl-shaders", "clr", ""])
         }
-        logMPV("upscaling category=\(contentIsAnimation ? "anime" : "live") mode=\(mode.rawValue) neural=\(neural.rawValue) scale=\(scalers.scale) cscale=\(scalers.cscale) deband=\(scalers.deband) enhance=\(enhancement) src=\(Int(size.width.rounded()))x\(Int(size.height.rounded()))")
+        let target = desiredOffscreenRenderSize()
+        logMPV("upscaling category=\(contentIsAnimation ? "anime" : "live") mode=\(mode.rawValue) neural=\(neural.rawValue) scale=\(scalers.scale) cscale=\(scalers.cscale) deband=\(scalers.deband) enhance=\(enhancement) src=\(Int(size.width.rounded()))x\(Int(size.height.rounded())) renderTarget=\(target.map { "\(Int($0.width))x\(Int($0.height))" } ?? "panel") thermal=\(thermal.rawValue)")
+        // Repaint at the new scaler/target even when paused.
+        needsFrameAtFinalSize = true
+        requestRenderBurst(reason: "upscaling-change", count: 3, interval: 0.06)
     }
 
     private func clearProperty(name: String) {

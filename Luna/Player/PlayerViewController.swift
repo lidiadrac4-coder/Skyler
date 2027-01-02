@@ -4445,7 +4445,16 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }, completion: { [weak self] _ in
             guard let self else { return }
             self.view.layoutIfNeeded()
+            // Rotation empty screen (2027-01-02): reassert the
+            // rendering surface visible at the final size and
+            // force the renderer to re-present a frame there;
+            // never inherit hidden/transparent from PiP/controls.
+            if self.isMPVRenderer, !self.rendererIsPictureInPictureActive() {
+                self.mpvRenderingView?.isHidden = false
+                self.mpvRenderingView?.alpha = 1.0
+            }
             self.rendererRenderingLayoutDidChange()
+            self.logMPV("rotation settled view=\(String(format: "%.0fx%.0f", self.view.bounds.width, self.view.bounds.height)) video=\(String(format: "%.0fx%.0f", self.videoContainer.bounds.width, self.videoContainer.bounds.height)) render=\(String(format: "%.0fx%.0f", self.mpvRenderingView?.bounds.width ?? 0, self.mpvRenderingView?.bounds.height ?? 0)) renderHidden=\(self.mpvRenderingView?.isHidden ?? true) renderAlpha=\(String(format: "%.2f", self.mpvRenderingView?.alpha ?? 0)) displayHidden=\(self.displayLayer.isHidden) displayOpacity=\(String(format: "%.2f", self.displayLayer.opacity)) paused=\(self.rendererIsPausedState())")
             self.raisePlayerControlIconsAboveGlass()
             // Grace period: layout/PiP callbacks for the new size
             // can land just after the animation completes.
@@ -6632,9 +6641,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             if diag.sourceSize.width > 0, diag.sourceSize.height > 0 {
                 resolutionText = "\(Int(diag.sourceSize.width.rounded()))\u{00D7}\(Int(diag.sourceSize.height.rounded()))"
                 // Truthful upscaling: source -> actual render
-                // target (panel-capped) in the same Resolution
+                // target (literal 3840x2160-box FBO when 4K
+                // upscaling is active) in the same Resolution
                 // row, never a second Resolution row and never
-                // a claimed 4K the drawable does not reach.
+                // a claimed 4K the render target did not reach.
 #if os(iOS) && LUNA_MPVKIT_MOLTENVK_INLINE_RENDERER && LUNA_MPVKIT_SAMPLE_BUFFER_PIP_BRIDGE
                 if let render = gpuMPVRenderer?.upscaledRenderSize,
                    render.width > diag.sourceSize.width + 1 {

@@ -1083,6 +1083,51 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         !PlayerPlaybackLockSettings.isLocked()
     }
 
+    /// Rotation empty-screen guard (2027-01-02): the AVPlayerLayer
+    /// is the surface view's backing layer and resizes with it,
+    /// but a PiP/controls cycle can leave the surface or layer
+    /// hidden/transparent, with stale contentsScale/videoGravity,
+    /// at the new landscape size. Reassert the visible surface
+    /// at the final bounds (never while PiP owns the layer) and
+    /// log shape only. Playback intent/pause state untouched.
+    private func reassertPlayerSurfaceVisible(reason: String) {
+        guard !isPictureInPictureActiveOrStarting,
+              !hasFinalizedPlaybackSession else { return }
+        playerSurfaceView.isHidden = false
+        playerSurfaceView.alpha = 1.0
+        let layer = playerSurfaceView.playerLayer
+        layer.isHidden = false
+        layer.opacity = 1.0
+        layer.videoGravity = .resizeAspect
+        let scale = view.window?.screen.nativeScale ?? UIScreen.main.nativeScale
+        if scale > 0 {
+            playerSurfaceView.contentScaleFactor = scale
+            layer.contentsScale = scale
+        }
+        playerSurfaceView.setNeedsLayout()
+        playerSurfaceView.layoutIfNeeded()
+        layer.setNeedsDisplay()
+        Logger.shared.log(
+            "NormalPlayer surface reassert reason=\(reason) view=\(String(format: "%.0fx%.0f", view.bounds.width, view.bounds.height)) surface=\(String(format: "%.0fx%.0f", playerSurfaceView.bounds.width, playerSurfaceView.bounds.height)) layer=\(String(format: "%.0fx%.0f", layer.bounds.width, layer.bounds.height)) hidden=\(playerSurfaceView.isHidden)/\(layer.isHidden) alpha=\(String(format: "%.2f", playerSurfaceView.alpha)) opacity=\(String(format: "%.2f", layer.opacity)) readyForDisplay=\(layer.isReadyForDisplay) playerAttached=\(layer.player != nil) itemStatus=\(player?.currentItem?.status.rawValue ?? -1)",
+            type: "Player"
+        )
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // Keep the surface pinned/visible through every layout
+        // pass, including intermediate rotation sizes; cheap
+        // property reasserts only, no logging here.
+        guard !isPictureInPictureActiveOrStarting,
+              !hasFinalizedPlaybackSession,
+              view.bounds.width > 0, view.bounds.height > 0 else { return }
+        if playerSurfaceView.isHidden || playerSurfaceView.alpha < 1.0
+            || playerSurfaceView.playerLayer.isHidden
+            || playerSurfaceView.playerLayer.opacity < 1.0 {
+            reassertPlayerSurfaceVisible(reason: "layout")
+        }
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         // AVPlayerLayer is the surface view's backing layer, so it resizes
@@ -1106,6 +1151,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
             guard let self else { return }
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
+            self.reassertPlayerSurfaceVisible(reason: "rotation-complete")
             self.mediaControlsController?.refreshSelectionState()
             self.mediaControlsController?.raiseControlIconsAboveGlass()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
@@ -1122,6 +1168,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
                         self.playAtDefaultSpeed()
                     }
                 }
+                self.reassertPlayerSurfaceVisible(reason: "rotation-settled")
                 self.pictureInPictureController?.canStartPictureInPictureAutomaticallyFromInline =
                     ProfileSettingsStore.active.bool(forKey: "mpvAppExitPictureInPictureEnabled")
                 let deferred = self.deferredUntilSizeTransitionEnds
