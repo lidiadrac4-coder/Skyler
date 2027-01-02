@@ -160,6 +160,7 @@ struct ServicesView: View {
     @State private var showMangayomiManager = false
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
     @State private var showNuvioManager = false
+    @State private var showCloudstreamManager = false
 #endif
 
     init(initialSearchTarget: ServicesSettingsSearchTarget? = nil) {
@@ -320,12 +321,19 @@ struct ServicesView: View {
                 NuvioPluginManagerView()
                     .background(SettingsGradientBackground().ignoresSafeArea())
             }
+            .fullScreenCover(isPresented: $showCloudstreamManager) {
+                CloudstreamExtensionManagerView()
+                    .background(SettingsGradientBackground().ignoresSafeArea())
+            }
 #elseif (os(iOS) && !targetEnvironment(macCatalyst)) || os(macOS)
             .sheet(isPresented: $showSkyStreamManager) {
                 SkyStreamManagerView()
             }
             .sheet(isPresented: $showNuvioManager) {
                 NuvioPluginManagerView()
+            }
+            .sheet(isPresented: $showCloudstreamManager) {
+                CloudstreamExtensionManagerView()
             }
 #endif
             .onAppear {
@@ -417,6 +425,13 @@ struct ServicesView: View {
             }
             .accessibilityIdentifier("tv.services.nuvioPlugins")
         }
+        Button {
+            guard isAdministrable else { return }
+            showCloudstreamManager = true
+        } label: {
+            Label("CloudStream Extensions", systemImage: "puzzlepiece.extension.fill")
+        }
+        .accessibilityIdentifier("tv.services.cloudstreamExtensions")
         if PlatformCapabilities.current.supportsMangayomiMedia {
             Button {
                 guard isAdministrable else { return }
@@ -455,6 +470,11 @@ struct ServicesView: View {
             } label: {
                 Label("Add Nuvio Plugin", systemImage: "puzzlepiece.extension")
             }
+        }
+        Button {
+            showCloudstreamManager = true
+        } label: {
+            Label("CloudStream Extensions", systemImage: "puzzlepiece.extension.fill")
         }
 #endif
         if PlatformCapabilities.current.supportsMangayomiMedia {
