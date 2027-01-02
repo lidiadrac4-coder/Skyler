@@ -71,3 +71,38 @@ repackaged into a standalone MP4.
 
 Do not put provider keys or the Blob read/write token in GitHub Actions,
 `Build.xcconfig`, `Info.plist`, or the IPA.
+
+
+## CloudStream compatibility gateway
+
+Skyler includes a CloudStream repository catalogue and an authenticated gateway
+for a separately hosted CloudStream-compatible runner. CloudStream `.cs3`
+extensions are Kotlin/Android plugins; they cannot be executed by JavaScriptCore
+or loaded as native iOS code. The iOS app therefore does not pretend that
+downloading an APK is equivalent to running an extension.
+
+To enable remote execution, deploy a runner that implements this private API:
+
+- `GET /v1/health` — return JSON with `{"cloudstream":true}`.
+- `POST /v1/cloudstream/search`
+- `POST /v1/cloudstream/load`
+- `POST /v1/cloudstream/resolve`
+- `POST /v1/cloudstream/subtitles`
+
+The runner must authenticate a Bearer token and safely isolate untrusted
+third-party extension code. Configure these Vercel environment variables:
+
+- `CLOUDSTREAM_BRIDGE_URL` — HTTPS base URL of the runner.
+- `CLOUDSTREAM_BRIDGE_TOKEN` — shared secret used only by the backend.
+
+The gateway is available at `/api/cloudstream/health` and
+`POST /api/cloudstream/{search|load|resolve|subtitles}`. It applies request
+size limits, rate limiting, fixed upstream paths, and bounded timeouts. Do not
+expose the runner directly to the public internet without equivalent
+authentication and isolation.
+
+**Important:** this repository contains the iOS repository manager and gateway,
+not the Android/Kotlin execution engine. A compatible runner must be deployed
+and validated before CloudStream extensions can be executed or their streams
+can be sent to Skyler's player. The repository catalogue can be browsed without
+that runner.
