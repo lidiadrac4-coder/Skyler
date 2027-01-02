@@ -29,6 +29,15 @@ import Foundation
 
 enum CloudStreamEngine {
 
+    // Pure URL validation stays nonisolated because provider parsing runs
+    // outside the main actor and must not depend on UI-owned manager state.
+    private static func isPlayableHTTPURL(_ value: String) -> Bool {
+        guard let url = URL(string: value),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return false }
+        return url.host?.isEmpty == false
+    }
+
     // MARK: - Support registry
 
     private static let aggregatorNames: Set<String> = [
@@ -91,7 +100,7 @@ enum CloudStreamEngine {
         }
         var seen = Set<String>()
         streams = streams.filter {
-            CloudStreamManager.isPlayableHTTPURL($0.url) && seen.insert($0.url).inserted
+            isPlayableHTTPURL($0.url) && seen.insert($0.url).inserted
         }
         Logger.shared.log(
             "CloudStream integrated plugin=\(plugin.internalName) streams=\(streams.count)",
@@ -122,7 +131,7 @@ enum CloudStreamEngine {
         )) ?? []
         let subtitles = results.compactMap { subtitle -> CloudStreamSubtitle? in
             guard let url = subtitle.url,
-                  CloudStreamManager.isPlayableHTTPURL(url) else { return nil }
+                  isPlayableHTTPURL(url) else { return nil }
             let language = (subtitle.lang ?? "").lowercased()
             let label: String
             switch language {
@@ -342,7 +351,7 @@ extension CloudStreamEngine {
     }
 
     static func isPlayableSubtitleURL(_ value: String) -> Bool {
-        CloudStreamManager.isPlayableHTTPURL(value)
+        isPlayableHTTPURL(value)
     }
 
     static func absoluteURL(_ value: String, relativeTo base: String) -> String? {
@@ -418,7 +427,7 @@ extension CloudStreamEngine {
                     streams.append(contentsOf: await allAnimeClockStreams(
                         decoded, label: label
                     ))
-                } else if CloudStreamManager.isPlayableHTTPURL(decoded) {
+                } else if isPlayableHTTPURL(decoded) {
                     let extracted = await extractStreams(from: decoded, label: label)
                     if extracted.isEmpty {
                         streams.append(CloudStreamStream(
@@ -498,7 +507,7 @@ extension CloudStreamEngine {
         }
         return links.compactMap { link in
             guard let linkURL = link["link"] as? String,
-                  CloudStreamManager.isPlayableHTTPURL(linkURL) else { return nil }
+                  isPlayableHTTPURL(linkURL) else { return nil }
             let quality = (link["resolutionStr"] as? String)
                 ?? (link["resolutionStr"] as? Int).map(String.init)
             return CloudStreamStream(
