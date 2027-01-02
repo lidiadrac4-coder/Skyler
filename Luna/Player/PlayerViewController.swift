@@ -1675,11 +1675,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private var playbackTraceProgressAdvanceCount = 0
     private var playbackTraceLastLoadingValue: Bool?
     private var playbackTraceLastPauseValue: Bool?
-    private var mpvSilentStartupRetryKey: String?
-    /// Bounded gateway-error (502/503/504/429) startup retries
-    /// per stream, before Auto Mode fallthrough / failure card.
-    private var mpvGatewayStartupRetryKey: String?
-    private var mpvGatewayStartupRetryCount = 0
+    /// Bounded classified startup retries per stream
+    /// (PlaybackFailureClassifier), before alternate-engine /
+    /// Auto Mode fallthrough / failure card.
+    private var mpvStartupRetryKey: String?
+    private var mpvStartupRetryCount = 0
     private var pendingRendererRestartRetryGeneration: Int?
     private var pendingPlaybackFailureAlert: PandoraPlaybackFailureViewController?
     private var userSelectedAudioTrack = false
@@ -5163,8 +5163,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             return
         }
         playbackDidStart = true
-        mpvGatewayStartupRetryKey = nil
-        mpvGatewayStartupRetryCount = 0
+        mpvStartupRetryKey = nil
+        mpvStartupRetryCount = 0
         PlaybackCoordinator.shared.notePlaybackConfirmed(engine: .mpv)
         refreshIdleTimerForPlayback(reason: "playback-started-\(reason)")
         playbackStartupWorkItem?.cancel()
@@ -5325,49 +5325,40 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         guard !playbackDidStart, !playbackFailureHandled else { return }
         releaseMPVAppExitPictureInPictureOwnership(reason: "playback-startup-failure")
+        let classification = PlaybackFailureClassifier.classify(message: message)
+        Logger.shared.log(
+            "[PlaybackFailure] engine=mpv \(classification.diagnosticToken) sourceFailure=\(isSourceFailure) autoMode=\(playbackLaunchContext?.autoMode == true) attempt=\(mpvStartupRetryCount)",
+            type: "PlaybackFailure"
+        )
         logPlaybackStage(
             "startup-failure",
-            "sourceFailure=\(isSourceFailure) message=\(message) loading=\(isRendererLoading) paused=\(rendererIsPausedState()) renderer={\(rendererPictureInPictureDebugSnapshot())}"
+            "sourceFailure=\(isSourceFailure) \(classification.diagnosticToken) loading=\(isRendererLoading) paused=\(rendererIsPausedState()) renderer={\(rendererPictureInPictureDebugSnapshot())}"
         )
         if !isVLCPlayer, attemptMPVTransportBridgeFallbackIfNeeded(after: message) {
             return
         }
-        // Transient gateway errors from the stream host (user
-        // log 2027-01-02: "http: HTTP error 502 Bad Gateway" at
-        // 0.48s) get up to two bounded silent retries with
-        // backoff — including in Auto Mode, before handing back
-        // for the next stream — instead of a dead empty screen.
-        // Only after those are exhausted does the existing
-        // Auto Mode fallthrough / short Playback Failed card run.
-        if !isVLCPlayer, Self.isTransientGatewayFailure(message) {
+        // Classified recoverable failures (gateway, timeout,
+        // connection, TLS, demuxer, unknown, ...) get bounded
+        // silent retries with backoff — including in Auto Mode,
+        // before alternate-engine / next-stream fallthrough —
+        // instead of dead-ending on first failure (user:
+        // "sometimes playback fails", 2027-01-02).
+        if !isVLCPlayer, classification.retrySameStreamMax > 0 {
             let retryKey = playbackLaunchContext?.streamURL ?? initialURL?.absoluteString ?? message
-            if mpvGatewayStartupRetryKey != retryKey {
-                mpvGatewayStartupRetryKey = retryKey
-                mpvGatewayStartupRetryCount = 0
+            if mpvStartupRetryKey != retryKey {
+                mpvStartupRetryKey = retryKey
+                mpvStartupRetryCount = 0
             }
-            if mpvGatewayStartupRetryCount < 2 {
-                mpvGatewayStartupRetryCount += 1
+            if mpvStartupRetryCount < classification.retrySameStreamMax {
+                mpvStartupRetryCount += 1
                 playbackFailureHandled = true
                 playbackStartupWorkItem?.cancel()
-                let delay = mpvGatewayStartupRetryCount == 1 ? 1.5 : 4.0
-                Logger.shared.log("[PlayerVC.PlaybackStart] MPV gateway startup retry \(mpvGatewayStartupRetryCount)/2 after \(delay)s: \(message)", type: "MPV")
+                let delay = mpvStartupRetryCount == 1 ? 1.5 : 4.0
+                Logger.shared.log("[PlaybackFailure] engine=mpv retry \(mpvStartupRetryCount)/\(classification.retrySameStreamMax) after \(delay)s \(classification.diagnosticToken)", type: "PlaybackFailure")
                 restartRendererAndRetryPlayback(
                     afterLoadGeneration: playbackLoadGeneration,
                     delaySeconds: delay
                 )
-                return
-            }
-        }
-        if !isVLCPlayer,
-           (playbackLaunchContext?.autoMode != true || isCoordinatorEngineFallback),
-           shouldSilentlyRetryMPVStartup(after: message) {
-            let retryKey = playbackLaunchContext?.streamURL ?? initialURL?.absoluteString ?? message
-            if mpvSilentStartupRetryKey != retryKey {
-                mpvSilentStartupRetryKey = retryKey
-                playbackFailureHandled = true
-                playbackStartupWorkItem?.cancel()
-                Logger.shared.log("[PlayerVC.PlaybackStart] MPV silently retrying startup after first failure: \(message)", type: "MPV")
-                restartRendererAndRetryPlayback(afterLoadGeneration: playbackLoadGeneration)
                 return
             }
         }
@@ -5398,7 +5389,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             isSourceFailure: isSourceFailure
         )
 
-        if context.autoMode, isCoordinatorEngineFallback {
+        if context.autoMode, isCoordinatorEngineFallback, onPlaybackStartupFailure == nil {
             showCoordinatorFallbackFailureAlert(report)
         } else if context.autoMode, onPlaybackStartupFailure != nil {
             if isVLCPlayer {
@@ -5410,27 +5401,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         } else {
             showManualPlaybackFailureAlert(report)
         }
-    }
-
-    /// HTTP gateway/throttling failures from a stream host are
-    /// transient by nature: the same URL often answers seconds
-    /// later. Matched on the mpv/AVFoundation message text.
-    static func isTransientGatewayFailure(_ message: String) -> Bool {
-        let lower = message.lowercased()
-        return lower.contains("502") || lower.contains("bad gateway")
-            || lower.contains("503") || lower.contains("service unavailable")
-            || lower.contains("504") || lower.contains("gateway timeout")
-            || lower.contains("429") || lower.contains("too many requests")
-    }
-
-    private func shouldSilentlyRetryMPVStartup(after message: String) -> Bool {
-        let lower = message.lowercased()
-        return lower.contains("stayed idle")
-            || lower.contains("taking too long")
-            || lower.contains("failed to open")
-            || lower.contains("loading failed")
-            || lower.contains("unexpected tls packet")
-            || lower.contains("tls")
     }
 
     private func showManualPlaybackFailureAlert(_ report: PlaybackFailureReport) {
@@ -11854,7 +11824,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 return false
 #endif
             case .cloudStream:
-                // Bridge streams have no in-app refresh reference.
+                // Integrated CloudStream streams have no refresh reference yet.
                 return false
             }
         }()

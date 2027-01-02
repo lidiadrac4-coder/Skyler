@@ -1098,6 +1098,23 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var offscreenUnavailableSignature = ""
     private var thermalStepDownLogged = false
     private var thermalObserver: NSObjectProtocol?
+    /// Black-frame safety net (user repeat 2027-01-02: sound
+    /// perfect, picture black with upscalers on). Every layer
+    /// reported success while presenting black, so error-code
+    /// fallbacks could never fire. Per-stream ladder:
+    /// 0 = full pipeline, 1 = no neural shader,
+    /// 2 = no literal-4K offscreen (direct to panel),
+    /// 3 = cheap bilinear scalers. Reset on every load; the
+    /// user's upscaling settings are never modified.
+    private var blackFrameStepDownLevel = 0
+    private var blackFrameSampleCount = 0
+    private var blackFrameFirstSampleAt: TimeInterval = 0
+    private var blackFrameFirstSamplePosition: Double = 0
+    private var lastBlackFrameSampleAt: TimeInterval = 0
+    /// Set once a non-black frame is confirmed at the current
+    /// level; sampling then stops for this stream/level.
+    private var blackFrameConfirmedVisible = false
+    private var lastAppliedNeuralUpscaler: MPVNeuralUpscaler = .off
 
     weak var delegate: MPVNativeRendererDelegate?
 
@@ -1383,6 +1400,7 @@ final class MPVNativeRenderer: PlayerRenderer {
             installWakeupHandler()
             ensureAudioSessionActive()
             applyLegacyUpscaling()
+            logMPV("mpv version=\(getStringProperty(handle: handle, name: "mpv-version") ?? "unknown") vo=libmpv renderer=openGL-es")
             logMPV("start completed mode=openGL hwdec=videotoolbox-copy dr=no softwareFallback=no cachePauseWait=2s nativeScale=\(String(format: "%.2f", glView.contentScaleFactor))")
             scheduleRender()
         } catch {
@@ -1451,6 +1469,10 @@ final class MPVNativeRenderer: PlayerRenderer {
 
     func load(url: URL, with preset: PlayerPreset, headers: [String: String]? = nil) {
         hasLoggedFirstFrame = false
+        blackFrameStepDownLevel = 0
+        blackFrameSampleCount = 0
+        blackFrameConfirmedVisible = false
+        lastBlackFrameSampleAt = 0
         currentPreset = preset
         currentURL = url
         currentHeaders = headers
@@ -2308,6 +2330,12 @@ final class MPVNativeRenderer: PlayerRenderer {
                 // offscreen path only runs on a GLES3 context.
                 glBindFramebuffer(GLenum(0x8CA8), offscreen)
                 glBindFramebuffer(GLenum(0x8CA9), GLuint(drawableFramebuffer))
+                // mpv may leave scissor test / colour mask set
+                // from its own passes; a blit clipped by a stale
+                // scissor presents the cleared black drawable
+                // with no GL error. Reset before clear+blit.
+                glDisable(GLenum(GL_SCISSOR_TEST))
+                glColorMask(GLboolean(GL_TRUE), GLboolean(GL_TRUE), GLboolean(GL_TRUE), GLboolean(GL_TRUE))
                 glViewport(0, 0, GLsizei(drawableWidth), GLsizei(drawableHeight))
                 glClearColor(0, 0, 0, 1)
                 glClear(GLbitfield(0x4000))
@@ -2375,6 +2403,11 @@ final class MPVNativeRenderer: PlayerRenderer {
                 hasLoggedFirstFrame = true
                 logMPV("first foreground frame rendered glHidden=\(glView.isHidden) drawable=\(drawableWidth)x\(drawableHeight)")
             }
+            samplePresentedFrameForBlackness(
+                drawableFramebuffer: drawableFramebuffer,
+                drawableWidth: drawableWidth,
+                drawableHeight: drawableHeight
+            )
         } else {
             // Keep needsFrameAtFinalSize so a later burst retries
             // instead of leaving the recreated drawable black.
@@ -2407,6 +2440,79 @@ final class MPVNativeRenderer: PlayerRenderer {
             internal_format: lunaMPVFBOInternalFormat(for: glContext)
         )
         return renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
+    }
+
+    /// Black-frame safety net: sample the presented drawable
+    /// while audio/position advances. Sustained near-black
+    /// with the upscaling pipeline active steps the pipeline
+    /// down one level for this stream only (shader off, then
+    /// direct-to-panel, then cheap scalers) instead of leaving
+    /// a black picture with perfect sound. Caller has the GL
+    /// context current and a frame was just rendered.
+    private func samplePresentedFrameForBlackness(
+        drawableFramebuffer: GLint,
+        drawableWidth: Int,
+        drawableHeight: Int
+    ) {
+        guard !blackFrameConfirmedVisible, blackFrameStepDownLevel < 3,
+              !isPaused, cachedPosition > 0,
+              drawableWidth > 64, drawableHeight > 64,
+              lastAppliedNeuralUpscaler != .off
+                || lastOffscreenTargetSize != nil
+                || blackFrameStepDownLevel > 0 else { return }
+        let now = CACurrentMediaTime()
+        guard now - lastBlackFrameSampleAt >= 0.5 else { return }
+        lastBlackFrameSampleAt = now
+
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(drawableFramebuffer))
+        glDisable(GLenum(GL_SCISSOR_TEST))
+        // 8x5 grid over the middle 60% (letterbox bars excluded).
+        var maxChannel = 0
+        var sum = 0
+        var samples = 0
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        for row in 0..<5 {
+            for column in 0..<8 {
+                let x = Int(Double(drawableWidth) * (0.2 + 0.6 * Double(column) / 7.0))
+                let y = Int(Double(drawableHeight) * (0.2 + 0.6 * Double(row) / 4.0))
+                glReadPixels(GLint(x), GLint(y), 1, 1,
+                             GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), &pixel)
+                let brightest = max(Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+                maxChannel = max(maxChannel, brightest)
+                sum += brightest
+                samples += 1
+            }
+        }
+        guard samples > 0 else { return }
+        let mean = Double(sum) / Double(samples)
+        if maxChannel > 10 || mean > 4 {
+            blackFrameConfirmedVisible = true
+            blackFrameSampleCount = 0
+            return
+        }
+        if blackFrameSampleCount == 0 {
+            blackFrameFirstSampleAt = now
+            blackFrameFirstSamplePosition = cachedPosition
+        }
+        blackFrameSampleCount += 1
+        logMPV("black-frame sample count=\(blackFrameSampleCount) level=\(blackFrameStepDownLevel) max=\(maxChannel) mean=\(String(format: "%.1f", mean)) pos=\(String(format: "%.1f", cachedPosition))")
+        guard blackFrameSampleCount >= 4,
+              now - blackFrameFirstSampleAt >= 2.0,
+              cachedPosition - blackFrameFirstSamplePosition >= 1.5 else { return }
+        stepDownBlackFramePipeline(reason: "sustained-black")
+    }
+
+    private func stepDownBlackFramePipeline(reason: String) {
+        guard blackFrameStepDownLevel < 3 else { return }
+        blackFrameStepDownLevel += 1
+        blackFrameSampleCount = 0
+        blackFrameConfirmedVisible = false
+        lastActualRenderSize = .zero
+        lastLegacyUpscalingSignature = ""
+        logMPV("black-frame step-down level=\(blackFrameStepDownLevel) reason=\(reason) neural=\(lastAppliedNeuralUpscaler.rawValue)")
+        applyLegacyUpscaling()
+        needsFrameAtFinalSize = true
+        requestRenderBurst(reason: "black-frame-step-down", count: 3, interval: 0.06)
     }
 
     private func aspectFitSize(contentSize: CGSize, in container: CGSize) -> CGSize {
@@ -2445,6 +2551,7 @@ final class MPVNativeRenderer: PlayerRenderer {
         let mode = contentIsAnimation
             ? Settings.shared.mpvAnimeUpscalingMode
             : Settings.shared.mpvLiveUpscalingMode
+        guard blackFrameStepDownLevel < 2 else { return nil }
         guard mode == .upscaleTo4K, glContext?.api == .openGLES3 else { return nil }
         let thermal = ProcessInfo.processInfo.thermalState
         if thermal == .serious || thermal == .critical {
@@ -2684,7 +2791,14 @@ final class MPVNativeRenderer: PlayerRenderer {
             }
             logMPV("event end-file gen=\(loadGeneration) ready=\(isReadyToSeek) loading=\(isLoading) pos=\(String(format: "%.2f", cachedPosition)) dur=\(String(format: "%.2f", cachedDuration))")
             if !isReadyToSeek {
-                let message = lastPlaybackErrorMessage ?? "MPV ended before playback became ready"
+                var capturedMessage = lastPlaybackErrorMessage
+                if capturedMessage == nil,
+                   let end = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee,
+                   end.error < 0,
+                   let errorString = mpv_error_string(end.error) {
+                    capturedMessage = "MPV error \(end.error): \(String(cString: errorString))"
+                }
+                let message = capturedMessage ?? "MPV ended before playback became ready"
                 setLoading(false)
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
@@ -2720,14 +2834,37 @@ final class MPVNativeRenderer: PlayerRenderer {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
                     let lower = trimmed.lowercased()
+                    if component.hasPrefix("vo/gpu"),
+                       (lower.contains("shader") || lower.contains("compute")
+                        || lower.contains("components")),
+                       (lower.contains("fail") || lower.contains("error")
+                        || lower.contains("unsupported") || lower.contains("could not")) {
+                        // Shader compile/link failure: mpv presents
+                        // the unwritten hooked texture as black
+                        // while reporting success. Drop the shader
+                        // for this stream immediately.
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.isRunning, !self.isStopping,
+                                  self.blackFrameStepDownLevel == 0 else { return }
+                            self.stepDownBlackFramePipeline(reason: "shader-log")
+                        }
+                    }
                     if lower.contains("tls") {
                         lastPlaybackErrorMessage = trimmed
                     } else if lower.contains("http error")
                         || lower.contains("failed to open")
                         || lower.contains("error opening")
-                        || lower.contains("403")
-                        || lower.contains("404")
-                        || lower.contains("502") {
+                        || lower.contains("connection")
+                        || lower.contains("timed out")
+                        || lower.contains("timeout")
+                        || lower.contains("reset by peer")
+                        || lower.contains("unreachable")
+                        || lower.contains("recognize file")
+                        || lower.contains("no video")
+                        || lower.contains("no audio")
+                        || lower.contains("could not open codec")
+                        || lower.contains("decoder")
+                        || lower.contains("i/o error") {
                         if let existing = lastPlaybackErrorMessage, existing.lowercased().contains("tls") {
                             lastPlaybackErrorMessage = "\(existing) \(trimmed)"
                         } else {
@@ -3082,6 +3219,7 @@ final class MPVNativeRenderer: PlayerRenderer {
     }
 
     private func legacyNeuralUpscaler(mode: MPVUpscalingMode) -> MPVNeuralUpscaler {
+        if blackFrameStepDownLevel >= 1 { return .off }
         let size = currentVideoSize()
         if lastKnownOverlayIsHDR, size.height > 1080 { return .off }
         let thermal = ProcessInfo.processInfo.thermalState
@@ -3103,21 +3241,28 @@ final class MPVNativeRenderer: PlayerRenderer {
             : Settings.shared.mpvLiveUpscalingMode
         let size = currentVideoSize()
         let neural = legacyNeuralUpscaler(mode: mode)
-        let scalers = MPVScalerPolicy.inlineScalers(
+        var scalers = MPVScalerPolicy.inlineScalers(
             mode: mode,
             neuralActive: neural != .off,
             isPad: UIDevice.current.userInterfaceIdiom == .pad,
             isLowHeat: false,
             sourceHeight: Int(size.height.rounded())
         )
+        if blackFrameStepDownLevel >= 3 {
+            scalers = MPVScalerSelection(scale: "bilinear", cscale: "bilinear", dscale: "mitchell", deband: "no", qualityScaling: false)
+        }
         let thermal = ProcessInfo.processInfo.thermalState
         let enhancement = Settings.shared.mpvAdditionalUpscalingEnabled
             && scalers.qualityScaling
             && thermal != .serious && thermal != .critical
         let shaderPath = MPVUserShaderLibrary.shaderPath(for: neural)
-        let signature = "\(mode.rawValue)/\(contentIsAnimation)/\(scalers.scale)/\(scalers.cscale)/\(scalers.deband)/\(enhancement)/\(shaderPath ?? "none")/\(Int(size.width.rounded()))x\(Int(size.height.rounded()))/\(thermal.rawValue)"
+        let signature = "\(blackFrameStepDownLevel)/\(mode.rawValue)/\(contentIsAnimation)/\(scalers.scale)/\(scalers.cscale)/\(scalers.deband)/\(enhancement)/\(shaderPath ?? "none")/\(Int(size.width.rounded()))x\(Int(size.height.rounded()))/\(thermal.rawValue)"
         guard signature != lastLegacyUpscalingSignature else { return }
         lastLegacyUpscalingSignature = signature
+        lastAppliedNeuralUpscaler = neural
+        // Pipeline changed: re-prove the picture is visible.
+        blackFrameConfirmedVisible = false
+        blackFrameSampleCount = 0
         let quality = scalers.qualityScaling ? "yes" : "no"
         setProperty(name: "scale", value: scalers.scale)
         setProperty(name: "cscale", value: scalers.cscale)

@@ -643,6 +643,10 @@ final class AutoModeRetrySession: ObservableObject {
     private(set) var id = UUID()
     private(set) var targetToken: String?
     private(set) var attemptedSourceIds: Set<String> = []
+    /// Stream URLs that already failed this session, so Auto
+    /// Mode can try the next stream from the same source
+    /// instead of exhausting the source on its best stream.
+    private(set) var attemptedStreamURLs: Set<String> = []
     private(set) var retryCount = 0
     private(set) var lastFailureMessage: String?
 
@@ -650,6 +654,7 @@ final class AutoModeRetrySession: ObservableObject {
         id = UUID()
         self.targetToken = targetToken
         attemptedSourceIds.removeAll()
+        attemptedStreamURLs.removeAll()
         retryCount = 0
         lastFailureMessage = nil
     }
@@ -669,8 +674,14 @@ final class AutoModeRetrySession: ObservableObject {
 
     func recordPlaybackFailure(_ report: PlaybackFailureReport) {
         attemptedSourceIds.insert(report.context.sourceId)
+        attemptedStreamURLs.insert(report.context.streamURL)
         retryCount = max(retryCount, report.context.retryCount + 1)
         lastFailureMessage = "\(report.context.sourceName): \(report.message)"
+    }
+
+    /// Re-open a source that still has unattempted streams.
+    func reopenSource(sourceId: String) {
+        attemptedSourceIds.remove(sourceId)
     }
 
     func recordStatus(sourceName: String, message: String) {
@@ -1116,7 +1127,7 @@ struct ModulesSearchResultsSheet: View {
     @State private var showingNuvioPlayAlert = false
     @State private var showingNuvioPicker = false
 #endif
-    // CloudStream bridge results, keyed by plugin record id. Kept outside
+    // CloudStream integrated-engine results, keyed by plugin record id. Kept outside
     // the ResultItem/AutoMode machinery: manual search and playback only.
     @State private var cloudStreamResults: [String: [StreamOption]] = [:]
     @State private var cloudStreamSearching = false
@@ -5355,11 +5366,16 @@ struct ModulesSearchResultsSheet: View {
             viewModel.stremioSearchedAddons.insert(addon.id)
         }
 
-        let visibleStremioStreams = filteredStremioStreams(streams, addon: addon)
+        let attemptedURLs = activeAutoModeRetrySession?.attemptedStreamURLs ?? []
+        let unattemptedStreams = streams.filter { stream in
+            guard let url = stream.url else { return true }
+            return !attemptedURLs.contains(url)
+        }
+        let visibleStremioStreams = filteredStremioStreams(unattemptedStreams, addon: addon)
         if visibleStremioStreams.count == 1, activeRememberedSelection == nil {
             return visibleStremioStreams.first
         }
-        if let best = bestStremioStream(from: streams, addon: addon) {
+        if let best = bestStremioStream(from: unattemptedStreams, addon: addon) {
             return best
         } else if visibleStremioStreams.count > 1 {
             let fallbackReason = AutoModeQualityPreference.current.usesAutomaticSelection ? "no quality label" : "auto quality disabled"
@@ -5706,6 +5722,26 @@ struct ModulesSearchResultsSheet: View {
     @MainActor
     private func handlePlaybackStartupFailure(_ report: PlaybackFailureReport) {
         if shouldRetryNextAutoModeSource(autoModeLaunch: report.context.autoMode) {
+            // Within-source next stream: if the failed source
+            // still has streams that were never attempted,
+            // re-open it so selection picks the next-best one
+            // instead of exhausting the source on one failure.
+            activeAutoModeRetrySession?.recordPlaybackFailure(report)
+            let attemptedURLs = activeAutoModeRetrySession?.attemptedStreamURLs ?? [report.context.streamURL]
+            let hasUnattemptedStream = viewModel.stremioResults.values.contains { streams in
+                streams.contains { stream in
+                    guard let url = stream.url, !url.isEmpty else { return false }
+                    return !attemptedURLs.contains(url)
+                }
+            }
+            if hasUnattemptedStream, report.context.sourceId.hasPrefix("stremio:") {
+                autoModeAttemptedSourceIds.remove(report.context.sourceId)
+                activeAutoModeRetrySession?.reopenSource(sourceId: report.context.sourceId)
+                Logger.shared.log(
+                    "[PlaybackFailure] autoMode reopening source=\(report.context.sourceName) for next unattempted stream",
+                    type: "PlaybackFailure"
+                )
+            }
             retryNextAutoModeSource(sourceName: report.context.sourceName, message: report.message)
             return
         }
@@ -7677,7 +7713,7 @@ struct ModulesSearchResultsSheet: View {
     }
 
 
-    // MARK: - CloudStream (bridge)
+    // MARK: - CloudStream (integrated)
 
     @ViewBuilder
     private var cloudStreamSection: some View {
@@ -7824,7 +7860,7 @@ struct ModulesSearchResultsSheet: View {
         }
         guard let streamURL = URL(string: option.url),
               CloudStreamManager.isPlayableHTTPURL(option.url) else {
-            viewModel.streamError = "The CloudStream bridge returned a stream URL Pandora could not read."
+            viewModel.streamError = "CloudStream returned a stream URL Pandora could not read."
             viewModel.showingStreamError = true
             return
         }

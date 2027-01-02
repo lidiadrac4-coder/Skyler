@@ -249,10 +249,11 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private var unintendedPauseResumeWorkItem: DispatchWorkItem?
     private var lastTransportInteractionAt: Date?
     private var playbackFailureHandled = false
-    /// Bounded gateway-error (502/503/504/429) startup retries
-    /// per stream, before Auto Mode fallthrough / failure card.
-    private var gatewayStartupRetryKey: String?
-    private var gatewayStartupRetryCount = 0
+    /// Bounded classified startup retries per stream
+    /// (PlaybackFailureClassifier), before alternate-engine /
+    /// Auto Mode fallthrough / failure card.
+    private var classifiedStartupRetryKey: String?
+    private var classifiedStartupRetryCount = 0
     private var slowProbeCount = 0
     private var playbackLoadGeneration = 0
     private var startupLastObservedTime: Double?
@@ -1713,8 +1714,8 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
               !hasFinalizedPlaybackSession,
               !isHandingOffPlaybackEngine else { return }
         playbackDidStart = true
-        gatewayStartupRetryKey = nil
-        gatewayStartupRetryCount = 0
+        classifiedStartupRetryKey = nil
+        classifiedStartupRetryCount = 0
         Logger.shared.breadcrumb("NormalPlayer playback confirmed")
         PlaybackCoordinator.shared.notePlaybackConfirmed(engine: .avPlayer)
         startupWorkItem?.cancel()
@@ -1778,25 +1779,28 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
               !hasFinalizedPlaybackSession,
               !isHandingOffPlaybackEngine,
               let context = effectiveFailureContext() else { return }
-        // Transient gateway errors from the stream host (502
-        // Bad Gateway and friends) get up to two bounded silent
+        // Classified recoverable failures get bounded silent
         // retries with backoff — including in Auto Mode, before
-        // handing back for the next stream — instead of a dead
-        // empty screen. Exhausted retries fall through to the
-        // existing Auto Mode / Playback Failed card paths.
-        if PlayerViewController.isTransientGatewayFailure(message) {
+        // alternate-engine / next-stream fallthrough — instead
+        // of dead-ending on first failure (2027-01-02).
+        let classification = PlaybackFailureClassifier.classify(message: message)
+        Logger.shared.log(
+            "[PlaybackFailure] engine=avplayer \(classification.diagnosticToken) sourceFailure=\(isSourceFailure) autoMode=\(context.autoMode) attempt=\(classifiedStartupRetryCount)",
+            type: "PlaybackFailure"
+        )
+        if classification.retrySameStreamMax > 0 {
             let retryKey = context.streamURL
-            if gatewayStartupRetryKey != retryKey {
-                gatewayStartupRetryKey = retryKey
-                gatewayStartupRetryCount = 0
+            if classifiedStartupRetryKey != retryKey {
+                classifiedStartupRetryKey = retryKey
+                classifiedStartupRetryCount = 0
             }
-            if gatewayStartupRetryCount < 2 {
-                gatewayStartupRetryCount += 1
+            if classifiedStartupRetryCount < classification.retrySameStreamMax {
+                classifiedStartupRetryCount += 1
                 startupWorkItem?.cancel()
-                let delay = gatewayStartupRetryCount == 1 ? 1.5 : 4.0
+                let delay = classifiedStartupRetryCount == 1 ? 1.5 : 4.0
                 Logger.shared.log(
-                    "NormalPlayer gateway startup retry \(gatewayStartupRetryCount)/2 after \(delay)s: \(message)",
-                    type: "Player"
+                    "[PlaybackFailure] engine=avplayer retry \(classifiedStartupRetryCount)/\(classification.retrySameStreamMax) after \(delay)s \(classification.diagnosticToken)",
+                    type: "PlaybackFailure"
                 )
                 let generation = playbackLoadGeneration
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -1841,7 +1845,7 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
             )
         }
 
-        if context.autoMode, isCoordinatorEngineFallback {
+        if context.autoMode, isCoordinatorEngineFallback, onPlaybackStartupFailure == nil {
             showCoordinatorFallbackFailureAlert(report)
         } else if context.autoMode, onPlaybackStartupFailure != nil {
             dismissAndReportPlaybackFailure(report)
@@ -2159,6 +2163,23 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
         guard committedSourceSelectionID == nil else { return }
         guard playbackDidStart else {
             handlePlaybackStartupFailure(message, isSourceFailure: true)
+            return
+        }
+        let classification = PlaybackFailureClassifier.classify(message: message)
+        Logger.shared.log(
+            "[PlaybackFailure] engine=avplayer runtime \(classification.diagnosticToken)",
+            type: "PlaybackFailure"
+        )
+        // Auto Mode: hand back for the next stream/source
+        // instead of dead-ending on the card mid-playback.
+        if let context = effectiveFailureContext(), context.autoMode,
+           onPlaybackStartupFailure != nil {
+            let report = PlaybackFailureReport(
+                context: context, message: message, isSourceFailure: true
+            )
+            persistCurrentProgressForAccountBoundary()
+            ProgressManager.shared.flushPendingSave()
+            dismissAndReportPlaybackFailure(report)
             return
         }
         // Runtime failure after playback started: same short card.
