@@ -23,6 +23,8 @@ struct CloudstreamExtensionDescriptor: Decodable, Identifiable, Hashable {
     let name: String
     let internalName: String
     let version: String
+    let status: Int?
+    let fileHash: String?
     let authors: [String]?
     let description: String?
     let language: String?
@@ -33,14 +35,22 @@ struct CloudstreamExtensionDescriptor: Decodable, Identifiable, Hashable {
     var id: String { internalName }
 
     enum CodingKeys: String, CodingKey {
-        case name, internalName, version, authors, description, language, iconUrl, url, tvTypes
+        case name, internalName, version, status, fileHash, authors, description, language, iconUrl, url, tvTypes
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name)
         internalName = try c.decode(String.self, forKey: .internalName)
-        version = try c.decodeIfPresent(String.self, forKey: .version) ?? "Unknown"
+        if let textVersion = try? c.decode(String.self, forKey: .version) {
+            version = textVersion
+        } else if let numericVersion = try? c.decode(Int.self, forKey: .version) {
+            version = String(numericVersion)
+        } else {
+            version = "Unknown"
+        }
+        status = try c.decodeIfPresent(Int.self, forKey: .status)
+        fileHash = try c.decodeIfPresent(String.self, forKey: .fileHash)
         authors = try c.decodeIfPresent([String].self, forKey: .authors)
         description = try c.decodeIfPresent(String.self, forKey: .description)
         language = try c.decodeIfPresent(String.self, forKey: .language)
@@ -295,6 +305,11 @@ struct CloudstreamExtensionManagerView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(3)
+                                    if let status = item.status, status != 1 {
+                                        Text(status == 0 ? "Disabled by repository" : "Repository status: \(status)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.orange)
+                                    }
                                     HStack {
                                         if let language = item.language { Text(language) }
                                         if let types = item.tvTypes, !types.isEmpty { Text(types.joined(separator: " · ")) }
