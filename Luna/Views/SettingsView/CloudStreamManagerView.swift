@@ -1,19 +1,18 @@
 import SwiftUI
 
-/// CloudStream plugins: repository import, plugin enable/disable, and the
-/// bridge that actually runs the plugins. .cs3 plugins are Android
-/// bytecode and cannot execute on iOS, so plugin status is labelled
-/// honestly: without a bridge an enabled plugin shows "Bridge Required"
-/// and contributes no streams. See Luna/JSLoader/CloudStream/BRIDGE.md.
+/// CloudStream plugins: repository import and plugin
+/// enable/disable. The engine is integrated in the app — no
+/// bridge, no configuration. Supported plugins show
+/// "Integrated"; unsupported plugins show "Not Supported Yet"
+/// and contribute no streams. See
+/// Luna/JSLoader/CloudStream/BRIDGE.md.
 struct CloudStreamManagerView: View {
     @Environment(\.presentationMode) private var presentationMode
     @StateObject private var manager = CloudStreamManager.shared
     @StateObject private var profileManager = ProfileManager.shared
 
     @State private var repositoryURL = ""
-    @State private var bridgeURL = ""
     @State private var isImporting = false
-    @State private var isCheckingBridge = false
     @State private var alertMessage: String?
     @State private var pendingRemoval: CloudStreamRepositoryRecord?
 
@@ -26,7 +25,6 @@ struct CloudStreamManagerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     LunaScrollingPageHeading("CloudStream Plugins")
-                    bridgeSection
                     addRepositorySection
                     if manager.repositories.isEmpty {
                         emptySection
@@ -85,63 +83,9 @@ struct CloudStreamManagerView: View {
             }
             .onAppear {
                 manager.load()
-                bridgeURL = manager.bridgeURLString
             }
         }
         .providerNavigationStyle()
-    }
-
-    private var bridgeStatusValue: String {
-        if !manager.bridgeConfigured { return "Not Configured" }
-        if let names = manager.bridgePluginNames {
-            return "Connected · \(names.count) Plugins"
-        }
-        return "Configured"
-    }
-
-    private var bridgeSection: some View {
-        GlassSection(header: "Bridge") {
-            VStack(spacing: 0) {
-                GlassDetailRow(
-                    icon: "antenna.radiowaves.left.and.right",
-                    iconColor: KitsuneVisualTheme.kitsune.accent,
-                    title: "Status",
-                    subtitle: bridgeStatusValue
-                ) {
-                    EmptyView()
-                }
-
-                GlassDivider(leadingInset: 18)
-
-                TextField("Bridge URL", text: $bridgeURL)
-                    .providerURLInput()
-                    .providerUncapitalizedInput()
-                    .autocorrectionDisabled()
-                    .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .gold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-
-                GlassDivider(leadingInset: 18)
-
-                Button {
-                    saveAndCheckBridge()
-                } label: {
-                    GlassDetailRow(
-                        icon: "checkmark.circle.fill",
-                        iconColor: .green,
-                        title: "Save and Test Bridge"
-                    ) {
-                        if isCheckingBridge {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .tint(.white.opacity(0.6))
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(!canAdminister || isCheckingBridge)
-            }
-        }
     }
 
     private var addRepositorySection: some View {
@@ -241,9 +185,7 @@ struct CloudStreamManagerView: View {
         if plugin.version > 0 { parts.append("v\(plugin.version)") }
         if let language = plugin.language, !language.isEmpty { parts.append(language) }
         if let status = plugin.statusLabel { parts.append(status) }
-        if plugin.isEnabled {
-            parts.append(manager.bridgeConfigured ? "Bridge" : "Bridge Required")
-        }
+        parts.append(manager.isSupported(plugin) ? "Integrated" : "Not Supported Yet")
         return parts.joined(separator: " · ")
     }
 
@@ -262,19 +204,4 @@ struct CloudStreamManagerView: View {
         }
     }
 
-    private func saveAndCheckBridge() {
-        manager.setBridgeURLString(bridgeURL)
-        guard manager.bridgeConfigured else {
-            alertMessage = "Enter the bridge URL first."
-            return
-        }
-        isCheckingBridge = true
-        Task { @MainActor in
-            defer { isCheckingBridge = false }
-            let ok = await manager.checkBridge()
-            alertMessage = ok
-                ? "Bridge connected."
-                : "The bridge did not answer. Check the URL and that the bridge is running."
-        }
-    }
 }

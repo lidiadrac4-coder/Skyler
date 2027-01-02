@@ -660,16 +660,16 @@ struct MediaDetailContentView: View {
     /// Inset hero-card metrics (model video): the banner is a
     /// rounded-rectangle card with a thin light lining, inset from
     /// the screen edges — never flush-top with a colour bleed.
+    // Observatory Ledger redesign (user 2027-01-02, again):
+    // full-bleed sharp hero flush to the top with a straight
+    // gold rule at its base — no arch, no inset card, no
+    // reliquary. tvOS keeps a margin for overscan/focus.
     private var heroCardHorizontalInset: CGFloat {
-        if isTvOS { return 60 }
-        if usesLandscapeDetailComposition { return 48 }
-        return usesWideDetailLayout ? 32 : 14
+        isTvOS ? 60 : 0
     }
 
     private var heroCardTopInset: CGFloat {
-        if isTvOS { return 48 }
-        if usesLandscapeDetailComposition { return 18 }
-        return usesWideDetailLayout ? 40 : 54
+        isTvOS ? 48 : 0
     }
 
     private var heroCardHeight: CGFloat {
@@ -679,7 +679,7 @@ struct MediaDetailContentView: View {
         if usesLandscapeDetailComposition {
             return min(aspectHeight, max(detailViewportHeight * 0.66, 220))
         }
-        return min(aspectHeight, usesWideDetailLayout ? 520 : 300)
+        return min(aspectHeight * 1.18, usesWideDetailLayout ? 560 : 360)
     }
 
     @ViewBuilder
@@ -698,61 +698,53 @@ struct MediaDetailContentView: View {
         .accessibilityHidden(true)
     }
 
-    /// One Pandora detail section: the exact Anime Filters
-    /// surface. GlassCardGroup is the same component the perfect
-    /// Anime Filters section renders through (indigo tint
-    /// 0.07/0.08/0.20 at 0.38, continuous radius 24, real liquid
-    /// glass, single continuous gold lining surrounding the whole
-    /// section, black 0.22 shadow radius 12 offset y 7); the
-    /// header/divider metrics copy GlassSection (header padding
-    /// horizontal 18 / top 16 / bottom 10, 0.6pt lining-gradient
-    /// divider at 0.55 opacity inset 18, outer horizontal 14),
-    /// scaled up to detail heading size with a diamond marker.
+    /// One Observatory Ledger chapter: open on the sharp
+    /// Pandora backdrop, ghost chapter numeral in a left rail,
+    /// italic serif title, hairline to the trailing edge. No
+    /// glass box, no reliquary (complete redesign, 2027-01-02).
+    /// Settings sections are untouched; this is detail-only.
     private func pandoraDetailSection<Content: View>(
         title: String,
         isLoading: Bool = false,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        GlassCardGroup {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(systemName: "diamond.fill")
-                        .font(.system(size: 7))
-                        .foregroundColor(kitsuneGold)
-                        .accessibilityHidden(true)
-                    Text(title.uppercased())
-                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 30 : 20))
-                        .fontWeight(.bold)
-                        .tracking(3.2)
-                        .foregroundColor(kitsuneGold)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                    if isLoading {
-                        LunaLoadingIndicator()
-                            .scaleEffect(0.75)
-                    }
-                    // Reliquary header: hairline runs from the
-                    // title to the section's inner lining.
-                    Rectangle()
-                        .fill(LunaGlassLining.gold.gradient.opacity(0.45))
-                        .frame(height: 0.6)
-                        .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 16)
-                .padding(.bottom, 10)
-
-                Rectangle()
-                    .fill(LunaGlassLining.gold.gradient.opacity(0.55))
-                    .frame(height: 0.6)
-                    .padding(.horizontal, 18)
-
-                content()
-                    .padding(.vertical, 14)
+        let numeral: String = {
+            switch title {
+            case "Stills": return "III"
+            case "Trailers": return "IV"
+            case "Cast & Characters": return "V"
+            case "Details": return "VII"
+            default: return "VI"
             }
+        }()
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(numeral)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 54 : 40))
+                    .foregroundColor(kitsuneGold.opacity(0.28))
+                    .frame(width: isTvOS ? 64 : 44, alignment: .leading)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 38 : 26))
+                    .italic()
+                    .foregroundColor(kitsuneCream)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                if isLoading {
+                    LunaLoadingIndicator()
+                        .scaleEffect(0.75)
+                }
+                Rectangle()
+                    .fill(LunaGlassLining.gold.gradient.opacity(0.45))
+                    .frame(height: 0.6)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 6)
+
+            content()
+                .padding(.vertical, 10)
         }
-        .pandoraReliquaryLining()
-        .padding(.horizontal, 14)
         .environment(\.lunaGlassLining, .gold)
     }
 
@@ -1097,7 +1089,7 @@ struct MediaDetailContentView: View {
     /// as do the similar-titles and cast settings/data gates.
     private var modelOrderedBodyElements: [MediaDetailElement] {
         let modelOrder: [MediaDetailElement] = [
-            .episodes, .stills, .trailers, .cast, .similarTitles
+            .episodes, .stills, .trailers, .cast, .similarTitles, .details
         ]
         return modelOrder.filter { element in
             guard visibleMediaDetailElements.contains(element) else { return false }
@@ -1906,7 +1898,7 @@ struct MediaDetailContentView: View {
             .padding(.vertical, 10)
             .background {
                 LunaPandoraGlassSurface(
-                    shape: Capsule(style: .continuous),
+                    shape: RoundedRectangle(cornerRadius: 6, style: .continuous),
                     tint: pandoraDarkGlassTint,
                     lining: .gold,
                     interactive: true
@@ -2271,10 +2263,10 @@ struct MediaDetailContentView: View {
             .frame(minWidth: 146, minHeight: 40)
             .foregroundStyle(Color(red: 0.10, green: 0.07, blue: 0.02))
             .background {
-                Capsule(style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(pandoraGoldGradient)
                     .overlay {
-                        Capsule(style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
                     }
             }
@@ -2702,7 +2694,7 @@ struct MediaDetailContentView: View {
         VStack(spacing: 0) {
             heroBackdrop
             headerSection
-                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .top)
     }
@@ -2755,51 +2747,13 @@ struct MediaDetailContentView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: heroCardHeight)
-        // Complete detail redesign (user, 2027-01-02): the hero
-        // is a gothic-arch reliquary frame — tall arched top
-        // corners, squared-off base, continuous gold lining with
-        // an inner hairline and a crown diamond on the rim. The
-        // artwork itself stays sharp Full/Ultra HD, no fade, no
-        // bleed, no logo overlay.
-        .clipShape(UnevenRoundedRectangle(
-            topLeadingRadius: 72,
-            bottomLeadingRadius: 24,
-            bottomTrailingRadius: 24,
-            topTrailingRadius: 72,
-            style: .continuous
-        ))
-        .overlay {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 72,
-                bottomLeadingRadius: 24,
-                bottomTrailingRadius: 24,
-                topTrailingRadius: 72,
-                style: .continuous
-            )
-            .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
-        }
-        .overlay {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 66,
-                bottomLeadingRadius: 18,
-                bottomTrailingRadius: 18,
-                topTrailingRadius: 66,
-                style: .continuous
-            )
-            .strokeBorder(LunaGlassLining.gold.gradient.opacity(0.38), lineWidth: 0.6)
-            .padding(6)
-            .allowsHitTesting(false)
-        }
-        .overlay(alignment: .top) {
-            Image(systemName: "diamond.fill")
-                .font(.system(size: 9))
-                .foregroundColor(kitsuneGold)
-                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
-                .offset(y: -5)
+        .clipped()
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(LunaGlassLining.gold.gradient)
+                .frame(height: 0.9)
                 .allowsHitTesting(false)
-                .accessibilityHidden(true)
         }
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 7)
         .padding(.horizontal, heroCardHorizontalInset)
         .padding(.top, heroCardTopInset)
     }
@@ -2825,14 +2779,14 @@ struct MediaDetailContentView: View {
                 kitsuneOrnamentDivider
                     .frame(maxWidth: .infinity)
                     .padding(.top, 10)
-                Spacer(minLength: 28)
+                Spacer(minLength: 40)
             }
             .frame(maxWidth: usesLandscapeDetailComposition ? wideDetailContentMaxWidth : (usesWideDetailLayout ? 900 : .infinity))
             .background(
                 detailContentBackground
             )
             .padding(.top, max(18, designMetrics.sectionSpacing * 0.45))
-            .padding(.bottom, 28)
+            .padding(.bottom, 40)
         }
 
     }
@@ -3100,8 +3054,7 @@ struct MediaDetailContentView: View {
         // The former hero actions/synopsis position offsets and
         // landscape content offset no longer move this stack —
         // the model layout wins over those settings.
-        VStack(alignment: .center, spacing: isTvOS ? 22 : (usesWideDetailLayout ? 15 : 12)) {
-            kitsuneOrnamentDivider
+        VStack(alignment: .leading, spacing: isTvOS ? 22 : (usesWideDetailLayout ? 15 : 12)) {
             pandoraTitleMetadataSection
             if shouldShowHeroDetails {
                 pandoraTaglineSection
@@ -3127,54 +3080,41 @@ struct MediaDetailContentView: View {
             maxWidth: usesLandscapeDetailComposition
                 ? wideDetailContentMaxWidth
                 : (usesWideDetailLayout ? 760 : .infinity),
-            alignment: .center
+            alignment: .leading
         )
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.top, isTvOS ? 36 : 22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, isTvOS ? 60 : 20)
+        .padding(.top, isTvOS ? 36 : 20)
         .padding(.bottom, isTvOS ? 36 : 14)
     }
 
-    /// Letterspaced gold serif genre chips in dark glass capsules.
+    /// Genre line: plain tracked gold serif text, left-aligned
+    /// (Observatory Ledger; no glass capsules).
     @ViewBuilder
     private var pandoraGenreChips: some View {
-        HStack(spacing: 8) {
-            ForEach(Array(detailGenres.prefix(4)), id: \.id) { genre in
-                Text(genre.name.uppercased())
-                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 20 : 12))
-                    .tracking(1.6)
-                    .foregroundColor(kitsuneGold)
-                    .lineLimit(1)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    // Single gold lining from the glass surface
-                    // itself; no second stroke overlay.
-                    .lunaLiquidGlass(
-                        in: Capsule(),
-                        tint: pandoraDarkGlassTint,
-                        interactive: false,
-                        realGlass: true
-                    )
-            }
-        }
-        .minimumScaleFactor(0.68)
-        .padding(.horizontal, 14)
+        Text(detailGenres.prefix(4).map { $0.name.uppercased() }.joined(separator: "  \u{00B7}  "))
+            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 20 : 12))
+            .tracking(2.4)
+            .foregroundColor(kitsuneGold)
+            .lineLimit(1)
+            .minimumScaleFactor(0.68)
     }
 
-    /// Italic serif tagline quote between ornament dividers;
-    /// real TMDB tagline only, hidden when absent.
+    /// Tagline as a left gold-rule pull-quote; real TMDB
+    /// tagline only, hidden when absent.
     @ViewBuilder
     private var pandoraTaglineSection: some View {
         if let tagline = detailTagline {
-            VStack(spacing: 8) {
-                kitsuneOrnamentDivider
-                Text("\u{201C}\(tagline)\u{201D}")
+            HStack(alignment: .top, spacing: 12) {
+                Rectangle()
+                    .fill(LunaGlassLining.gold.gradient)
+                    .frame(width: 2)
+                Text(tagline)
                     .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 28 : 16))
                     .italic()
                     .foregroundColor(kitsuneCream.opacity(0.94))
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, isTvOS ? 80 : 32)
-                kitsuneOrnamentDivider
             }
             .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
         }
@@ -3196,57 +3136,42 @@ struct MediaDetailContentView: View {
             .components(separatedBy: ": ")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        VStack(spacing: 4) {
-            Text((parts.first ?? searchResult.displayTitle).uppercased())
-                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 72 : (usesWideDetailLayout ? 46 : 38)))
+        VStack(alignment: .leading, spacing: 4) {
+            Text(parts.first ?? searchResult.displayTitle)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 72 : (usesWideDetailLayout ? 48 : 40)))
                 .fontWeight(.bold)
-                .tracking(2.2)
-                .foregroundStyle(pandoraGoldGradient)
+                .foregroundColor(kitsuneCream)
                 .lineLimit(3)
                 .minimumScaleFactor(0.62)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
                 .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
             if parts.count > 1 {
-                Text(parts.dropFirst().joined(separator: ": ").uppercased())
-                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 34 : (usesWideDetailLayout ? 24 : 19)))
-                    .tracking(4.5)
-                    .foregroundColor(kitsuneCream)
+                Text(parts.dropFirst().joined(separator: ": "))
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 34 : (usesWideDetailLayout ? 26 : 20)))
+                    .italic()
+                    .foregroundStyle(pandoraGoldGradient)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(searchResult.displayTitle)
     }
 
-    /// The title and its metadata share one Anime Filters glass
-    /// surface: GlassCardGroup itself (indigo tint, radius 24,
-    /// real liquid glass, single continuous gold lining
-    /// surrounding the panel — no second stroke overlay).
+    /// Title + metadata open on the backdrop, left-aligned
+    /// editorial block (Observatory Ledger; no glass box).
     @ViewBuilder
     private var pandoraTitleMetadataSection: some View {
-        GlassCardGroup {
-            VStack(spacing: isTvOS ? 14 : 8) {
-                titleText
-                    .padding(.horizontal, isTvOS ? 46 : 14)
-                if shouldShowHeroDetails {
-                    Rectangle()
-                        .fill(LunaGlassLining.gold.gradient.opacity(0.55))
-                        .frame(height: 0.6)
-                        .padding(.horizontal, 18)
-                    pandoraMetadataSection
-                }
+        VStack(alignment: .leading, spacing: isTvOS ? 14 : 8) {
+            titleText
+            if shouldShowHeroDetails {
+                pandoraMetadataSection
             }
-            .padding(.horizontal, isTvOS ? 34 : 18)
-            .padding(.vertical, isTvOS ? 20 : 15)
-            .frame(maxWidth: .infinity)
         }
-        .pandoraReliquaryLining()
-        .padding(.horizontal, 14)
-        .environment(\.lunaGlassLining, .gold)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Diamond-separated letterspaced cream serif metadata (real
@@ -3256,7 +3181,7 @@ struct MediaDetailContentView: View {
     /// The tagline quote follows in `pandoraTaglineSection`.
     @ViewBuilder
     private var pandoraMetadataSection: some View {
-        VStack(spacing: isTvOS ? 14 : 8) {
+        VStack(alignment: .leading, spacing: isTvOS ? 14 : 8) {
             pandoraDiamondLine(pandoraYearRatingValues)
             if !detailGenres.isEmpty {
                 pandoraDiamondLine(detailGenres.prefix(4).map { $0.name.uppercased() })
@@ -3267,12 +3192,11 @@ struct MediaDetailContentView: View {
                     .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 22 : 13))
                     .tracking(1.2)
                     .foregroundColor(kitsuneCream.opacity(0.82))
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, isTvOS ? 60 : 24)
             }
         }
-        .padding(.horizontal, isTvOS ? 8 : 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
 #if !os(tvOS)
         .onTapGesture {
@@ -3290,8 +3214,8 @@ struct MediaDetailContentView: View {
                 HStack(spacing: 10) {
                     ForEach(Array(values.enumerated()), id: \.offset) { index, value in
                         if index > 0 {
-                            Image(systemName: "diamond.fill")
-                                .font(.system(size: 6))
+                            Text("/")
+                                .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 26 : 15))
                                 .foregroundColor(kitsuneGold)
                         }
                         Text(value)
@@ -3302,7 +3226,6 @@ struct MediaDetailContentView: View {
                     }
                 }
                 .minimumScaleFactor(0.68)
-                .padding(.horizontal, isTvOS ? 60 : 20)
             }
         }
     }
@@ -3315,8 +3238,8 @@ struct MediaDetailContentView: View {
             HStack(spacing: 10) {
                 ForEach(Array(pandoraCountValues.enumerated()), id: \.offset) { index, value in
                     if index > 0 {
-                        Image(systemName: "diamond.fill")
-                            .font(.system(size: 6))
+                        Text("/")
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 26 : 15))
                             .foregroundColor(kitsuneGold)
                     }
                     Text(value)
@@ -3327,8 +3250,8 @@ struct MediaDetailContentView: View {
                 }
                 if let realAge {
                     if !pandoraCountValues.isEmpty {
-                        Image(systemName: "diamond.fill")
-                            .font(.system(size: 6))
+                        Text("/")
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 26 : 15))
                             .foregroundColor(kitsuneGold)
                     }
                     Text(realAge)
@@ -3344,7 +3267,6 @@ struct MediaDetailContentView: View {
                 }
             }
             .minimumScaleFactor(0.68)
-            .padding(.horizontal, isTvOS ? 60 : 20)
         }
     }
 
@@ -3735,73 +3657,62 @@ struct MediaDetailContentView: View {
     private var pandoraOverviewCard: some View {
         if let overviewText = currentOverviewText {
             let canExpand = overviewText.count > 150
-            GlassCardGroup {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(systemName: "diamond.fill")
-                        .font(.system(size: 7))
-                        .foregroundColor(kitsuneGold)
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text("I")
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 54 : 40))
+                        .foregroundColor(kitsuneGold.opacity(0.28))
+                        .frame(width: isTvOS ? 64 : 44, alignment: .leading)
                         .accessibilityHidden(true)
-                    Text("OVERVIEW")
-                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 30 : 20))
-                        .fontWeight(.bold)
-                        .tracking(3.2)
-                        .foregroundColor(kitsuneGold)
-                    Spacer(minLength: 0)
+                    Text("Overview")
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 38 : 26))
+                        .italic()
+                        .foregroundColor(kitsuneCream)
+                    Rectangle()
+                        .fill(LunaGlassLining.gold.gradient.opacity(0.45))
+                        .frame(height: 0.6)
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 16)
-                .padding(.bottom, 10)
+                .padding(.bottom, 6)
 
-                Rectangle()
-                    .fill(LunaGlassLining.gold.gradient.opacity(0.55))
-                    .frame(height: 0.6)
-                    .padding(.horizontal, 18)
-
-            VStack(spacing: isTvOS ? 22 : 14) {
-                Text(overviewText)
-                    .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 29 : (usesWideDetailLayout ? 19 : 17)))
-                    .foregroundColor(kitsuneCream.opacity(0.95))
-                    .lineSpacing(4)
-                    .lineLimit(showFullSynopsis ? nil : 4)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if canExpand {
+                VStack(alignment: .leading, spacing: isTvOS ? 22 : 14) {
+                    Text(overviewText)
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 29 : (usesWideDetailLayout ? 19 : 17)))
+                        .foregroundColor(kitsuneCream.opacity(0.95))
+                        .lineSpacing(4)
+                        .lineLimit(showFullSynopsis ? nil : 4)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if canExpand {
 #if os(tvOS)
-                    tvSynopsisToggleButton
+                        tvSynopsisToggleButton
 #else
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.28)) {
-                            showFullSynopsis.toggle()
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                showFullSynopsis.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(showFullSynopsis ? "Read less" : "Read more")
+                                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
+                                    .italic()
+                                    .underline()
+                                Image(systemName: showFullSynopsis ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundColor(kitsuneGold)
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(showFullSynopsis ? "READ LESS" : "READ MORE")
-                                .font(KitsuneVisualTheme.kitsune.headingFont(size: 12))
-                                .tracking(2.2)
-                            Image(systemName: showFullSynopsis ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                        .foregroundColor(kitsuneGold)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .lunaLiquidGlass(in: Capsule(), tint: pandoraDarkGlassTint, interactive: true)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(showFullSynopsis ? "Read less" : "Read more")
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showFullSynopsis ? "Read less" : "Read more")
 #endif
+                    }
                 }
+                .padding(.leading, isTvOS ? 78 : 58)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 14)
-            .padding(.bottom, isTvOS ? 24 : 18)
-            .frame(maxWidth: .infinity)
-            }
-            }
-            .pandoraReliquaryLining()
-            .padding(.horizontal, isTvOS ? 60 : 14)
-            .environment(\.lunaGlassLining, .gold)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -3870,16 +3781,19 @@ struct MediaDetailContentView: View {
                         .tracking(3.0)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: isTvOS ? 22 : 14, weight: .bold))
                 }
                 .foregroundColor(Color(red: 0.10, green: 0.07, blue: 0.02))
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity)
                 .frame(height: isTvOS ? 80 : (usesWideDetailLayout ? 60 : 58))
                 .background {
-                    Capsule(style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(pandoraGoldGradient)
                         .overlay {
-                            Capsule(style: .continuous)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(LinearGradient(
                                     colors: [Color.white.opacity(0.35), Color.clear, Color.black.opacity(0.18)],
                                     startPoint: .top,
@@ -3887,7 +3801,7 @@ struct MediaDetailContentView: View {
                                 ))
                         }
                         .overlay {
-                            Capsule(style: .continuous)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
                         }
                 }
@@ -3911,8 +3825,6 @@ struct MediaDetailContentView: View {
 #endif
 
         }
-        .padding(.horizontal, isTvOS ? 120 : 14)
-
 #if os(tvOS)
         .frame(maxWidth: 900)
 #endif
@@ -3949,12 +3861,23 @@ struct MediaDetailContentView: View {
     private var detailUtilityActionsSection: some View {
         detailUtilityActionsRow
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
+            .background {
+                LunaLiquidGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: 6, style: .continuous),
+                    tint: pandoraDarkGlassTint,
+                    interactive: false
+                )
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(LunaGlassLining.gold.gradient.opacity(0.65), lineWidth: 0.8)
+                    .allowsHitTesting(false)
+            }
     }
 
     @ViewBuilder
     private var detailUtilityActionsRow: some View {
-            HStack(spacing: isTvOS ? 44 : (usesWideDetailLayout ? 28 : 8)) {
+            HStack(spacing: 0) {
                 experimentalActionButton(
                     systemName: isBookmarked ? "checkmark" : "plus",
                     foregroundColor: .white,
@@ -3996,10 +3919,11 @@ struct MediaDetailContentView: View {
 
                 if visibleMediaDetailElements.contains(.ratingNotes) {
                     ratingNotesActionButton(
-                        diameter: isTvOS ? 84 : (usesWideDetailLayout ? 68 : 54),
+                        diameter: isTvOS ? 84 : 64,
                         showsLabel: true,
-                        cornerRadius: nil
+                        cornerRadius: 6
                     )
+                    .frame(maxWidth: .infinity)
 #if os(tvOS)
                     .focused($tvDetailFocus, equals: .rating)
 #endif
@@ -4049,36 +3973,26 @@ struct MediaDetailContentView: View {
     ) -> some View {
         Button(action: action) {
             VStack(spacing: 7) {
-                // Large circular Anime Filters indigo-glass orb, gold lining
-                // from the glass surface itself, no tint fill
-                // beyond the dark glass (2027-01-01 video).
+                // Divided command-bar cell (Observatory Ledger):
+                // glyph over label inside the shared squared
+                // glass bar, hairline divider on the leading edge.
                 Image(systemName: systemName)
                     .font(.system(size: isTvOS ? 38 : (usesWideDetailLayout ? 29 : 22), weight: .semibold))
                     .foregroundColor(selectionState == true ? kitsuneGold : kitsuneCream)
-                    .frame(width: isTvOS ? 84 : (usesWideDetailLayout ? 68 : 54), height: isTvOS ? 84 : (usesWideDetailLayout ? 68 : 54))
-                    .background {
-                        LunaLiquidGlassSurface(
-                            shape: Circle(),
-                            tint: pandoraDarkGlassTint,
-                            interactive: true
-                        )
-                    }
-                    .overlay {
-                        // Faint inner ring of the Pandora icon
-                        // discs, inside the single gold lining.
-                        Circle()
-                            .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
-                            .padding(3)
-                            .allowsHitTesting(false)
-                    }
-                    .shadow(color: kitsuneGold.opacity(0.25), radius: 8, x: 0, y: 2)
                 Text(title == "Bookmark" ? "My List" : (title == "Add to Collection" ? "Collections" : title))
                     .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 20 : (usesWideDetailLayout ? 12 : 11)))
                     .tracking(isTvOS || usesWideDetailLayout ? 1.2 : 0.6)
                     .foregroundColor(kitsuneCream)
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
-                    .frame(width: isTvOS || usesWideDetailLayout ? nil : 64)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: isTvOS ? 110 : 72)
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(LunaGlassLining.gold.gradient.opacity(0.30))
+                    .frame(width: 0.6)
+                    .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
         }
@@ -4410,15 +4324,15 @@ struct MediaDetailContentView: View {
 
                                     .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight)))
                                     .placeholder {
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                                             .fill(pandoraDarkGlassTint)
                                     }
                                     .resizable()
                                     .aspectRatio(16/9, contentMode: .fill)
                                     .frame(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight)
-                                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                                             .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
                                     )
                                     .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
@@ -4604,11 +4518,11 @@ struct MediaDetailContentView: View {
                         decodeSize: mediaImageDecodeSize(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight),
                         contentMode: .fill
                     ) {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(pandoraDarkGlassTint)
                     }
                 } else {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(pandoraDarkGlassTint)
                 }
 
@@ -4635,9 +4549,9 @@ struct MediaDetailContentView: View {
                     }
             }
             .frame(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
             )
             .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
@@ -4680,7 +4594,7 @@ struct MediaDetailContentView: View {
             // Clear glass with the single gold lining inside the
             // section surface; no flat material fill.
             .lunaPandoraGlass(
-                in: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous),
                 tint: Color.clear,
                 interactive: false,
                 realGlass: true,
@@ -4771,11 +4685,11 @@ struct MediaDetailContentView: View {
             .frame(width: posterWidth, alignment: .leading)
         }
         .frame(width: posterWidth, height: posterHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
             // Existing detail-poster lining rule kept (gold);
             // exact Anime Filters gradient/weight.
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
         )
         .shadow(color: .black.opacity(0.24), radius: 8, x: 0, y: 4)
@@ -4805,8 +4719,8 @@ struct MediaDetailContentView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 16) {
                     ForEach(Array(castMembers.prefix(20).enumerated()), id: \.offset) { index, member in
-                        VStack(spacing: 8) {
-                            // Circular portrait, double gold ring +
+                        VStack(alignment: .leading, spacing: 8) {
+                            // Portrait rectangle, gold hairline +
                             // diamond (2027-01-01 video); initials
                             // monogram when no profile image.
                             ZStack(alignment: .bottom) {
@@ -4823,14 +4737,9 @@ struct MediaDetailContentView: View {
                                         castMonogram(member.name)
                                     }
                                 }
-                                .frame(width: isTvOS ? 140 : 84, height: isTvOS ? 140 : 84)
-                                .clipShape(Circle())
-                                .overlay(Circle().strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9))
-                                .overlay(Circle().strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7).padding(3))
-                                Image(systemName: "diamond.fill")
-                                    .font(.system(size: 7))
-                                    .foregroundColor(kitsuneGold)
-                                    .offset(y: 4)
+                                .frame(width: isTvOS ? 140 : 84, height: isTvOS ? 210 : 126)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(LunaGlassLining.gold.gradient.opacity(0.65), lineWidth: 0.8))
                             }
 
                             Text(member.name)
@@ -4874,7 +4783,7 @@ struct MediaDetailContentView: View {
             .joined()
             .uppercased()
         return ZStack {
-            Circle().fill(pandoraDarkGlassTint)
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(pandoraDarkGlassTint)
             Text(initials.isEmpty ? "?" : initials)
                 .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 44 : 28))
                 .foregroundColor(kitsuneGold)
@@ -4968,7 +4877,7 @@ struct MediaDetailContentView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .lunaLiquidGlass(
-                in: Capsule(style: .continuous),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous),
                 tint: pandoraDarkGlassTint,
                 interactive: true,
                 realGlass: true
@@ -5002,7 +4911,7 @@ struct MediaDetailContentView: View {
                         endPoint: .bottom
                     )
                     .frame(width: cardWidth, height: posterHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .allowsHitTesting(false)
 
                     Text(entry.episodeCount == 1 ? entry.formatLabel : "\(entry.formatLabel) · \(entry.episodeCount)")
@@ -5024,7 +4933,7 @@ struct MediaDetailContentView: View {
                         .frame(maxWidth: cardWidth - 12)
                 }
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(
                             isSelected
                                 ? AnyShapeStyle(accent)
@@ -5085,14 +4994,14 @@ struct MediaDetailContentView: View {
                 .resizable()
                 .aspectRatio(2/3, contentMode: .fill)
                 .frame(width: width, height: height)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             specialPosterPlaceholder(fallbackText, width: width, height: height)
         }
     }
 
     private func specialPosterPlaceholder(_ fallbackText: String, width: CGFloat, height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
             .fill(pandoraDarkGlassTint)
             .frame(width: width, height: height)
             .overlay(

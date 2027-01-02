@@ -1,24 +1,16 @@
 import Foundation
 
-/// CloudStream repository/plugin management plus the bridge client.
-///
-/// See CloudStreamModels.swift for why .cs3 plugins cannot execute on iOS
-/// and BRIDGE.md for the bridge protocol. This manager never downloads or
-/// executes plugin code; it stores repository/plugin records, tracks which
-/// plugins the user enabled, and asks the user's bridge for streams and
-/// subtitles for those plugins.
+/// CloudStream repository/plugin management plus the integrated
+/// engine client. No bridge and no user configuration: enabling
+/// a supported plugin is the only step. See
+/// CloudStreamModels.swift / CloudStreamEngine.swift.
 @MainActor
 final class CloudStreamManager: ObservableObject {
     static let shared = CloudStreamManager()
 
     @Published private(set) var repositories: [CloudStreamRepositoryRecord] = []
     @Published private(set) var plugins: [CloudStreamPluginRecord] = []
-    @Published private(set) var bridgeURLString: String = ""
     @Published private(set) var isLoaded = false
-    /// internalNames the bridge reported at its last successful health
-    /// check; nil when never checked / unreachable.
-    @Published private(set) var bridgePluginNames: [String]?
-    @Published private(set) var bridgeName: String?
 
     private let stateKey = "cloudStreamState.v1"
     private var defaults: UserDefaults { ProfileSettingsStore.services }
@@ -29,21 +21,17 @@ final class CloudStreamManager: ObservableObject {
         plugins.filter(\.isEnabled)
     }
 
-    var bridgeBaseURL: URL? {
-        let trimmed = bridgeURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              url.host?.isEmpty == false else { return nil }
-        return url
+    func isSupported(_ plugin: CloudStreamPluginRecord) -> Bool {
+        CloudStreamEngine.isSupported(plugin)
     }
 
-    var bridgeConfigured: Bool { bridgeBaseURL != nil }
+    var supportedEnabledPlugins: [CloudStreamPluginRecord] {
+        enabledPlugins.filter { isSupported($0) }
+    }
 
-    /// Streams can only be fetched when a bridge is configured and at
-    /// least one plugin is enabled.
-    var canFetchStreams: Bool { bridgeConfigured && !enabledPlugins.isEmpty }
+    /// Streams/subtitles are fetched by the integrated engine;
+    /// no configuration exists or is needed.
+    var canFetchStreams: Bool { !supportedEnabledPlugins.isEmpty }
 
     func load() {
         guard !isLoaded else { return }
@@ -54,14 +42,12 @@ final class CloudStreamManager: ObservableObject {
         }
         repositories = decoded.repositories
         plugins = decoded.plugins
-        bridgeURLString = decoded.bridgeURLString
     }
 
     private func persist() {
         let state = CloudStreamPersistedState(
             repositories: repositories,
-            plugins: plugins,
-            bridgeURLString: bridgeURLString
+            plugins: plugins
         )
         if let data = try? JSONEncoder().encode(state) {
             defaults.set(data, forKey: stateKey)
@@ -197,39 +183,7 @@ final class CloudStreamManager: ObservableObject {
         }
     }
 
-    // MARK: - Bridge
-
-    func setBridgeURLString(_ value: String) {
-        bridgeURLString = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        bridgePluginNames = nil
-        bridgeName = nil
-        persist()
-    }
-
-    /// GET {bridge}/health. Returns true when the bridge answered ok.
-    @discardableResult
-    func checkBridge() async -> Bool {
-        guard let base = bridgeBaseURL else { return false }
-        do {
-            var request = URLRequest(url: base.appendingPathComponent("health"))
-            request.timeoutInterval = 10
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let health = try? JSONDecoder().decode(CloudStreamBridgeHealthResponse.self, from: data),
-                  health.ok != false else {
-                bridgePluginNames = nil
-                return false
-            }
-            bridgePluginNames = health.plugins
-            bridgeName = health.name
-            return true
-        } catch {
-            bridgePluginNames = nil
-            return false
-        }
-    }
+    // MARK: - Integrated engine
 
     func fetchStreams(
         plugin: CloudStreamPluginRecord,
@@ -240,21 +194,11 @@ final class CloudStreamManager: ObservableObject {
         isMovie: Bool,
         season: Int?,
         episode: Int?
-    ) async throws -> [CloudStreamBridgeStream] {
-        let request = CloudStreamBridgeRequest(
-            plugin: plugin.internalName,
-            pluginUrl: plugin.pluginURLString,
-            title: title,
-            year: year,
-            tmdbId: tmdbId,
-            imdbId: imdbId,
-            mediaType: isMovie ? "movie" : "tv",
-            season: isMovie ? nil : season,
-            episode: isMovie ? nil : episode
+    ) async throws -> [CloudStreamStream] {
+        await CloudStreamEngine.fetchStreams(
+            plugin: plugin, title: title, year: year, tmdbId: tmdbId,
+            imdbId: imdbId, isMovie: isMovie, season: season, episode: episode
         )
-        let data = try await postToBridge(path: "streams", request: request)
-        let decoded = try JSONDecoder().decode(CloudStreamBridgeStreamsResponse.self, from: data)
-        return (decoded.streams ?? []).filter { Self.isPlayableHTTPURL($0.url) }
     }
 
     func fetchSubtitles(
@@ -266,42 +210,11 @@ final class CloudStreamManager: ObservableObject {
         isMovie: Bool,
         season: Int?,
         episode: Int?
-    ) async throws -> [CloudStreamBridgeSubtitle] {
-        let request = CloudStreamBridgeRequest(
-            plugin: plugin.internalName,
-            pluginUrl: plugin.pluginURLString,
-            title: title,
-            year: year,
-            tmdbId: tmdbId,
-            imdbId: imdbId,
-            mediaType: isMovie ? "movie" : "tv",
-            season: isMovie ? nil : season,
-            episode: isMovie ? nil : episode
+    ) async throws -> [CloudStreamSubtitle] {
+        await CloudStreamEngine.fetchSubtitles(
+            tmdbId: tmdbId, imdbId: imdbId, isMovie: isMovie,
+            season: season, episode: episode
         )
-        let data = try await postToBridge(path: "subtitles", request: request)
-        let decoded = try JSONDecoder().decode(CloudStreamBridgeSubtitlesResponse.self, from: data)
-        return (decoded.subtitles ?? []).filter { Self.isPlayableHTTPURL($0.url) }
-    }
-
-    private func postToBridge(path: String, request: CloudStreamBridgeRequest) async throws -> Data {
-        guard let base = bridgeBaseURL else { throw CloudStreamError.bridgeNotConfigured }
-        var urlRequest = URLRequest(url: base.appendingPathComponent(path))
-        urlRequest.httpMethod = "POST"
-        urlRequest.timeoutInterval = 45
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-        urlRequest.httpBody = try JSONEncoder().encode(request)
-        do {
-            let (data, response) = try await URLSession.shared.data(for: urlRequest)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw CloudStreamError.bridgeUnreachable("HTTP \(http.statusCode).")
-            }
-            return data
-        } catch let error as CloudStreamError {
-            throw error
-        } catch {
-            throw CloudStreamError.bridgeUnreachable(error.localizedDescription)
-        }
     }
 
     static func isPlayableHTTPURL(_ value: String) -> Bool {

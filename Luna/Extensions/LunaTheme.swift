@@ -632,47 +632,6 @@ struct PandoraGlassToolbarIcon: View {
     }
 }
 
-/// Detail-page reliquary lining (complete detail redesign,
-/// user 2027-01-02): an inner gold hairline inset 6pt inside a
-/// GlassCardGroup section (radius 24 -> inner radius 18) with
-/// small gold diamonds set into the top corners, over the
-/// section's own continuous gold lining. Detail surfaces only —
-/// Settings sections (perfect, do not change) never apply it.
-struct PandoraReliquaryLiningModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(
-                        LunaGlassLining.gold.gradient.opacity(0.38),
-                        lineWidth: 0.6
-                    )
-                    .padding(6)
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .topLeading) {
-                reliquaryDiamond.offset(x: 10, y: 10)
-            }
-            .overlay(alignment: .topTrailing) {
-                reliquaryDiamond.offset(x: -10, y: 10)
-            }
-    }
-
-    private var reliquaryDiamond: some View {
-        Image(systemName: "diamond.fill")
-            .font(.system(size: 6))
-            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-extension View {
-    func pandoraReliquaryLining() -> some View {
-        modifier(PandoraReliquaryLiningModifier())
-    }
-}
-
 extension ToolbarContent {
     /// iOS 26 wraps toolbar items in a shared silver liquid-glass
     /// capsule. Luna's custom toolbar buttons already carry their

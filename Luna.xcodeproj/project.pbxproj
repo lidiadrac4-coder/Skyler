@@ -94,6 +94,7 @@
 		CLDSBF000000000000000001 /* CloudStreamModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLDSFR000000000000000001 /* CloudStreamModels.swift */; };
 		CLDSBF000000000000000002 /* CloudStreamManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLDSFR000000000000000002 /* CloudStreamManager.swift */; };
 		CLDSBF000000000000000003 /* CloudStreamManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLDSFR000000000000000003 /* CloudStreamManagerView.swift */; };
+		CLDSBF000000000000000004 /* CloudStreamEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLDSFR000000000000000004 /* CloudStreamEngine.swift */; };
 		SKYIOSBF0000000000000002 /* SkyStreamPackageValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR00000000000000000002 /* SkyStreamPackageValidator.swift */; };
 		SKYIOSBF0000000000000003 /* SkyStreamPluginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR00000000000000000003 /* SkyStreamPluginManager.swift */; };
 		SKYIOSBF0000000000000004 /* SkyStreamRepositoryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR00000000000000000004 /* SkyStreamRepositoryManager.swift */; };
@@ -364,6 +365,7 @@
 		CLDSFR000000000000000001 /* CloudStreamModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStreamModels.swift; sourceTree = "<group>"; };
 		CLDSFR000000000000000002 /* CloudStreamManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStreamManager.swift; sourceTree = "<group>"; };
 		CLDSFR000000000000000003 /* CloudStreamManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStreamManagerView.swift; sourceTree = "<group>"; };
+		CLDSFR000000000000000004 /* CloudStreamEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStreamEngine.swift; sourceTree = "<group>"; };
 		SKYFR00000000000000000002 /* SkyStreamPackageValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyStreamPackageValidator.swift; sourceTree = "<group>"; };
 		SKYFR00000000000000000003 /* SkyStreamPluginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyStreamPluginManager.swift; sourceTree = "<group>"; };
 		SKYFR00000000000000000004 /* SkyStreamRepositoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyStreamRepositoryManager.swift; sourceTree = "<group>"; };
@@ -757,6 +759,7 @@
 			children = (
 				CLDSFR000000000000000001 /* CloudStreamModels.swift */,
 				CLDSFR000000000000000002 /* CloudStreamManager.swift */,
+				CLDSFR000000000000000004 /* CloudStreamEngine.swift */,
 			);
 			path = CloudStream;
 			sourceTree = "<group>";
@@ -1354,6 +1357,7 @@
 				CLDSBF000000000000000001 /* CloudStreamModels.swift in Sources */,
 				CLDSBF000000000000000002 /* CloudStreamManager.swift in Sources */,
 				CLDSBF000000000000000003 /* CloudStreamManagerView.swift in Sources */,
+				CLDSBF000000000000000004 /* CloudStreamEngine.swift in Sources */,
 				SKYIOSBF0000000000000002 /* SkyStreamPackageValidator.swift in Sources */,
 				SKYIOSBF0000000000000003 /* SkyStreamPluginManager.swift in Sources */,
 				SKYIOSBF0000000000000004 /* SkyStreamRepositoryManager.swift in Sources */,

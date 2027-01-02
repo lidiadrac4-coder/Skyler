@@ -191,7 +191,7 @@ struct EpisodeCell: View {
                         .aspectRatio(16/9, contentMode: .fill)
                         .frame(maxWidth: .infinity)
                         .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
 
                     if isWatched {
                         Image(systemName: "checkmark")
@@ -350,7 +350,7 @@ struct EpisodeCell: View {
                         .resizable()
                         .aspectRatio(16/9, contentMode: .fill)
                         .frame(width: horizontalCellWidth, height: horizontalImageHeight)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .overlay(
                             // Gold lining around each episode still;
                             // stronger solid gold when selected.
@@ -373,7 +373,7 @@ struct EpisodeCell: View {
                                 .padding(.bottom, 4)
                         }
                         .frame(width: horizontalCellWidth, height: horizontalImageHeight)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
 
                     if isDownloaded || isWatched {
@@ -514,55 +514,52 @@ struct EpisodeCell: View {
             // right, all inside one clear-glass card with the
             // continuous gold lining. Downloaded/watched marks
             // preserved in gold/cream.
-            HStack(alignment: .top, spacing: isTvOS ? 24 : 16) {
-                ZStack(alignment: .topTrailing) {
+            HStack(alignment: .top, spacing: isTvOS ? 24 : 14) {
+                // Observatory Ledger row: ghost episode number
+                // in a left rail, still thumbnail, then title /
+                // meta / synopsis. No card surface, no orbs;
+                // hairline separator below, gold left bar when
+                // selected. Downloaded/watched marks preserved.
+                VStack(spacing: 4) {
                     Text("\(episode.episodeNumber)")
-                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 34 : 22))
-                        .fontWeight(.bold)
-                        .foregroundColor(isSelected
-                            ? Color(red: 0.10, green: 0.07, blue: 0.02)
-                            : KitsuneVisualTheme.kitsune.accent)
-                        .frame(width: isTvOS ? 84 : 56, height: isTvOS ? 84 : 56)
-                        .background {
-                            if isSelected {
-                                Circle().fill(
-                                    LinearGradient(
-                                        colors: [
-                                            Color(red: 0.98, green: 0.86, blue: 0.55),
-                                            KitsuneVisualTheme.kitsune.accent,
-                                            Color(red: 0.72, green: 0.52, blue: 0.22)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            } else {
-                                LunaPandoraGlassSurface(
-                                    shape: Circle(),
-                                    tint: Color.clear,
-                                    lining: .gold,
-                                    realGlass: false
-                                )
-                            }
-                        }
-                        .overlay {
-                            Circle()
-                                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
-                                .padding(3)
-                                .allowsHitTesting(false)
-                        }
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 48 : 36))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent
+                            .opacity(isSelected ? 1 : 0.35))
                     if isDownloaded {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 14, weight: .bold))
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                            .offset(x: 4, y: -4)
                     } else if isWatched {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .bold))
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .heavy))
                             .foregroundColor(KitsuneVisualTheme.kitsune.accent)
-                            .offset(x: 4, y: -4)
                     }
                 }
+                .frame(width: isTvOS ? 72 : 48, alignment: .leading)
+
+                KFImage(URL(string: episode.fullStillURL ?? ""))
+                    .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: 224, height: 126)))
+                    .placeholder {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.08))
+                            .overlay(
+                                Image(systemName: "tv")
+                                    .font(.title3)
+                                    .foregroundColor(.white.opacity(0.65))
+                            )
+                    }
+                    .resizable()
+                    .aspectRatio(16/9, contentMode: .fill)
+                    .frame(width: isTvOS ? 200 : 112, height: isTvOS ? 112 : 63)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(
+                                KitsuneVisualTheme.kitsune.accent.opacity(0.45),
+                                lineWidth: 0.7
+                            )
+                    }
 
                 VStack(alignment: .leading, spacing: 6) {
                     if !displayEpisodeTitle.isEmpty {
@@ -601,58 +598,26 @@ struct EpisodeCell: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Image(systemName: "play.fill")
-                    .font(.system(size: isTvOS ? 22 : 15, weight: .bold))
-                    .foregroundColor(isSelected
-                        ? Color(red: 0.10, green: 0.07, blue: 0.02)
-                        : KitsuneVisualTheme.kitsune.primaryText)
-                    .offset(x: 1)
-                    .frame(width: isTvOS ? 72 : 50, height: isTvOS ? 72 : 50)
-                    .background {
-                        if isSelected {
-                            Circle().fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.98, green: 0.86, blue: 0.55),
-                                        KitsuneVisualTheme.kitsune.accent,
-                                        Color(red: 0.72, green: 0.52, blue: 0.22)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        } else {
-                            LunaPandoraGlassSurface(
-                                shape: Circle(),
-                                tint: Color.clear,
-                                lining: .gold,
-                                realGlass: false
-                            )
-                        }
-                    }
-                    .overlay {
-                        Circle()
-                            .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
-                            .padding(3)
-                            .allowsHitTesting(false)
-                    }
+                    .font(.system(size: isTvOS ? 26 : 17, weight: .bold))
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                    .frame(width: isTvOS ? 56 : 36, height: isTvOS ? 56 : 36)
                     .accessibilityHidden(true)
             }
-            .padding(isTvOS ? 24 : 18)
-            // Clear/uncoloured glass card with the single
-            // continuous gold lining surrounding it, radius 24
-            // matching the Anime Filters section surface. The
-            // blur-free glass texture (realGlass: false) keeps
-            // long-season scrolling at full frame rate: a live
-            // glassEffect backdrop pass on every row was the
-            // scroll-lag cause; the sheen + lining still read as
-            // liquid glass over the section surface.
-            .lunaPandoraGlass(
-                in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-                tint: Color.clear,
-                interactive: false,
-                realGlass: false,
-                lining: .gold
-            )
+            .padding(.horizontal, isTvOS ? 24 : 20)
+            .padding(.vertical, isTvOS ? 18 : 14)
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Rectangle()
+                        .fill(KitsuneVisualTheme.kitsune.accent)
+                        .frame(width: 3)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(KitsuneVisualTheme.kitsune.accent.opacity(0.28))
+                    .frame(height: 0.6)
+                    .padding(.leading, isTvOS ? 24 : 20)
+            }
         }
         .modifier(EpisodePlayButtonModifier())
 #if os(tvOS)

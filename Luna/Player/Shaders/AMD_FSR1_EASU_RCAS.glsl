@@ -35,7 +35,7 @@
 
 #if FP16
 	#ifdef GL_ES
-		precision mediump float;
+		precision highp float;
 	#else
 		precision highp float;
 	#endif
@@ -220,7 +220,7 @@ vec4 hook() {
 	FSR_FLOAT2 dir = FSR_FLOAT2(0.0);
 	FSR_FLOAT len = FSR_FLOAT(0.0);
 
-	const bool deea = (target_size.x * target_size.y > HOOKED_size.x * HOOKED_size.y * 6.25);
+	const bool deea = (OUTPUT_size.x * OUTPUT_size.y > HOOKED_size.x * HOOKED_size.y * 6.25);
 	if (!deea) {
 		FsrEasuSetF(dir, len, pp, true, false, false, false, bL, eL, fL, gL, jL);
 		FsrEasuSetF(dir, len, pp, false, true, false, false, cL, fL, gL, hL, kL);
@@ -285,7 +285,7 @@ vec4 hook() {
 
 #if FP16
 	#ifdef GL_ES
-		precision mediump float;
+		precision highp float;
 	#else
 		precision highp float;
 	#endif

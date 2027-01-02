@@ -51,9 +51,20 @@ enum MPVUserShaderLibrary {
         )
     }
 
+    /// Convolutional upscalers (ArtCNN) are COMPUTE shaders
+    /// (//!COMPUTE passes, imageStore, barrier()). Compute
+    /// requires OpenGL ES 3.1; Apple's EAGL tops out at ES 3.0,
+    /// so on the shipping OpenGL renderer mpv cannot compile
+    /// them and presents the never-written LUMA texture:
+    /// a successfully rendered black frame with perfect audio
+    /// (user repeat, 2027-01-02). They must never be offered
+    /// or loaded on this renderer; automatic+anime resolves
+    /// to the fragment-shader FSR path instead, and an explicit
+    /// ArtCNN selection resolves to Off. Restoring a CNN anime
+    /// upscaler needs a fragment-shader prescaler or the
+    /// MoltenVK renderer, not a capability flag flip.
     static var supportsConvolutionalUpscalers: Bool {
-        let memoryGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
-        return memoryGB >= 2.5
+        false
     }
 
     static func supportsUpscaler(_ upscaler: MPVNeuralUpscaler) -> Bool {

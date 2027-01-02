@@ -384,30 +384,152 @@ struct PlaybackLaunchPlan: Equatable {
     }
 }
 
+/// One classifier for every playback startup failure in both
+/// engines (user: "sometimes playback fails", 2027-01-02).
+/// Previously only gateway errors retried; timeouts, resets,
+/// TLS, demuxer and codec failures dead-ended on first failure
+/// even when other streams existed, and bare-digit substring
+/// matching misclassified messages. Recoverable classes now
+/// retry the same stream (bounded, with backoff) in both
+/// engines including Auto Mode, then fall through to the
+/// alternate engine where that can help, then to the next
+/// stream/source, and only then to the Playback Failed card.
+enum PlaybackFailureClass: String {
+    case gateway
+    case httpServer
+    case httpClient
+    case timeout
+    case connection
+    case tls
+    case demuxer
+    case noTrack
+    case codec
+    case offline
+    case unknown
+}
+
+struct PlaybackFailureClassification {
+    let failureClass: PlaybackFailureClass
+    let httpStatus: Int?
+    /// Bounded same-stream silent retries before fallthrough.
+    let retrySameStreamMax: Int
+    /// Whether the other engine could plausibly succeed on
+    /// the same URL after retries are exhausted.
+    let tryAlternateEngine: Bool
+
+    var diagnosticToken: String {
+        "class=\(failureClass.rawValue) http=\(httpStatus.map(String.init) ?? "none") retryMax=\(retrySameStreamMax) alternate=\(tryAlternateEngine)"
+    }
+}
+
+enum PlaybackFailureClassifier {
+
+    static func classify(message: String) -> PlaybackFailureClassification {
+        let lower = message.lowercased()
+
+        if lower.contains("no internet")
+            || lower.contains("not connected to the internet")
+            || lower.contains("internet connection appears to be offline")
+            || lower.contains("network is unreachable") && lower.contains("offline") {
+            return .init(failureClass: .offline, httpStatus: nil,
+                         retrySameStreamMax: 2, tryAlternateEngine: false)
+        }
+
+        if let status = httpStatus(in: lower) {
+            switch status {
+            case 408, 425, 429, 502, 503, 504:
+                return .init(failureClass: .gateway, httpStatus: status,
+                             retrySameStreamMax: 2, tryAlternateEngine: false)
+            case 500, 501, 505, 507, 508, 511:
+                return .init(failureClass: .httpServer, httpStatus: status,
+                             retrySameStreamMax: 1, tryAlternateEngine: false)
+            case 400...499:
+                // Dead/expired/forbidden URL: retrying the same
+                // URL or engine cannot help; next stream can.
+                return .init(failureClass: .httpClient, httpStatus: status,
+                             retrySameStreamMax: 0, tryAlternateEngine: false)
+            default:
+                return .init(failureClass: .httpServer, httpStatus: status,
+                             retrySameStreamMax: 1, tryAlternateEngine: false)
+            }
+        }
+        if lower.contains("bad gateway") || lower.contains("gateway timeout")
+            || lower.contains("service unavailable") || lower.contains("too many requests") {
+            return .init(failureClass: .gateway, httpStatus: nil,
+                         retrySameStreamMax: 2, tryAlternateEngine: false)
+        }
+        if lower.contains("unauthorized") || lower.contains("forbidden")
+            || lower.contains("signed url expired") || lower.contains("not found") {
+            return .init(failureClass: .httpClient, httpStatus: nil,
+                         retrySameStreamMax: 0, tryAlternateEngine: false)
+        }
+        if lower.contains("tls") || lower.contains("ssl")
+            || lower.contains("certificate") || lower.contains("secure connection") {
+            return .init(failureClass: .tls, httpStatus: nil,
+                         retrySameStreamMax: 1, tryAlternateEngine: true)
+        }
+        if lower.contains("no video") || lower.contains("no audio")
+            || lower.contains("no streams selected") || lower.contains("no track") {
+            return .init(failureClass: .noTrack, httpStatus: nil,
+                         retrySameStreamMax: 0, tryAlternateEngine: true)
+        }
+        if lower.contains("codec") || lower.contains("decoder")
+            || lower.contains("unsupported") && lower.contains("format") {
+            return .init(failureClass: .codec, httpStatus: nil,
+                         retrySameStreamMax: 0, tryAlternateEngine: true)
+        }
+        if lower.contains("timed out") || lower.contains("timeout")
+            || lower.contains("taking too long") || lower.contains("stayed idle")
+            || lower.contains("remained idle") || lower.contains("stalled") {
+            return .init(failureClass: .timeout, httpStatus: nil,
+                         retrySameStreamMax: 2, tryAlternateEngine: true)
+        }
+        if lower.contains("connection reset") || lower.contains("connection was lost")
+            || lower.contains("network connection was lost")
+            || lower.contains("connection refused") || lower.contains("cannot connect")
+            || lower.contains("could not connect") || lower.contains("unreachable")
+            || lower.contains("dns") || lower.contains("hostname")
+            || lower.contains("i/o error") || lower.contains("connection") {
+            return .init(failureClass: .connection, httpStatus: nil,
+                         retrySameStreamMax: 2, tryAlternateEngine: false)
+        }
+        if lower.contains("recognize file") || lower.contains("invalid data")
+            || lower.contains("moov atom") || lower.contains("demux")
+            || lower.contains("failed to open") || lower.contains("error opening")
+            || lower.contains("loading failed") || lower.contains("cannot open")
+            || lower.contains("ended before playback") {
+            return .init(failureClass: .demuxer, httpStatus: nil,
+                         retrySameStreamMax: 1, tryAlternateEngine: true)
+        }
+        // Unknown failures still get one silent retry and the
+        // alternate engine: never dead-end on first failure
+        // when recovery or other streams exist.
+        return .init(failureClass: .unknown, httpStatus: nil,
+                     retrySameStreamMax: 1, tryAlternateEngine: true)
+    }
+
+    /// Parses "HTTP error 502", "Stream returned HTTP 403",
+    /// "status code: 404" forms. Bare digits elsewhere in the
+    /// message (ports, byte counts) do not match.
+    static func httpStatus(in lowercasedMessage: String) -> Int? {
+        guard let expression = try? NSRegularExpression(
+            pattern: #"(?:http(?:\s+error)?|status(?:\s+code)?)\s*[:=]?\s*([1-5]\d{2})\b"#
+        ), let match = expression.firstMatch(
+            in: lowercasedMessage,
+            range: NSRange(lowercasedMessage.startIndex..<lowercasedMessage.endIndex,
+                           in: lowercasedMessage)
+        ), match.numberOfRanges > 1,
+           let range = Range(match.range(at: 1), in: lowercasedMessage) else {
+            return nil
+        }
+        return Int(lowercasedMessage[range])
+    }
+}
+
 enum PlaybackEngineRetryPolicy {
 
     static func shouldTryAlternateEngine(message: String) -> Bool {
-        let lower = message.lowercased()
-        let terminalSourceMarkers = [
-            "no internet", "network connection was lost", "not connected to the internet",
-            "internet connection appears to be offline",
-            "http 401", "http 403", "http 404", "http 410", "http 429",
-            "status 401", "status 403", "status 404", "status 410", "status 429",
-            "unauthorized", "forbidden", "signed url expired"
-        ]
-        if terminalSourceMarkers.contains(where: { lower.contains($0) }) {
-            return false
-        }
-
-        if let expression = try? NSRegularExpression(
-            pattern: #"\b(?:http|status(?:\s+code)?)\s*[:=]?\s*[45]\d{2}\b"#
-        ), expression.firstMatch(
-            in: lower,
-            range: NSRange(lower.startIndex..<lower.endIndex, in: lower)
-        ) != nil {
-            return false
-        }
-        return true
+        PlaybackFailureClassifier.classify(message: message).tryAlternateEngine
     }
 }
 

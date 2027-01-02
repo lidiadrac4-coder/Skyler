@@ -1,24 +1,18 @@
 import Foundation
 
-// CloudStream plugin support.
+// CloudStream plugin support, integrated (user 2027-01-02:
+// "remove the option to configure cloudstream bridge and
+// integrate it yourself"). No bridge, no user setup.
 //
-// A CloudStream plugin (.cs3) is a zip containing classes.dex: compiled
-// Kotlin/Android bytecode implementing MainAPI / SubtitleAPI. iOS has no
-// ART/Dalvik runtime and App Store rules forbid executing downloaded
-// native/bytecode payloads, so a .cs3 can never run inside Pandora.
-// Pandora therefore supports the two parts that genuinely work on iOS:
-//
-//  1. Repository import and plugin management using the real CloudStream
-//     repository format (repo.json -> pluginLists -> plugins.json), so the
-//     user can browse, enable and disable real CloudStream plugins.
-//  2. Stream and subtitle retrieval through a user-run CloudStream bridge
-//     (see BRIDGE.md next to this file): a small server the user controls
-//     that runs the actual .cs3 plugins (e.g. on Android/desktop) and
-//     answers Pandora's JSON requests. Streams and subtitles returned by
-//     the bridge play in Pandora exactly like SkyStream/Nuvio results.
-//
-// Without a configured bridge, enabled plugins are listed honestly as
-// "Bridge Required" and no streams are claimed.
+// A CloudStream plugin (.cs3) is a zip containing classes.dex:
+// compiled Kotlin/Android bytecode. iOS has no ART/Dalvik
+// runtime, so a .cs3 can never run inside Pandora. Instead
+// CloudStreamEngine is a native Swift port of the CloudStream
+// provider/extractor structure keyed by plugin internalName.
+// Repository import + enable/disable use the real CloudStream
+// formats; supported plugins yield real streams/subtitles
+// with zero configuration, unsupported plugins are labelled
+// "Not Supported Yet" and yield nothing. See BRIDGE.md.
 
 struct CloudStreamRepositoryRecord: Codable, Identifiable, Hashable {
     /// Normalised repository URL string; also the identity.
@@ -34,9 +28,9 @@ struct CloudStreamPluginRecord: Codable, Identifiable, Hashable {
     var internalName: String
     var name: String
     var version: Int
-    /// .cs3 download URL from plugins.json. Pandora never downloads or
-    /// executes it; it is passed to the bridge so the bridge can load the
-    /// exact plugin the user enabled.
+    /// .cs3 download URL from plugins.json. Pandora never
+    /// downloads or executes it; kept for identity/update
+    /// detection of the imported plugin record.
     var pluginURLString: String
     var language: String?
     var status: Int?
@@ -60,7 +54,9 @@ struct CloudStreamPluginRecord: Codable, Identifiable, Hashable {
 struct CloudStreamPersistedState: Codable {
     var repositories: [CloudStreamRepositoryRecord] = []
     var plugins: [CloudStreamPluginRecord] = []
-    var bridgeURLString: String = ""
+    // Older installs persisted a bridgeURLString here; the
+    // synthesized decoder ignores unknown keys, so repositories
+    // and plugins survive and the bridge URL is dropped.
 }
 
 // MARK: - Repository wire formats (real CloudStream formats)
@@ -110,54 +106,26 @@ struct CloudStreamPluginManifestEntry: Decodable {
     }
 }
 
-// MARK: - Bridge protocol (see BRIDGE.md)
+// MARK: - Integrated engine results
 
-struct CloudStreamBridgeRequest: Encodable {
-    var plugin: String
-    var pluginUrl: String
-    var title: String
-    var year: Int?
-    var tmdbId: Int?
-    var imdbId: String?
-    var mediaType: String
-    var season: Int?
-    var episode: Int?
-}
-
-struct CloudStreamBridgeSubtitle: Decodable, Hashable {
+struct CloudStreamSubtitle: Hashable {
     var name: String?
     var url: String
     var headers: [String: String]?
 }
 
-struct CloudStreamBridgeStream: Decodable {
+struct CloudStreamStream {
     var name: String?
     var url: String
     var quality: String?
     var headers: [String: String]?
-    var subtitles: [CloudStreamBridgeSubtitle]?
-}
-
-struct CloudStreamBridgeStreamsResponse: Decodable {
-    var streams: [CloudStreamBridgeStream]?
-}
-
-struct CloudStreamBridgeSubtitlesResponse: Decodable {
-    var subtitles: [CloudStreamBridgeSubtitle]?
-}
-
-struct CloudStreamBridgeHealthResponse: Decodable {
-    var ok: Bool?
-    var name: String?
-    var plugins: [String]?
+    var subtitles: [CloudStreamSubtitle]?
 }
 
 enum CloudStreamError: LocalizedError {
     case invalidRepositoryURL
     case repositoryFetchFailed(String)
     case noPluginsFound
-    case bridgeNotConfigured
-    case bridgeUnreachable(String)
 
     var errorDescription: String? {
         switch self {
@@ -167,10 +135,6 @@ enum CloudStreamError: LocalizedError {
             return "The repository could not be loaded. \(detail)"
         case .noPluginsFound:
             return "No CloudStream plugins were found at that URL."
-        case .bridgeNotConfigured:
-            return "No CloudStream bridge is configured."
-        case .bridgeUnreachable(let detail):
-            return "The CloudStream bridge could not be reached. \(detail)"
         }
     }
 }

@@ -1,121 +1,58 @@
-# CloudStream in Pandora
+# CloudStream in Pandora — integrated, no bridge
 
-## What works, what cannot, and why
+The user-configured CloudStream bridge was removed on
+2027-01-02 ("remove the option to configure cloudstream
+bridge and integrate it yourself"). There is no bridge URL,
+no Save/Test step, and no server to run. This file keeps its
+old name only because snapshot pushes cannot delete files.
 
-A CloudStream plugin (`.cs3`) is a zip containing `classes.dex` — compiled
-Kotlin/Android bytecode implementing CloudStream's `MainAPI` /
-`SubtitleAPI`. iOS has no ART/Dalvik runtime, and App Store rules forbid
-executing downloaded bytecode, so **a `.cs3` plugin can never run inside
-Pandora on iOS**. No iOS app can change that; anything claiming otherwise
-is faking it.
+## Why plugins themselves cannot run
 
-Pandora therefore supports the parts that genuinely work:
+A `.cs3` plugin is Android DEX bytecode (Kotlin `MainAPI`
+compiled for ART, linked against the Android framework and
+the CloudStream library). iOS has no ART/Dalvik runtime and
+no third-party JIT entitlement, so arbitrary `.cs3` files
+cannot execute inside Pandora. That will not change.
 
-1. **Repository import + plugin management** using the real CloudStream
-   formats: `repo.json` (`pluginLists`) → `plugins.json`
-   (`name`, `internalName`, `version`, `url`, `status`, `language`,
-   `tvTypes`). `cloudstreamrepo://` links are accepted. Plugins can be
-   enabled/disabled in Settings → Services → Add CloudStream Plugin.
-2. **Streams and subtitles through a bridge you run**: a small server on
-   hardware you control (Android device, desktop, home server) that loads
-   the actual `.cs3` plugins with a real CloudStream runtime and answers
-   Pandora's JSON requests. Streams and subtitles it returns play in
-   Pandora like SkyStream/Nuvio results, with headers preserved.
+## What is integrated instead
 
-Without a configured bridge, enabled plugins show **Bridge Required** and
-contribute no streams. Pandora never downloads or executes `.cs3` code;
-the plugin URL from `plugins.json` is passed to the bridge so it can load
-the exact plugin enabled in Pandora.
+`CloudStreamEngine.swift` is a native Swift port of the
+CloudStream provider/extractor structure, keyed by plugin
+`internalName`. Repository import and enable/disable use the
+real CloudStream formats (`repo.json` -> `pluginLists` ->
+`plugins.json`, `cloudstreamrepo://` links accepted).
+Enabling a supported plugin is the only step; extraction
+runs from the phone, so IP-bound stream tokens stay valid.
 
-## Bridge protocol
+Supported providers in v1:
 
-Base URL is entered in Pandora (Settings → Services → CloudStream
-Plugins → Bridge). All bodies are JSON.
+- **Aggregator plugins** (StreamPlay, Ultima, SuperStream,
+  VidSrc, MultiMovies): VidSrc-family TMDB-ID embed chain
+  (embed -> rcp -> prorcp -> HLS + caption tracks). Streams
+  are labelled with the real source name.
+- **AllAnime / AllManga**: AllAnime GraphQL API, English
+  sub + dub, wixmp direct links and extractor hosts.
+- **Cuevana / Cuevana3**: Spanish site search + embed list,
+  feeding the shared extractor library.
+- **Subtitle plugins**: OpenSubtitles v3 by TMDB/IMDb ID,
+  Spanish first, then English. These subtitles also merge
+  into every supported provider's streams. (CloudStream has
+  no standalone subtitle-plugin category in practice; subs
+  come from providers/extractors during link loading.)
 
-### `GET {bridge}/health`
+Shared extractor library: StreamWish/HGCloud and
+VidHide/FileMoon families (packed-JS unpack), DoodStream,
+MixDrop, StreamTape, Voe, VidStack, Mp4Upload, OkRu,
+SibNet, PixelDrain.
 
-```json
-{ "ok": true, "name": "My Bridge", "plugins": ["PluginInternalName"] }
-```
+Not ported: MegaCloud/Rabbitstream/Vidplay (encrypted
+sources with rotating keys), AnimePahe/Kwik (DDoS-Guard),
+and every other provider. Unsupported plugins are labelled
+**Not Supported Yet** in Services and yield no streams;
+supported plugins are labelled **Integrated**. Nothing is
+faked: a plugin either produces real streams/subtitles
+through the integrated engine or it is labelled unsupported.
 
-### `POST {bridge}/streams`
-
-Request:
-
-```json
-{
-  "plugin": "PluginInternalName",
-  "pluginUrl": "https://…/Plugin.cs3",
-  "title": "Example Title",
-  "year": 2024,
-  "tmdbId": 12345,
-  "imdbId": "tt1234567",
-  "mediaType": "movie",
-  "season": null,
-  "episode": null
-}
-```
-
-`mediaType` is `"movie"` or `"tv"`; `season`/`episode` are set for TV.
-`year`, `tmdbId`, `imdbId` may be null.
-
-Response:
-
-```json
-{
-  "streams": [
-    {
-      "name": "Example · 1080p",
-      "url": "https://…/video.m3u8",
-      "quality": "1080p",
-      "headers": { "Referer": "https://…" },
-      "subtitles": [
-        { "name": "English", "url": "https://…/en.srt", "headers": {} }
-      ]
-    }
-  ]
-}
-```
-
-Only `http`/`https` stream and subtitle URLs are accepted.
-
-### `POST {bridge}/subtitles`
-
-Same request body as `/streams`. Response:
-
-```json
-{ "subtitles": [ { "name": "Spanish", "url": "https://…/es.vtt", "headers": {} } ] }
-```
-
-Pandora merges bridge subtitles into the stream's subtitle tracks.
-Note: CloudStream has no standalone subtitle-plugin category — subtitles
-are emitted by providers/extractors during link loading — so a bridge
-should return them from `/streams` (embedded per stream) and/or
-`/subtitles` for the same plugin.
-
-## Security notes
-
-- The bridge runs plugin code; run only plugins you trust, on your own
-  network, and do not expose it to the internet without authentication
-  in front of it. Pandora sends only title/ID lookup data to the bridge.
-- Stream headers returned by the bridge are sent to the stream host,
-  exactly as with other plugin sources.
-
-## Ready-made bridges
-
-- **Android device:** CNCVerse Bridge / open-bridge runs CloudStream
-  extensions on Android and exposes a Stremio addon manifest
-  (`http://127.0.0.1:8080/manifest.json` on that device). Pandora already
-  supports Stremio addons, so pointing Pandora at a reachable bridge
-  manifest works today with no CloudStream section setup; plugin
-  selection then happens in the bridge app.
-- **PC/server (no Android):** CloudStream Desktop projects run real
-  `.cs3` plugins on Windows/Linux via an embedded JVM sidecar
-  (dex2jar + Android stubs + CloudStream's JVM library). A headless
-  version of that runtime is the natural executor for the protocol
-  above.
-- On-device execution inside Pandora would require an embedded
-  interpreter (e.g. OpenJDK Zero, as used by Mangayomi forks for Mihon
-  extensions) plus DEX translation and a full Android/CloudStream stub
-  surface — a multi-month research project, not a feature round. JIT
-  routes are not available to sideloaded apps on current iOS hardware.
+CloudStream streams are manual search/play only (not in
+Auto Mode ranking) and downloads are not available for them
+yet; tapping one in download mode says so.
