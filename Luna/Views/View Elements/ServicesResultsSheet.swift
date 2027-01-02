@@ -1032,6 +1032,7 @@ struct ModulesSearchResultsSheet: View {
     @StateObject private var skyStreamManager = SkyStreamPluginManager.shared
     @StateObject private var nuvioManager = NuvioPluginManager.shared
 #endif
+    @StateObject private var cloudStreamManager = CloudStreamManager.shared
     @StateObject private var algorithmManager = AlgorithmManager.shared
     @ObservedObject private var theme = LunaTheme.shared
     @StateObject private var healthStore = SourceHealthStore.shared
@@ -1115,6 +1116,11 @@ struct ModulesSearchResultsSheet: View {
     @State private var showingNuvioPlayAlert = false
     @State private var showingNuvioPicker = false
 #endif
+    // CloudStream bridge results, keyed by plugin record id. Kept outside
+    // the ResultItem/AutoMode machinery: manual search and playback only.
+    @State private var cloudStreamResults: [String: [StreamOption]] = [:]
+    @State private var cloudStreamSearching = false
+    @State private var cloudStreamSearchTask: Task<Void, Never>?
     private static let maxRetainedServiceResultsPerService = 300
     private static let maxVisibleServiceResultsPerService = 80
     private static let maxRetainedServiceStreamOptions = 300
@@ -1470,6 +1476,7 @@ struct ModulesSearchResultsSheet: View {
             || !stremioManager.activeAddons.isEmpty
             || activeSkyStreamSourceCount > 0
             || activeNuvioSourceCount > 0
+            || cloudStreamManager.canFetchStreams
     }
 
     private var stremioCatalogTitleCandidates: [String] {
@@ -1874,6 +1881,7 @@ struct ModulesSearchResultsSheet: View {
             || viewModel.isSearchingStremio
             || isSearchingSkyStream
             || isSearchingNuvio
+            || cloudStreamSearching
             || isResolvingStremioStyleServiceStreams
     }
 
@@ -3753,6 +3761,7 @@ struct ModulesSearchResultsSheet: View {
         if !autoModeOnly || showManualPicker {
             startSkyStreamSearch()
             startNuvioSearch()
+            startCloudStreamSearch()
         }
 #endif
     }
@@ -3864,6 +3873,7 @@ struct ModulesSearchResultsSheet: View {
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
             startSkyStreamSearch(preservingCompletedResults: !restartCompletedSearches)
             startNuvioSearch(preservingCompletedResults: !restartCompletedSearches)
+            startCloudStreamSearch()
 #endif
 
             scheduleStremioStyleServiceResolution()
@@ -5759,6 +5769,7 @@ struct ModulesSearchResultsSheet: View {
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
         startSkyStreamSearch()
         startNuvioSearch()
+        startCloudStreamSearch()
 #endif
     }
 
@@ -5947,6 +5958,8 @@ struct ModulesSearchResultsSheet: View {
                                 .listRowBackground(Color.clear)
                                 .lunaHideListRowSeparator()
                         }
+
+                        cloudStreamSection
                     }
                     .listStyle(.plain)
                     .modifier(LunaSourceSheetStyleModifier())
@@ -6140,6 +6153,7 @@ struct ModulesSearchResultsSheet: View {
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
                 startSkyStreamSearch()
                 startNuvioSearch()
+                startCloudStreamSearch()
 #endif
             }
         }
@@ -6173,6 +6187,7 @@ struct ModulesSearchResultsSheet: View {
                 startAutoModeIfNeeded()
             } else {
                 startNuvioSearch()
+                startCloudStreamSearch()
             }
         }
 
@@ -6187,6 +6202,7 @@ struct ModulesSearchResultsSheet: View {
                 nuvioSearchedSourceIds.removeAll()
                 nuvioOutcomes.removeAll()
                 startNuvioSearch()
+                startCloudStreamSearch()
             }
         }
 
@@ -6209,6 +6225,7 @@ struct ModulesSearchResultsSheet: View {
                 startStremioSearch()
                 startSkyStreamSearch()
                 startNuvioSearch()
+                startCloudStreamSearch()
             }
         }
 #endif
@@ -7657,6 +7674,259 @@ struct ModulesSearchResultsSheet: View {
         viewModel.isFetchingStreams = false
         viewModel.streamError = message
         viewModel.showingStreamError = true
+    }
+
+
+    // MARK: - CloudStream (bridge)
+
+    @ViewBuilder
+    private var cloudStreamSection: some View {
+        let plugins = cloudStreamManager.enabledPlugins.filter {
+            !(cloudStreamResults[$0.id] ?? []).isEmpty
+        }
+        if cloudStreamManager.canFetchStreams {
+            if cloudStreamSearching && plugins.isEmpty {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                    Text("CloudStream")
+                        .font(sourceTitleFont)
+                        .foregroundColor(sourcePrimaryColor)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .stremioStyleStreamCard()
+                .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+                .listRowBackground(Color.clear)
+                .lunaHideListRowSeparator()
+            }
+            ForEach(plugins) { plugin in
+                ForEach(cloudStreamResults[plugin.id] ?? []) { option in
+                    Button {
+                        playCloudStream(option, plugin: plugin)
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: "cloud.fill")
+                                .foregroundColor(sourceAccentColor)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(plugin.displayName)
+                                    .font(sourceTitleFont)
+                                    .foregroundColor(sourcePrimaryColor)
+                                Text(option.name)
+                                    .font(sourceBodyFont)
+                                    .foregroundColor(sourceSecondaryColor)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .stremioStyleStreamCard()
+                    .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+                    .listRowBackground(Color.clear)
+                    .lunaHideListRowSeparator()
+                }
+            }
+        }
+    }
+
+    private func startCloudStreamSearch() {
+        cloudStreamManager.load()
+        guard sheetWorkIsActive, cloudStreamManager.canFetchStreams else { return }
+        cloudStreamSearchTask?.cancel()
+        cloudStreamResults.removeAll()
+        cloudStreamSearching = true
+
+        let plugins = cloudStreamManager.enabledPlugins
+        let title = effectiveTitle
+        let year = mediaYear
+        let tmdb = tmdbId > 0 ? tmdbId : nil
+        let imdb = imdbId
+        let movie = isMovie
+        let season = isMovie ? nil : streamLookupSeasonNumber
+        let episode = isMovie ? nil : streamLookupEpisodeNumber
+        let generation = manualSearchGeneration
+
+        cloudStreamSearchTask = Task { @MainActor in
+            // Subtitle-only plugins feed every stream; other plugins'
+            // subtitles merge into their own streams.
+            var sharedSubtitles: [ServiceSubtitleTrack] = []
+            for plugin in plugins where plugin.tvTypes.contains("Subtitle") {
+                if let subtitles = try? await cloudStreamManager.fetchSubtitles(
+                    plugin: plugin, title: title, year: year, tmdbId: tmdb,
+                    imdbId: imdb, isMovie: movie, season: season, episode: episode
+                ) {
+                    sharedSubtitles.append(contentsOf: subtitles.map {
+                        ServiceSubtitleTrack(title: $0.name ?? plugin.displayName, url: $0.url, headers: $0.headers)
+                    })
+                }
+            }
+
+            for plugin in plugins where !plugin.tvTypes.contains("Subtitle") {
+                guard !Task.isCancelled, generation == manualSearchGeneration else { break }
+                async let streamsResult = try? cloudStreamManager.fetchStreams(
+                    plugin: plugin, title: title, year: year, tmdbId: tmdb,
+                    imdbId: imdb, isMovie: movie, season: season, episode: episode
+                )
+                async let subtitlesResult = try? cloudStreamManager.fetchSubtitles(
+                    plugin: plugin, title: title, year: year, tmdbId: tmdb,
+                    imdbId: imdb, isMovie: movie, season: season, episode: episode
+                )
+                let streams = await streamsResult ?? []
+                let ownSubtitles = (await subtitlesResult ?? []).map {
+                    ServiceSubtitleTrack(title: $0.name ?? plugin.displayName, url: $0.url, headers: $0.headers)
+                }
+                guard !Task.isCancelled, generation == manualSearchGeneration else { break }
+                let options = streams.prefix(40).map { stream -> StreamOption in
+                    var tracks = (stream.subtitles ?? []).map {
+                        ServiceSubtitleTrack(title: $0.name ?? plugin.displayName, url: $0.url, headers: $0.headers)
+                    }
+                    tracks.append(contentsOf: ownSubtitles)
+                    tracks.append(contentsOf: sharedSubtitles)
+                    var seen = Set<String>()
+                    tracks = tracks.filter { seen.insert($0.url).inserted }
+                    let label = [stream.name, stream.quality]
+                        .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · ")
+                    return StreamOption(
+                        name: label.isEmpty ? plugin.displayName : label,
+                        url: stream.url,
+                        headers: stream.headers,
+                        subtitle: nil,
+                        subtitleTracks: tracks,
+                        metadataHints: [stream.quality].compactMap { $0 }
+                    )
+                }
+                if !options.isEmpty {
+                    cloudStreamResults[plugin.id] = Array(options)
+                }
+            }
+            if generation == manualSearchGeneration {
+                cloudStreamSearching = false
+                cloudStreamSearchTask = nil
+            }
+        }
+    }
+
+    private func playCloudStream(_ option: StreamOption, plugin: CloudStreamPluginRecord) {
+        guard sheetWorkIsActive else { return }
+        guard !downloadMode else {
+            viewModel.streamError = "CloudStream downloads are not available yet."
+            viewModel.showingStreamError = true
+            return
+        }
+        guard let streamURL = URL(string: option.url),
+              CloudStreamManager.isPlayableHTTPURL(option.url) else {
+            viewModel.streamError = "The CloudStream bridge returned a stream URL Pandora could not read."
+            viewModel.showingStreamError = true
+            return
+        }
+
+        viewModel.resetStreamState()
+        let playbackTraceID = String(UUID().uuidString.prefix(8))
+        var playerHeaders: [String: String] = ["User-Agent": URLSession.randomUserAgent]
+        for (key, value) in option.headers ?? [:] {
+            playerHeaders[key] = value
+        }
+        let subtitleTracks = option.subtitleTracks.filter {
+            CloudStreamManager.isPlayableHTTPURL($0.url)
+        }
+        let subtitleURLs: [String]? = subtitleTracks.isEmpty ? nil : subtitleTracks.map(\.url)
+        let subtitleNames: [String]? = subtitleTracks.isEmpty ? nil : subtitleTracks.map(\.title)
+        let subtitleHeaderPairs = subtitleTracks.compactMap { track -> (String, [String: String])? in
+            guard let headers = track.headers, !headers.isEmpty else { return nil }
+            return (track.url, headers)
+        }
+        let subtitleHeaders: [String: [String: String]]? = subtitleHeaderPairs.isEmpty
+            ? nil
+            : Dictionary(subtitleHeaderPairs, uniquingKeysWith: { first, _ in first })
+
+        let posterURL = resolvedPosterURL
+        let playerMediaInfo: MediaInfo? = {
+            if isMovie {
+                return .movie(id: tmdbId, title: playerMediaTitle, posterURL: posterURL, isAnime: isAnimeContent)
+            }
+            guard let episode = selectedEpisode else { return nil }
+            return .episode(
+                showId: tmdbId,
+                seasonNumber: episode.seasonNumber,
+                episodeNumber: episode.episodeNumber,
+                showTitle: playerMediaTitle,
+                showPosterURL: posterURL,
+                isAnime: isAnimeContent
+            )
+        }()
+        let resolvedPreset = PlayerPreset.presets.first
+            ?? PlayerPreset(id: .sdrRec709, title: "Default", summary: "", stream: nil, commands: [])
+        let launchContext = PlaybackLaunchContext(
+            traceID: playbackTraceID,
+            traceCreatedAt: Date(),
+            sourceId: plugin.id,
+            sourceName: plugin.displayName,
+            sourceKind: .cloudStream,
+            autoMode: false,
+            streamURL: streamURL.absoluteString,
+            streamName: option.name,
+            headers: playerHeaders,
+            subtitles: subtitleURLs ?? [],
+            subtitleNames: subtitleNames,
+            subtitleHeadersByURL: subtitleHeaders,
+            retryCount: 0,
+            titleCandidates: [playerMediaTitle, effectiveTitle].filter { !$0.isEmpty },
+            providerContentReference: nil,
+            ephemeralProxyOwnership: nil
+        )
+        Logger.shared.log(
+            "Playback resolve diagnostics sourceID=\(plugin.id) kind=cloudStream plugin=\(plugin.internalName) subtitles=\(subtitleTracks.count)",
+            type: "StreamDiagnostics"
+        )
+
+        if onResolvedPlaybackRequest != nil {
+            let request = PlayerResolvedPlaybackRequest(
+                url: streamURL,
+                preset: resolvedPreset,
+                headers: playerHeaders,
+                subtitles: subtitleURLs,
+                subtitleNames: subtitleNames,
+                subtitleHeadersByURL: subtitleHeaders,
+                mediaInfo: playerMediaInfo,
+                imdbId: imdbId,
+                isAnimeHint: hasAnimeLookupContext,
+                isAnimationContentHint: isAnimationGenre16,
+                originalTMDBSeasonNumber: effectivePlaybackContext?.resolvedTMDBSeasonNumber ?? originalTMDBSeasonNumber,
+                originalTMDBEpisodeNumber: effectivePlaybackContext?.resolvedTMDBEpisodeNumber ?? originalTMDBEpisodeNumber,
+                episodePlaybackContext: effectivePlaybackContext,
+                launchContext: launchContext,
+                autoModeRecoveryIdentity: autoModeRecoveryIdentity,
+                mediaYear: mediaYear
+            )
+            finishResolvedPlayback(request)
+            return
+        }
+
+        presentCoordinatedPlayback(
+            url: streamURL,
+            preset: resolvedPreset,
+            headers: playerHeaders,
+            subtitles: subtitleURLs ?? [],
+            subtitleNames: subtitleNames,
+            subtitleHeadersByURL: subtitleHeaders,
+            mediaInfo: playerMediaInfo,
+            imdbID: imdbId,
+            launchContext: launchContext,
+            isAnime: hasAnimeLookupContext,
+            isAnimation: isAnimationGenre16,
+            originalTMDBSeasonNumber: effectivePlaybackContext?.resolvedTMDBSeasonNumber ?? originalTMDBSeasonNumber,
+            originalTMDBEpisodeNumber: effectivePlaybackContext?.resolvedTMDBEpisodeNumber ?? originalTMDBEpisodeNumber,
+            sourceName: plugin.displayName
+        )
     }
 
     private func playNuvio(

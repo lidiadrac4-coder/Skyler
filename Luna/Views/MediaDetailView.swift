@@ -731,7 +731,12 @@ struct MediaDetailContentView: View {
                         LunaLoadingIndicator()
                             .scaleEffect(0.75)
                     }
-                    Spacer(minLength: 0)
+                    // Reliquary header: hairline runs from the
+                    // title to the section's inner lining.
+                    Rectangle()
+                        .fill(LunaGlassLining.gold.gradient.opacity(0.45))
+                        .frame(height: 0.6)
+                        .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
@@ -746,6 +751,7 @@ struct MediaDetailContentView: View {
                     .padding(.vertical, 14)
             }
         }
+        .pandoraReliquaryLining()
         .padding(.horizontal, 14)
         .environment(\.lunaGlassLining, .gold)
     }
@@ -1836,10 +1842,13 @@ struct MediaDetailContentView: View {
 
     @ViewBuilder
     private var detailBackground: some View {
-        // Pandora is the only theme: native portrait/landscape artwork
-        // (or the user's custom background) with the hero bleed above it.
+        // Pandora is the only theme: native portrait/landscape
+        // artwork (or the user's custom background), SHARP. The
+        // 2.2pt blur that used to sit here blurred the whole
+        // Pandora background on the detail page (user,
+        // 2027-01-02: "In detail page the background is blurred.
+        // Fix this") — no blur, material or veil over it now.
         KitsuneAppBackdrop()
-            .blur(radius: 2.2)
     }
 
     @ViewBuilder
@@ -2746,13 +2755,49 @@ struct MediaDetailContentView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: heroCardHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        // Complete detail redesign (user, 2027-01-02): the hero
+        // is a gothic-arch reliquary frame — tall arched top
+        // corners, squared-off base, continuous gold lining with
+        // an inner hairline and a crown diamond on the rim. The
+        // artwork itself stays sharp Full/Ultra HD, no fade, no
+        // bleed, no logo overlay.
+        .clipShape(UnevenRoundedRectangle(
+            topLeadingRadius: 72,
+            bottomLeadingRadius: 24,
+            bottomTrailingRadius: 24,
+            topTrailingRadius: 72,
+            style: .continuous
+        ))
         .overlay {
-            // Continuous gold lining surrounding the inset hero,
-            // the same gradient/weight as the Anime Filters
-            // section lining (single lining, no white frame).
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
+            UnevenRoundedRectangle(
+                topLeadingRadius: 72,
+                bottomLeadingRadius: 24,
+                bottomTrailingRadius: 24,
+                topTrailingRadius: 72,
+                style: .continuous
+            )
+            .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9)
+        }
+        .overlay {
+            UnevenRoundedRectangle(
+                topLeadingRadius: 66,
+                bottomLeadingRadius: 18,
+                bottomTrailingRadius: 18,
+                topTrailingRadius: 66,
+                style: .continuous
+            )
+            .strokeBorder(LunaGlassLining.gold.gradient.opacity(0.38), lineWidth: 0.6)
+            .padding(6)
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .top) {
+            Image(systemName: "diamond.fill")
+                .font(.system(size: 9))
+                .foregroundColor(kitsuneGold)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+                .offset(y: -5)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .shadow(color: .black.opacity(0.22), radius: 12, y: 7)
         .padding(.horizontal, heroCardHorizontalInset)
@@ -2774,12 +2819,13 @@ struct MediaDetailContentView: View {
                     mediaDetailElementView(element)
                 }
 
-                // Closing gold diamond divider (2027-01-01 video),
-                // clear of the floating bottom bar.
+                // Closing gold diamond divider. No bottom bar
+                // any more (removed 2027-01-02), so the closing
+                // clearance is just breathing room.
                 kitsuneOrnamentDivider
                     .frame(maxWidth: .infinity)
                     .padding(.top, 10)
-                Spacer(minLength: 72)
+                Spacer(minLength: 28)
             }
             .frame(maxWidth: usesLandscapeDetailComposition ? wideDetailContentMaxWidth : (usesWideDetailLayout ? 900 : .infinity))
             .background(
@@ -3198,6 +3244,7 @@ struct MediaDetailContentView: View {
             .padding(.vertical, isTvOS ? 20 : 15)
             .frame(maxWidth: .infinity)
         }
+        .pandoraReliquaryLining()
         .padding(.horizontal, 14)
         .environment(\.lunaGlassLining, .gold)
     }
@@ -3752,6 +3799,7 @@ struct MediaDetailContentView: View {
             .frame(maxWidth: .infinity)
             }
             }
+            .pandoraReliquaryLining()
             .padding(.horizontal, isTvOS ? 60 : 14)
             .environment(\.lunaGlassLining, .gold)
         }

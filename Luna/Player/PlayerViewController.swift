@@ -1676,6 +1676,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     private var playbackTraceLastLoadingValue: Bool?
     private var playbackTraceLastPauseValue: Bool?
     private var mpvSilentStartupRetryKey: String?
+    /// Bounded gateway-error (502/503/504/429) startup retries
+    /// per stream, before Auto Mode fallthrough / failure card.
+    private var mpvGatewayStartupRetryKey: String?
+    private var mpvGatewayStartupRetryCount = 0
     private var pendingRendererRestartRetryGeneration: Int?
     private var pendingPlaybackFailureAlert: PandoraPlaybackFailureViewController?
     private var userSelectedAudioTrack = false
@@ -5159,6 +5163,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             return
         }
         playbackDidStart = true
+        mpvGatewayStartupRetryKey = nil
+        mpvGatewayStartupRetryCount = 0
         PlaybackCoordinator.shared.notePlaybackConfirmed(engine: .mpv)
         refreshIdleTimerForPlayback(reason: "playback-started-\(reason)")
         playbackStartupWorkItem?.cancel()
@@ -5326,6 +5332,32 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if !isVLCPlayer, attemptMPVTransportBridgeFallbackIfNeeded(after: message) {
             return
         }
+        // Transient gateway errors from the stream host (user
+        // log 2027-01-02: "http: HTTP error 502 Bad Gateway" at
+        // 0.48s) get up to two bounded silent retries with
+        // backoff — including in Auto Mode, before handing back
+        // for the next stream — instead of a dead empty screen.
+        // Only after those are exhausted does the existing
+        // Auto Mode fallthrough / short Playback Failed card run.
+        if !isVLCPlayer, Self.isTransientGatewayFailure(message) {
+            let retryKey = playbackLaunchContext?.streamURL ?? initialURL?.absoluteString ?? message
+            if mpvGatewayStartupRetryKey != retryKey {
+                mpvGatewayStartupRetryKey = retryKey
+                mpvGatewayStartupRetryCount = 0
+            }
+            if mpvGatewayStartupRetryCount < 2 {
+                mpvGatewayStartupRetryCount += 1
+                playbackFailureHandled = true
+                playbackStartupWorkItem?.cancel()
+                let delay = mpvGatewayStartupRetryCount == 1 ? 1.5 : 4.0
+                Logger.shared.log("[PlayerVC.PlaybackStart] MPV gateway startup retry \(mpvGatewayStartupRetryCount)/2 after \(delay)s: \(message)", type: "MPV")
+                restartRendererAndRetryPlayback(
+                    afterLoadGeneration: playbackLoadGeneration,
+                    delaySeconds: delay
+                )
+                return
+            }
+        }
         if !isVLCPlayer,
            (playbackLaunchContext?.autoMode != true || isCoordinatorEngineFallback),
            shouldSilentlyRetryMPVStartup(after: message) {
@@ -5378,6 +5410,17 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         } else {
             showManualPlaybackFailureAlert(report)
         }
+    }
+
+    /// HTTP gateway/throttling failures from a stream host are
+    /// transient by nature: the same URL often answers seconds
+    /// later. Matched on the mpv/AVFoundation message text.
+    static func isTransientGatewayFailure(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return lower.contains("502") || lower.contains("bad gateway")
+            || lower.contains("503") || lower.contains("service unavailable")
+            || lower.contains("504") || lower.contains("gateway timeout")
+            || lower.contains("429") || lower.contains("too many requests")
     }
 
     private func shouldSilentlyRetryMPVStartup(after message: String) -> Bool {
@@ -5444,10 +5487,20 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         present(alert, animated: true)
     }
 
-    private func restartRendererAndRetryPlayback(afterLoadGeneration failedGeneration: Int) {
+    private func restartRendererAndRetryPlayback(
+        afterLoadGeneration failedGeneration: Int,
+        delaySeconds: Double = 0
+    ) {
         pendingRendererRestartRetryGeneration = failedGeneration
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            if delaySeconds > 0 {
+                try? await Task.sleep(
+                    nanoseconds: UInt64(delaySeconds * 1_000_000_000)
+                )
+            }
+            guard let self, !self.isClosing,
+                  self.pendingRendererRestartRetryGeneration == failedGeneration
+            else { return }
             let retainedProxyURL = self.initialURL.flatMap {
                 self.isLocalProxyURL($0) ? $0 : nil
             }
@@ -11800,6 +11853,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 #else
                 return false
 #endif
+            case .cloudStream:
+                // Bridge streams have no in-app refresh reference.
+                return false
             }
         }()
         if hasRefreshableProviderReference {

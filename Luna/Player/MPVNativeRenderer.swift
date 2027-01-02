@@ -2242,6 +2242,7 @@ final class MPVNativeRenderer: PlayerRenderer {
         let targetChanged = offscreenTarget != lastOffscreenTargetSize
         let shouldForceRender = forcedOpenGLRenderCount > 0
             || needsFrameAtFinalSize || targetChanged
+            || !hasLoggedFirstFrame
         guard updateFlags & MPV_RENDER_UPDATE_FRAME.rawValue != 0 || shouldForceRender else {
             if updateFlags > 0 { scheduleRender() }
             return
@@ -2276,7 +2277,28 @@ final class MPVNativeRenderer: PlayerRenderer {
                 internal_format: lunaMPVFBOInternalFormat(for: glContext)
             )
             renderResult = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
-            if renderResult >= 0 {
+            if renderResult < 0 {
+                // Offscreen render failed: never present the
+                // black drawable. Remember this size as
+                // unavailable and fall through to direct panel
+                // rendering in the same pass (empty-screen
+                // repeat, 2027-01-02).
+                offscreenUnavailableSignature = "\(Int(target.width))x\(Int(target.height))"
+                logMPV("literal4K offscreen render failed result=\(renderResult) fallback=panel")
+                renderResult = renderDirectToDrawable(
+                    context: context,
+                    drawableFramebuffer: drawableFramebuffer,
+                    drawableWidth: drawableWidth,
+                    drawableHeight: drawableHeight,
+                    flipY: &flipY
+                )
+                if renderResult >= 0 {
+                    renderedSize = aspectFitSize(
+                        contentSize: currentVideoSize(),
+                        in: CGSize(width: CGFloat(drawableWidth), height: CGFloat(drawableHeight))
+                    )
+                }
+            } else {
                 let dest = aspectFitRect(
                     contentSize: target,
                     in: CGSize(width: CGFloat(drawableWidth), height: CGFloat(drawableHeight))
@@ -2289,24 +2311,48 @@ final class MPVNativeRenderer: PlayerRenderer {
                 glViewport(0, 0, GLsizei(drawableWidth), GLsizei(drawableHeight))
                 glClearColor(0, 0, 0, 1)
                 glClear(GLbitfield(0x4000))
+                // Drain stale errors so the blit check below is
+                // the blit's own, not mpv's.
+                while glGetError() != GLenum(GL_NO_ERROR) {}
                 glBlitFramebuffer(
                     0, 0, GLint(target.width), GLint(target.height),
                     GLint(dest.minX), GLint(dest.minY), GLint(dest.maxX), GLint(dest.maxY),
                     GLbitfield(0x4000), GLenum(GL_LINEAR)
                 )
                 glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(drawableFramebuffer))
-                renderedSize = target
+                // A failed blit (GL error) leaves the cleared
+                // black drawable on screen while mpv believes
+                // the frame swapped. Check and fall back to a
+                // direct render in the same pass instead.
+                let blitError = glGetError()
+                if blitError != GLenum(GL_NO_ERROR) {
+                    offscreenUnavailableSignature = "\(Int(target.width))x\(Int(target.height))"
+                    logMPV("literal4K blit failed glError=\(blitError) fallback=panel")
+                    renderResult = renderDirectToDrawable(
+                        context: context,
+                        drawableFramebuffer: drawableFramebuffer,
+                        drawableWidth: drawableWidth,
+                        drawableHeight: drawableHeight,
+                        flipY: &flipY
+                    )
+                    if renderResult >= 0 {
+                        renderedSize = aspectFitSize(
+                            contentSize: currentVideoSize(),
+                            in: CGSize(width: CGFloat(drawableWidth), height: CGFloat(drawableHeight))
+                        )
+                    }
+                } else {
+                    renderedSize = target
+                }
             }
         } else {
-            glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(drawableFramebuffer))
-            glViewport(0, 0, GLsizei(drawableWidth), GLsizei(drawableHeight))
-            var fbo = LunaMPVOpenGLFBO(
-                fbo: Int32(drawableFramebuffer),
-                w: Int32(drawableWidth),
-                h: Int32(drawableHeight),
-                internal_format: lunaMPVFBOInternalFormat(for: glContext)
+            renderResult = renderDirectToDrawable(
+                context: context,
+                drawableFramebuffer: drawableFramebuffer,
+                drawableWidth: drawableWidth,
+                drawableHeight: drawableHeight,
+                flipY: &flipY
             )
-            renderResult = renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
             if renderResult >= 0 {
                 renderedSize = aspectFitSize(
                     contentSize: currentVideoSize(),
@@ -2338,6 +2384,29 @@ final class MPVNativeRenderer: PlayerRenderer {
         if updateFlags > 0 {
             scheduleRender()
         }
+    }
+
+    /// Direct-to-panel render: the fallback whenever the
+    /// literal-4K offscreen path cannot present, and the normal
+    /// path when upscaling to 4K is inactive. Caller has the GL
+    /// context current and the drawable bound/validated.
+    private func renderDirectToDrawable(
+        context: OpaquePointer,
+        drawableFramebuffer: GLint,
+        drawableWidth: Int,
+        drawableHeight: Int,
+        flipY: inout Int32
+    ) -> Int32 {
+        guard let glContext else { return -1 }
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(drawableFramebuffer))
+        glViewport(0, 0, GLsizei(drawableWidth), GLsizei(drawableHeight))
+        var fbo = LunaMPVOpenGLFBO(
+            fbo: Int32(drawableFramebuffer),
+            w: Int32(drawableWidth),
+            h: Int32(drawableHeight),
+            internal_format: lunaMPVFBOInternalFormat(for: glContext)
+        )
+        return renderOpenGLFrame(context: context, fbo: &fbo, flipY: &flipY, reportSwap: true)
     }
 
     private func aspectFitSize(contentSize: CGSize, in container: CGSize) -> CGSize {
