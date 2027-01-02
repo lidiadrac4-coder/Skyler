@@ -1091,7 +1091,9 @@ final class MPVNativeRenderer: PlayerRenderer {
     private var offscreenFramebuffer: GLuint = 0
     private var offscreenTexture: GLuint = 0
     private var offscreenSize: CGSize = .zero
-    private var lastOffscreenTargetSize: CGSize = .zero
+    /// nil = direct-to-panel rendering; .zero = no target seen yet
+    /// (desiredOffscreenRenderSize returns nil for the panel path).
+    private var lastOffscreenTargetSize: CGSize? = .zero
     private var lastActualRenderSize: CGSize = .zero
     private var offscreenUnavailableSignature = ""
     private var thermalStepDownLogged = false
@@ -3743,6 +3745,11 @@ final class MPVNativeRenderer: PlayerRenderer {
     func applySubtitleStyle(_ style: SubtitleStyle) { }
     var isPausedState: Bool { true }
     var supportsBitmapSubtitleTracks: Bool { false }
+    // Members PlayerViewController references unconditionally;
+    // without them this stub branch does not compile.
+    var contentIsAnimation = false
+    var legacyUpscalingSummary: String { "Off" }
+    var legacyUpscaledRenderSize: CGSize? { nil }
 }
 #endif
 

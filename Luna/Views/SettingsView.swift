@@ -495,13 +495,21 @@ struct SettingsView: View {
     }
 #endif
 
+    @ViewBuilder
     private var settingsContent: some View {
         #if os(tvOS)
-        List {
-            settingsListContent
+        if #available(tvOS 17.0, *) {
+            List {
+                settingsListContent
+            }
+            .listStyle(.grouped)
+            .scrollClipDisabled()
+        } else {
+            List {
+                settingsListContent
+            }
+            .listStyle(.grouped)
         }
-        .listStyle(.grouped)
-        .scrollClipDisabled()
         #else
         ScrollViewReader { scrollProxy in
             ScrollView {

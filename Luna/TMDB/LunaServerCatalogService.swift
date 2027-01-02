@@ -136,6 +136,21 @@ struct LunaServerBrowseResponse {
     let warnings: [String]
 }
 
+/// Browse failures are thrown, never smuggled back through shared mutable
+/// state: a superseded request must surface as CancellationError (which
+/// the UI swallows), a locked catalogue as the locked message, and a
+/// genuine network/server failure as a short retryable message. Raw
+/// NSURLError text must never reach the user.
+enum CatalogueBrowseError: LocalizedError {
+    case unavailable(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable(let message): return message
+        }
+    }
+}
+
 private struct MyDubListWorkerAnimeResponse: Decodable {
     let results: [TMDBSearchResult]
     let hasMore: Bool
@@ -167,7 +182,13 @@ actor LunaServerCatalogService {
     }()
 
     private var lastSearchSucceeded = false
-    private var lastBrowseFailure: String?
+    /// Identical concurrent Browse requests (the visible Browse page and
+    /// the hidden preload host ask for the same anime/TV page whenever
+    /// preferences change) share one network request instead of racing
+    /// each other against the Worker. Keyed by media type, page, the
+    /// full preference set and the catalog* settings, so a preference
+    /// change always starts a fresh request with the latest values.
+    private var inFlightBrowse: [String: (id: UUID, task: Task<LunaServerBrowseResponse, Error>)] = [:]
     private var animeWorkerCursors: [String: (providerPage: Int, providerOffset: Int)] = [:]
     private var searchCache: [String: (expiresAt: Date, response: LunaServerSearchResponse)] = [:]
     private var browseCache: [String: (expiresAt: Date, response: LunaServerBrowseResponse)] = [:]
@@ -181,10 +202,13 @@ actor LunaServerCatalogService {
         searchCache = [:]
         browseCache = [:]
         animeWorkerCursors = [:]
+        // Requests issued under the previous password must not complete
+        // into the caches after invalidation.
+        for entry in inFlightBrowse.values { entry.task.cancel() }
+        inFlightBrowse = [:]
     }
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
-    var lastBrowseFailureDescription: String? { lastBrowseFailure }
     func search(query: String, mediaTypes: [String]) async -> LunaServerSearchResponse {
         lastSearchSucceeded = false
         let startedAt = Date.timeIntervalSinceReferenceDate
@@ -201,7 +225,6 @@ actor LunaServerCatalogService {
         // serve cached catalogue results) until it is entered.
         guard CataloguePasswordStore.hasPassword else {
             lastSearchSucceeded = false
-            lastBrowseFailure = CataloguePasswordStore.lockedMessage
             return LunaServerSearchResponse(
                 results: [], succeeded: false, isPartial: true,
                 warnings: [CataloguePasswordStore.lockedWarning],
@@ -358,7 +381,6 @@ actor LunaServerCatalogService {
         if warnings.contains(CataloguePasswordStore.lockedWarning) {
             searchCache = [:]
             browseCache = [:]
-            lastBrowseFailure = CataloguePasswordStore.lockedMessage
         }
         let unique = uniqueByIdentity.values.sorted { $0.popularity > $1.popularity }
         let succeeded = failedMediaTypes.isEmpty
@@ -422,12 +444,10 @@ actor LunaServerCatalogService {
     private func fetchAnimeBrowsePage(
         filters: [String: Any],
         page: Int
-    ) async -> LunaServerBrowseResponse? {
+    ) async throws -> LunaServerBrowseResponse {
         guard CataloguePasswordStore.hasPassword else {
-            lastBrowseFailure = CataloguePasswordStore.lockedMessage
-            return nil
+            throw CataloguePasswordStore.lockedError()
         }
-        lastBrowseFailure = nil
         let defaults = ProfileSettingsStore.active
         func strings(_ value: Any?) -> [String] {
             (value as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -532,7 +552,11 @@ actor LunaServerCatalogService {
         guard let signatureData = try? JSONSerialization.data(
             withJSONObject: requestBody,
             options: [.sortedKeys]
-        ) else { return nil }
+        ) else {
+            throw CatalogueBrowseError.unavailable(
+                "Couldn't load the anime catalogue. Tap Try Again."
+            )
+        }
         let signature = signatureData.base64EncodedString()
         let cursor = page <= 1
             ? (providerPage: 1, providerOffset: 0)
@@ -541,60 +565,178 @@ actor LunaServerCatalogService {
         requestBody["providerOffset"] = cursor.providerOffset
 
         guard let url = URL(string: "https://mydublist-eclipse.lidiadrac4.workers.dev/api/luna/anime") else {
-            return nil
-        }
-        var request = URLRequest(url: url, timeoutInterval: 8)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Luna/1.0", forHTTPHeaderField: "User-Agent")
-        guard CataloguePasswordStore.authorize(&request) else {
-            lastBrowseFailure = CataloguePasswordStore.lockedMessage
-            return nil
-        }
-        do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if (response as? HTTPURLResponse)?.statusCode == 401 {
-                searchCache = [:]
-                browseCache = [:]
-                lastBrowseFailure = CataloguePasswordStore.lockedMessage
-                Logger.shared.log("MyDubList anime Worker rejected the catalogue password (HTTP 401)", type: "Catalog")
-                return nil
-            }
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-                Logger.shared.log("MyDubList anime Worker failed HTTP \(status)", type: "Catalog")
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(MyDubListWorkerAnimeResponse.self, from: data)
-            animeWorkerCursors[signature] = (
-                providerPage: decoded.providerPage,
-                providerOffset: decoded.providerOffset
+            throw CatalogueBrowseError.unavailable(
+                "Couldn't load the anime catalogue. Tap Try Again."
             )
-            return LunaServerBrowseResponse(
-                results: decoded.results,
-                hasMore: decoded.hasMore,
-                isPartial: false,
-                warnings: []
-            )
-        } catch {
-            Logger.shared.log("MyDubList anime Worker request failed: \(error.localizedDescription)", type: "Catalog")
-            return nil
+        }
+        // A fresh preference set can make the Worker scan cold; the old
+        // 8-second timeout abandoned those valid pages and the failure
+        // surfaced to the user as a raw NSURLError. Allow a realistic
+        // scan budget and retry one transient timeout/connection drop
+        // before reporting a (friendly, retryable) failure. Cancellation
+        // is never retried and never converted into a failure: a request
+        // superseded by newer preferences must disappear silently.
+        var attempt = 0
+        while true {
+            attempt += 1
+            var request = URLRequest(url: url, timeoutInterval: 30)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Luna/1.0", forHTTPHeaderField: "User-Agent")
+            guard CataloguePasswordStore.authorize(&request) else {
+                throw CataloguePasswordStore.lockedError()
+            }
+            do {
+                try Task.checkCancellation()
+                request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+                let (data, response) = try await Self.tmdbBrowseSession.data(for: request)
+                if (response as? HTTPURLResponse)?.statusCode == 401 {
+                    searchCache = [:]
+                    browseCache = [:]
+                    Logger.shared.log("MyDubList anime Worker rejected the catalogue password (HTTP 401)", type: "Catalog")
+                    throw CataloguePasswordStore.lockedError()
+                }
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                    Logger.shared.log("MyDubList anime Worker failed HTTP \(status)", type: "Catalog")
+                    throw CatalogueBrowseError.unavailable(
+                        "The anime catalogue is temporarily unavailable. Tap Try Again."
+                    )
+                }
+                let decoded = try JSONDecoder().decode(MyDubListWorkerAnimeResponse.self, from: data)
+                animeWorkerCursors[signature] = (
+                    providerPage: decoded.providerPage,
+                    providerOffset: decoded.providerOffset
+                )
+                return LunaServerBrowseResponse(
+                    results: decoded.results,
+                    hasMore: decoded.hasMore,
+                    isPartial: false,
+                    warnings: []
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch let error as CatalogueBrowseError {
+                throw error
+            } catch {
+                if CataloguePasswordStore.isLockedError(error) { throw error }
+                let nsError = error as NSError
+                Logger.shared.log(
+                    "MyDubList anime Worker request failed [\(nsError.domain):\(nsError.code)]: \(error.localizedDescription) (attempt \(attempt))",
+                    type: "Catalog"
+                )
+                let transient = (error as? URLError).map {
+                    $0.code == .timedOut || $0.code == .networkConnectionLost
+                } ?? false
+                if transient, attempt < 2, !Task.isCancelled {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
+                }
+                throw CatalogueBrowseError.unavailable(
+                    "Couldn't reach the anime catalogue. Check your connection and tap Try Again."
+                )
+            }
         }
     }
 
-    func browse(mediaType: String, page: Int, filters: [String: Any]) async -> LunaServerBrowseResponse? {
-        let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        // No stored password: do not call TMDB-S/MyDubList-S and do not
-        // serve cached catalogue pages.
+    /// Latest preferences always win: identical concurrent requests
+    /// coalesce onto one network call, a changed preference set starts a
+    /// new request immediately, and a caller superseded by newer
+    /// preferences gets CancellationError instead of a stale page or a
+    /// spurious network error. Genuine failures throw
+    /// CatalogueBrowseError with a user-readable message; the locked
+    /// catalogue throws the locked error. No stored password means the
+    /// Workers are never called and no cached page is served.
+    func browse(mediaType: String, page: Int, filters: [String: Any]) async throws -> LunaServerBrowseResponse {
         guard CataloguePasswordStore.hasPassword else {
             lastSearchSucceeded = false
-            lastBrowseFailure = CataloguePasswordStore.lockedMessage
-            return LunaServerBrowseResponse(
-                results: [], hasMore: false, isPartial: true,
-                warnings: [CataloguePasswordStore.lockedWarning]
-            )
+            throw CataloguePasswordStore.lockedError()
         }
+        try Task.checkCancellation()
+
+        guard let key = browseCoalescingKey(mediaType: mediaType, page: page, filters: filters) else {
+            let response = try await performBrowse(mediaType: mediaType, page: page, filters: filters)
+            try Task.checkCancellation()
+            return response
+        }
+        if let existing = inFlightBrowse[key] {
+            let response = try await existing.task.value
+            // This caller may have been superseded while the shared
+            // request finished for another caller; never hand it the
+            // now-stale page.
+            try Task.checkCancellation()
+            return response
+        }
+        let id = UUID()
+        let task = Task<LunaServerBrowseResponse, Error> {
+            try await self.performBrowse(mediaType: mediaType, page: page, filters: filters)
+        }
+        inFlightBrowse[key] = (id: id, task: task)
+        do {
+            let response = try await task.value
+            if inFlightBrowse[key]?.id == id { inFlightBrowse.removeValue(forKey: key) }
+            try Task.checkCancellation()
+            return response
+        } catch {
+            if inFlightBrowse[key]?.id == id { inFlightBrowse.removeValue(forKey: key) }
+            throw error
+        }
+    }
+
+    private func browseCoalescingKey(mediaType: String, page: Int, filters: [String: Any]) -> String? {
+        func sanitized(_ value: Any) -> Any? {
+            switch value {
+            case let string as String: return string
+            case let bool as Bool: return bool
+            case let int as Int: return int
+            case let double as Double: return double
+            case let strings as [String]: return strings
+            case let ints as [Int]: return ints
+            case let array as [Any]: return array.compactMap(sanitized)
+            case let dictionary as [String: Any]:
+                var result: [String: Any] = [:]
+                for (key, entry) in dictionary {
+                    if let clean = sanitized(entry) { result[key] = clean }
+                }
+                return result
+            default:
+                // Optional.none and other non-JSON values are dropped:
+                // an omitted preference and an explicit nil mean the
+                // same thing to the Workers.
+                return nil
+            }
+        }
+        var cleanFilters: [String: Any] = [:]
+        for (key, value) in filters {
+            if let clean = sanitized(value) { cleanFilters[key] = clean }
+        }
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: cleanFilters, options: [.sortedKeys]
+        ) else { return nil }
+        // The catalog* content settings and profile are read inside the
+        // request builders, so they are part of the request identity: a
+        // toggle must never coalesce onto a request issued before it.
+        let defaults = ProfileSettingsStore.active
+        let catalogValues = defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix("catalog") }
+            .sorted()
+            .map { key in
+                "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
+            }
+            .joined(separator: "|")
+        return [
+            ProfileManager.shared.activeProfileID.uuidString,
+            mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            String(page),
+            data.base64EncodedString(),
+            catalogValues
+        ].joined(separator: "|")
+    }
+
+    private func performBrowse(mediaType: String, page: Int, filters: [String: Any]) async throws -> LunaServerBrowseResponse {
+        let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch normalizedType {
         case "anime":
             // BrowseFilterPreferences is profile-scoped. Merge it with the live
@@ -663,16 +805,7 @@ actor LunaServerCatalogService {
             }
             if animeFilters["minimumReleaseYear"] == nil { animeFilters["minimumReleaseYear"] = 1994 }
 
-            guard let pageResult = await fetchAnimeBrowsePage(filters: animeFilters, page: page) else {
-                lastSearchSucceeded = false
-                let locked = lastBrowseFailure == CataloguePasswordStore.lockedMessage
-                return LunaServerBrowseResponse(
-                    results: [], hasMore: false, isPartial: true,
-                    warnings: [locked
-                        ? CataloguePasswordStore.lockedWarning
-                        : "mydublist_anime_worker_unavailable"]
-                )
-            }
+            let pageResult = try await fetchAnimeBrowsePage(filters: animeFilters, page: page)
             var eligible = pageResult.results
 
             // All catalogue eligibility decisions (dub language, genre/theme,
@@ -754,7 +887,7 @@ actor LunaServerCatalogService {
                 tvFilters["sortBy"] = tvFilters["sortRawValue"]
             }
             if tvFilters["minimumReleaseYear"] == nil { tvFilters["minimumReleaseYear"] = 1994 }
-            return await browseFromTMDBS(mediaType: "tv", page: page, filters: tvFilters)
+            return try await browseFromTMDBS(mediaType: "tv", page: page, filters: tvFilters)
         case "movie":
             var movieFilters = filters
             let savedMovieFilters: [String: Any] = await MainActor.run {
@@ -791,11 +924,13 @@ actor LunaServerCatalogService {
             if movieFilters["sortBy"] == nil {
                 movieFilters["sortBy"] = movieFilters["sortRawValue"]
             }
-            return await browseFromTMDBS(mediaType: "movie", page: page, filters: movieFilters)
+            return try await browseFromTMDBS(mediaType: "movie", page: page, filters: movieFilters)
         default:
             lastSearchSucceeded = false
             Logger.shared.log("Unsupported local catalogue media type: \(mediaType)", type: "Catalog")
-            return nil
+            throw CatalogueBrowseError.unavailable(
+                "Couldn't load the catalogue. Tap Try Again."
+            )
         }
     }
 
@@ -806,13 +941,11 @@ actor LunaServerCatalogService {
         mediaType: String,
         page: Int,
         filters: [String: Any]
-    ) async -> LunaServerBrowseResponse? {
+    ) async throws -> LunaServerBrowseResponse {
         guard CataloguePasswordStore.hasPassword else {
-            lastBrowseFailure = CataloguePasswordStore.lockedMessage
             lastSearchSucceeded = false
-            return nil
+            throw CataloguePasswordStore.lockedError()
         }
-        lastBrowseFailure = nil
         let browseStartedAt = Date.timeIntervalSinceReferenceDate
         let isMovie = mediaType == "movie"
         let defaults = ProfileSettingsStore.active
@@ -949,16 +1082,17 @@ actor LunaServerCatalogService {
         )
         components?.queryItems = query
         guard let url = components?.url else {
-            lastBrowseFailure = "TMDB-S \(mediaType) Browse could not construct a valid request URL."
+            Logger.shared.log("TMDB-S \(mediaType) Browse could not construct a valid request URL.", type: "Catalog")
             lastSearchSucceeded = false
-            return nil
+            throw CatalogueBrowseError.unavailable(
+                "Couldn't load the catalogue. Tap Try Again."
+            )
         }
 
         // Re-entering Browse with identical filters must not restart a
         // sparse Worker scan from zero.
         if let cached = browseCache[url.absoluteString], cached.expiresAt > Date() {
             lastSearchSucceeded = true
-            lastBrowseFailure = nil
             return cached.response
         }
 
@@ -974,9 +1108,8 @@ actor LunaServerCatalogService {
             request.setValue("no-cache", forHTTPHeaderField: "Pragma")
             request.setValue("Luna/1.0", forHTTPHeaderField: "User-Agent")
             guard CataloguePasswordStore.authorize(&request) else {
-                lastBrowseFailure = CataloguePasswordStore.lockedMessage
                 lastSearchSucceeded = false
-                return nil
+                throw CataloguePasswordStore.lockedError()
             }
 
             // TMDB-S deliberately bounds each Worker invocation. Sparse filters
@@ -1002,14 +1135,14 @@ actor LunaServerCatalogService {
             // retryable error instead of an empty success.
             let scanDeadline = browseStartedAt + 45
             while scanAttempts < 60 {
+                try Task.checkCancellation()
                 let (data, response) = try await Self.tmdbBrowseSession.data(for: request)
                 if (response as? HTTPURLResponse)?.statusCode == 401 {
                     searchCache = [:]
                     browseCache = [:]
-                    lastBrowseFailure = CataloguePasswordStore.lockedMessage
                     Logger.shared.log("TMDB-S \(mediaType) Browse rejected the catalogue password (HTTP 401)", type: "Catalog")
                     lastSearchSucceeded = false
-                    return nil
+                    throw CataloguePasswordStore.lockedError()
                 }
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                     let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -1017,18 +1150,20 @@ actor LunaServerCatalogService {
                         .replacingOccurrences(of: "\\n", with: " ")
                         .prefix(700) ?? ""
                     let detail = "TMDB-S \(mediaType) Browse returned HTTP \(status). Response: \(responseText)"
-                    lastBrowseFailure = detail
                     Logger.shared.log(detail, type: "Catalog")
                     lastSearchSucceeded = false
-                    return nil
+                    throw CatalogueBrowseError.unavailable(
+                        "The catalogue is temporarily unavailable. Tap Try Again."
+                    )
                 }
                 guard let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     let responseText = String(data: data, encoding: .utf8)?.prefix(700) ?? "<non-UTF8 response>"
                     let detail = "TMDB-S \(mediaType) Browse returned invalid JSON: \(responseText)"
-                    lastBrowseFailure = detail
                     Logger.shared.log(detail, type: "Catalog")
                     lastSearchSucceeded = false
-                    return nil
+                    throw CatalogueBrowseError.unavailable(
+                        "The catalogue is temporarily unavailable. Tap Try Again."
+                    )
                 }
                 root = decoded
                 guard decoded["partial"] as? Bool == true else { break }
@@ -1076,8 +1211,7 @@ actor LunaServerCatalogService {
                     }
                     break
                 }
-                if Task.isCancelled
-                    || Date.timeIntervalSinceReferenceDate >= scanDeadline
+                if Date.timeIntervalSinceReferenceDate >= scanDeadline
                     || (count >= 12 && scanAttempts >= 8)
                     || (count == 0 && !hasMorePartial) {
                     break
@@ -1088,10 +1222,11 @@ actor LunaServerCatalogService {
                 let responseKeys = root?.keys.sorted().joined(separator: ",") ?? "no JSON object"
                 let partial = root?["partial"] as? Bool
                 let detail = "TMDB-S \(mediaType) Browse returned an invalid envelope (expected results array; keys: \(responseKeys); partial: \(String(describing: partial)); attempts: \(scanAttempts))."
-                lastBrowseFailure = detail
                 Logger.shared.log(detail, type: "Catalog")
                 lastSearchSucceeded = false
-                return nil
+                throw CatalogueBrowseError.unavailable(
+                    "The catalogue is temporarily unavailable. Tap Try Again."
+                )
             }
 
             // A single malformed catalogue row must not invalidate an otherwise
@@ -1123,7 +1258,9 @@ actor LunaServerCatalogService {
                     type: "Catalog"
                 )
                 lastSearchSucceeded = false
-                return nil
+                throw CatalogueBrowseError.unavailable(
+                    "The catalogue is temporarily unavailable. Tap Try Again."
+                )
             }
 
             let totalPages = (root["total_pages"] as? NSNumber)?.intValue ?? page
@@ -1135,19 +1272,18 @@ actor LunaServerCatalogService {
                 // cursor has advanced, so a retry continues the scan.
                 let detail = "TMDB-S \(mediaType) Browse page \(page) still partial with 0 usable results after \(scanAttempts) scan attempts (has_more=\(hasMore), elapsed=\(Int((Date.timeIntervalSinceReferenceDate - browseStartedAt) * 1000))ms). Tap retry to continue scanning."
                 Logger.shared.log(detail, type: "Catalog")
-                lastBrowseFailure = detail
                 lastSearchSucceeded = false
-                return nil
+                throw CatalogueBrowseError.unavailable(
+                    "The catalogue is still loading these preferences. Tap Try Again to continue."
+                )
             }
             if isPartial {
                 let detail = "TMDB-S \(mediaType) Browse page \(page) accepted partial after \(scanAttempts) scan attempts; kept \(results.count) usable result(s), has_more=\(hasMore), elapsed=\(Int((Date.timeIntervalSinceReferenceDate - browseStartedAt) * 1000))ms."
                 Logger.shared.log(detail, type: "Catalog")
                 // Usable partial results are shown, not treated as failure.
-                lastBrowseFailure = nil
                 lastSearchSucceeded = true
             } else {
                 lastSearchSucceeded = true
-                lastBrowseFailure = nil
                 Logger.shared.log(
                     "TMDB-S \(mediaType) Browse page \(page) completed in \(Int((Date.timeIntervalSinceReferenceDate - browseStartedAt) * 1000))ms; results=\(results.count), hasMore=\(hasMore), scanAttempts=\(scanAttempts)",
                     type: "Catalog"
@@ -1166,13 +1302,23 @@ actor LunaServerCatalogService {
                 )
             }
             return browseResponse
+        } catch is CancellationError {
+            // Superseded by newer preferences: disappear silently, never
+            // as a network failure.
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch let error as CatalogueBrowseError {
+            throw error
         } catch {
+            if CataloguePasswordStore.isLockedError(error) { throw error }
             let nsError = error as NSError
             let detail = "TMDB-S \(mediaType) Browse network/request failure [\(nsError.domain):\(nsError.code)]: \(error.localizedDescription)"
-            lastBrowseFailure = detail
             Logger.shared.log(detail, type: "Catalog")
             lastSearchSucceeded = false
-            return nil
+            throw CatalogueBrowseError.unavailable(
+                "Couldn't reach the catalogue. Check your connection and tap Try Again."
+            )
         }
     }
 

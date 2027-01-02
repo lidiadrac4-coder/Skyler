@@ -1366,6 +1366,17 @@ struct BrowseMediaView: View {
     @State private var failedBrowseLoad: (page: Int, replacing: Bool)?
     @State private var browseQueryGeneration = UUID()
     @State private var lastBrowseCatalogSettingsSignature = ""
+    /// Identity of the load currently in flight (preference signature +
+    /// page). A second trigger for the identical load — preference
+    /// notification, UserDefaults change and the explicit reload can all
+    /// fire for one edit — must join it, not cancel and restart it.
+    @State private var activeBrowseLoadSignature: String?
+    /// Preference signature the currently displayed results were actually
+    /// fetched under. Retained results keep their old signature while a
+    /// newer-preference load runs or after it fails, so they are never
+    /// saved/restored as if they already matched the new preferences.
+    @State private var displayedBrowseSignature: String?
+    @State private var displayedBrowseMediaType: BrowseMediaType?
 
     @State private var filterOwner: UUID
 
@@ -1413,12 +1424,27 @@ struct BrowseMediaView: View {
         ].joined(separator: "|")
     }
 
+    private func browseLoadSignature(page: Int, replacing: Bool) -> String {
+        let configuration = filterConfigurations[mediaType]
+            ?? Self.defaultConfiguration(for: mediaType)
+        return browseSessionSignature(for: mediaType, configuration: configuration)
+            + "|page=\(page)|replacing=\(replacing)"
+    }
+
     private func saveBrowseSession(for mediaType: BrowseMediaType) {
         let configuration = filterConfigurations[mediaType]
             ?? Self.defaultConfiguration(for: mediaType)
         guard !results.isEmpty || !unfilteredResults.isEmpty else { return }
+        // Label the snapshot with the preferences these results were
+        // fetched under, not whatever is selected now: after a failed
+        // preference reload the retained (stale) page must not be saved
+        // as the new-preference catalogue.
+        let signature = displayedBrowseMediaType == mediaType
+            ? (displayedBrowseSignature
+                ?? browseSessionSignature(for: mediaType, configuration: configuration))
+            : browseSessionSignature(for: mediaType, configuration: configuration)
         browseSessionCache.sessions[mediaType] = BrowseSessionSnapshot(
-            signature: browseSessionSignature(for: mediaType, configuration: configuration),
+            signature: signature,
             results: results,
             unfilteredResults: unfilteredResults,
             currentPage: currentPage,
@@ -1440,6 +1466,8 @@ struct BrowseMediaView: View {
         unfilteredResults = cached.unfilteredResults
         currentPage = cached.currentPage
         hasMorePages = cached.hasMorePages
+        displayedBrowseSignature = cached.signature
+        displayedBrowseMediaType = mediaType
         isLoading = false
         errorMessage = nil
         failedBrowseLoad = nil
@@ -1840,6 +1868,27 @@ struct BrowseMediaView: View {
             // observed below, so compare the saved signature on reappearance
             // before restoring the old Browse session.
             if settingsChangedWhileAway {
+                // Reloading with this view's stale in-memory
+                // filterConfigurations would send the old preferences
+                // again (live request fields win over the saved snapshot
+                // in the catalogue service), leaving the catalogue
+                // unchanged. Refresh from the persisted preferences
+                // first, exactly as the notification handler does.
+                filterConfigurations = Self.restoredFilters(for: filterOwner).configurations
+            }
+            // The preference-change notification may already have been
+            // consumed while this view was off-screen and its reload may
+            // have failed or been superseded, leaving the retained page
+            // from the old preferences on screen. Compare what is
+            // actually displayed against the current preferences and
+            // reload in place instead of waiting for an app relaunch.
+            let displayedIsStale = !isLoading
+                && displayedBrowseMediaType == mediaType
+                && displayedBrowseSignature != nil
+                && displayedBrowseSignature != browseSessionSignature(
+                    for: mediaType, configuration: currentFilters
+                )
+            if settingsChangedWhileAway || displayedIsStale {
                 reloadResults()
             } else if let interrupted = interruptedBrowseLoad {
                 interruptedBrowseLoad = nil
@@ -1875,17 +1924,27 @@ struct BrowseMediaView: View {
             let configuration = filterConfigurations[mediaType]
                 ?? Self.defaultConfiguration(for: mediaType)
             guard let cached = sessions[mediaType],
-                  cached.signature == browseSessionSignature(for: mediaType, configuration: configuration),
-                  cached.results.count > results.count else { return }
+                  cached.signature == browseSessionSignature(for: mediaType, configuration: configuration)
+            else { return }
+            // Adopt a session fetched under the current preferences even
+            // when it holds fewer titles than the stale page on screen;
+            // the count comparison only guards same-preference snapshots
+            // against rewinding pagination.
+            let displayedIsStale = displayedBrowseMediaType != mediaType
+                || displayedBrowseSignature != cached.signature
+            guard displayedIsStale || cached.results.count > results.count else { return }
             loadTask?.cancel()
             requestSerial += 1
             loadTask = nil
             activeBrowseLoadPage = nil
             activeBrowseLoadReplacesResults = false
+            activeBrowseLoadSignature = nil
             results = cached.results
             unfilteredResults = cached.unfilteredResults
             currentPage = cached.currentPage
             hasMorePages = cached.hasMorePages
+            displayedBrowseSignature = cached.signature
+            displayedBrowseMediaType = mediaType
             isLoading = false
             errorMessage = nil
             failedBrowseLoad = nil
@@ -1905,6 +1964,7 @@ struct BrowseMediaView: View {
             loadTask?.cancel()
             loadTask = nil
             activeBrowseLoadPage = nil
+            activeBrowseLoadSignature = nil
             requestSerial += 1
             browseQueryGeneration = UUID()
             isLoading = false
@@ -1916,6 +1976,8 @@ struct BrowseMediaView: View {
                 profileAppliedMediaType = nil
                 results.removeAll(keepingCapacity: true)
                 unfilteredResults.removeAll(keepingCapacity: true)
+                displayedBrowseSignature = nil
+                displayedBrowseMediaType = nil
                 currentPage = 1
                 hasMorePages = true
                 reloadResults()
@@ -1926,6 +1988,8 @@ struct BrowseMediaView: View {
             if !restoreBrowseSession(for: newMediaType) {
                 results.removeAll(keepingCapacity: true)
                 unfilteredResults.removeAll(keepingCapacity: true)
+                displayedBrowseSignature = nil
+                displayedBrowseMediaType = nil
                 currentPage = 1
                 hasMorePages = true
                 reloadResults()
@@ -2731,7 +2795,7 @@ struct BrowseMediaView: View {
                     Spacer(minLength: 8)
                     Button("Retry") { retryBrowseLoad() }
                         .font(.caption.weight(.semibold))
-                        .disabled(isLoading || !hasMorePages)
+                        .disabled(isLoading)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 12)
@@ -2810,6 +2874,12 @@ struct BrowseMediaView: View {
         nextConfigurations[mediaType] = updated
         filterConfigurations = nextConfigurations
         persistFilters(nextConfigurations, saving: mediaType)
+        // This instance reloads explicitly below; recording the new
+        // signature first stops its own notification handler from also
+        // reloading (which cancelled the first request and restarted
+        // the identical one). Other Browse surfaces still see a changed
+        // signature and reload with the new preferences.
+        lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
         // Settings-only Browse filters must also notify the active Browse
         // surfaces so their next server request carries the new configuration.
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
@@ -2821,6 +2891,7 @@ struct BrowseMediaView: View {
         nextConfigurations[mediaType] = Self.defaultConfiguration(for: mediaType)
         filterConfigurations = nextConfigurations
         persistFilters(nextConfigurations, saving: mediaType)
+        lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
         // Settings-only Browse filters must also notify the active Browse
         // surfaces so their next server request carries the new configuration.
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
@@ -2871,6 +2942,13 @@ struct BrowseMediaView: View {
     }
 
     private func reloadResults() {
+        // One preference edit can trigger this several times (explicit
+        // reload, catalogue notification, UserDefaults change). If the
+        // identical first page is already loading, join that request
+        // instead of cancelling and restarting it.
+        if isLoading, activeBrowseLoadSignature == browseLoadSignature(page: 1, replacing: true) {
+            return
+        }
         // A deliberate refresh/filter change invalidates only this category.
         // Other category sessions remain reusable if their signatures match.
         browseSessionCache.sessions.removeValue(forKey: mediaType)
@@ -2898,6 +2976,7 @@ struct BrowseMediaView: View {
             interruptedBrowseLoad = (page, activeBrowseLoadReplacesResults)
         }
         activeBrowseLoadPage = nil
+        activeBrowseLoadSignature = nil
         requestSerial += 1
         browseQueryGeneration = UUID()
         loadTask?.cancel()
@@ -2923,6 +3002,14 @@ struct BrowseMediaView: View {
     }
 
     private func loadPage(_ page: Int, replacing: Bool) {
+        let loadSignature = browseLoadSignature(page: page, replacing: replacing)
+        if isLoading, activeBrowseLoadSignature == loadSignature {
+            return
+        }
+        activeBrowseLoadSignature = loadSignature
+        let sessionSignature = browseSessionSignature(
+            for: mediaType, configuration: currentFilters
+        )
         requestSerial += 1
         let serial = requestSerial
         loadTask?.cancel()
@@ -3033,9 +3120,12 @@ struct BrowseMediaView: View {
                     guard serial == requestSerial else { return }
                     loadTask = nil
                     activeBrowseLoadPage = nil
+                    activeBrowseLoadSignature = nil
 
                     unfilteredResults = eligibleServerResults
                     results = eligibleServerResults
+                    displayedBrowseSignature = sessionSignature
+                    displayedBrowseMediaType = browseMediaType
 
                     Task(priority: .utility) {
                         await SearchResultTitleLogoCache.shared.prefetch(results: accumulatedPageResults)
@@ -3082,15 +3172,31 @@ struct BrowseMediaView: View {
                     guard serial == requestSerial else { return }
                     loadTask = nil
                     activeBrowseLoadPage = nil
+                    activeBrowseLoadSignature = nil
                     isLoading = false
+                    // A superseded/cancelled request is not an error and
+                    // must never be shown as one; the newer load owns
+                    // the screen. Genuine failures get a short retryable
+                    // message, never raw NSURLError text.
                     guard !(error is CancellationError),
                           (error as? URLError)?.code != .cancelled else { return }
                     failedBrowseLoad = (page: page, replacing: replacing)
-                    errorMessage = error.localizedDescription
+                    errorMessage = Self.browseErrorMessage(for: error)
                 }
             }
         }
         loadTask = task
+    }
+
+    private static func browseErrorMessage(for error: Error) -> String {
+        if CataloguePasswordStore.isLockedError(error) {
+            return CataloguePasswordStore.lockedMessage
+        }
+        if let browseError = error as? CatalogueBrowseError {
+            return browseError.errorDescription
+                ?? "Couldn't load the catalogue. Tap Try Again."
+        }
+        return "Couldn't load the catalogue. Check your connection and tap Try Again."
     }
 
     private func selectionSummary(values: [String], emptyTitle: String) -> String {
@@ -3243,20 +3349,17 @@ struct BrowseMediaView: View {
             "hideUnofficialProduction": true
         ]
 
-        guard let response = await LunaServerCatalogService.shared.browse(
+        // Cancellation, locked-catalogue and genuine failures all throw
+        // from the service with their real meaning intact; converting
+        // them here into synthetic URLErrors is what showed the user
+        // raw "NSURLErrorDomain" text on a preference change.
+        let response = try await LunaServerCatalogService.shared.browse(
             mediaType: "anime", page: page, filters: filters
-        ) else {
-            if await LunaServerCatalogService.shared.lastBrowseFailureDescription
-                == CataloguePasswordStore.lockedMessage {
-                throw CataloguePasswordStore.lockedError()
-            }
-            throw URLError(.cannotLoadFromNetwork)
-        }
-        guard !response.isPartial else {
-            if response.warnings.contains(CataloguePasswordStore.lockedWarning) {
-                throw CataloguePasswordStore.lockedError()
-            }
-            throw URLError(.cannotParseResponse)
+        )
+        if response.isPartial && response.results.isEmpty {
+            throw CatalogueBrowseError.unavailable(
+                "The anime catalogue is still loading these preferences. Tap Try Again to continue."
+            )
         }
         return BrowsePageResult(results: response.results, hasMore: response.hasMore)
     }
@@ -3310,29 +3413,16 @@ struct BrowseMediaView: View {
             "browseAgeRating": ageRating.rawValue,
             "upcomingOnly": upcomingOnly
         ]
-        let catalogService = LunaServerCatalogService.shared
-        guard let response = await catalogService.browse(
+        let response = try await LunaServerCatalogService.shared.browse(
             mediaType: mediaType,
             page: page,
             filters: filters
-        ) else {
-            let detail = await catalogService.lastBrowseFailureDescription
-                ?? "TMDB-S \(mediaType) Browse failed without a response. Check the Catalog log for the underlying request error."
-            throw NSError(
-                domain: "Luna.TMDBS.Browse",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: detail]
-            )
-        }
+        )
         // Partial TMDB-S pages with usable results are shown as-is;
         // hasMore lets paging continue instead of erroring after a long scan.
         if response.isPartial && response.results.isEmpty {
-            let detail = await catalogService.lastBrowseFailureDescription
-                ?? "TMDB-S \(mediaType) Browse returned an incomplete page (partial=true)."
-            throw NSError(
-                domain: "Luna.TMDBS.Browse",
-                code: 2,
-                userInfo: [NSLocalizedDescriptionKey: detail]
+            throw CatalogueBrowseError.unavailable(
+                "The catalogue is still loading these preferences. Tap Try Again to continue."
             )
         }
         return BrowsePageResult(results: response.results, hasMore: response.hasMore)
