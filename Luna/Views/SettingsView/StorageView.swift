@@ -334,10 +334,12 @@ struct StorageView: View {
         .toolbar {
             ToolbarItem(placement: .lunaTrailing) {
                 Button(action: refreshCacheSize) {
-                    Image(systemName: "arrow.clockwise")
+                    PandoraGlassToolbarIcon(systemName: "arrow.clockwise")
                 }
+                .buttonStyle(.plain)
                 .disabled(isLoading || isClearing)
                 .help("Recalculate cache size")
+                .accessibilityLabel("Refresh")
             }
             .lunaHideSharedToolbarBackground()
         }

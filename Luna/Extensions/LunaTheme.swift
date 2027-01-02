@@ -604,6 +604,75 @@ extension ButtonStyle where Self == LunaPandoraGlassButtonStyle {
     }
 }
 
+/// Pandora liquid-glass toolbar icon orb, matching the back
+/// button orb exactly (38pt circle, real interactive liquid
+/// glass, indigo tint 0.08/0.09/0.20 at 0.45, single gold
+/// lining inside the glass, gold glyph). For plain toolbar
+/// icon buttons that rendered as bare gold glyphs — refresh,
+/// dots/ellipsis and the same class app-wide (user,
+/// 2027-01-02). Text toolbar buttons use
+/// LunaPandoraGlassButtonStyle instead.
+struct PandoraGlassToolbarIcon: View {
+    let systemName: String
+    var size: CGFloat = 17
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+            .frame(width: 38, height: 38)
+            .background(
+                LunaLiquidGlassSurface(
+                    shape: Circle(),
+                    tint: Color(red: 0.08, green: 0.09, blue: 0.20).opacity(0.45),
+                    interactive: true
+                )
+            )
+            .contentShape(Circle())
+    }
+}
+
+/// Detail-page reliquary lining (complete detail redesign,
+/// user 2027-01-02): an inner gold hairline inset 6pt inside a
+/// GlassCardGroup section (radius 24 -> inner radius 18) with
+/// small gold diamonds set into the top corners, over the
+/// section's own continuous gold lining. Detail surfaces only —
+/// Settings sections (perfect, do not change) never apply it.
+struct PandoraReliquaryLiningModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(
+                        LunaGlassLining.gold.gradient.opacity(0.38),
+                        lineWidth: 0.6
+                    )
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topLeading) {
+                reliquaryDiamond.offset(x: 10, y: 10)
+            }
+            .overlay(alignment: .topTrailing) {
+                reliquaryDiamond.offset(x: -10, y: 10)
+            }
+    }
+
+    private var reliquaryDiamond: some View {
+        Image(systemName: "diamond.fill")
+            .font(.system(size: 6))
+            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func pandoraReliquaryLining() -> some View {
+        modifier(PandoraReliquaryLiningModifier())
+    }
+}
+
 extension ToolbarContent {
     /// iOS 26 wraps toolbar items in a shared silver liquid-glass
     /// capsule. Luna's custom toolbar buttons already carry their

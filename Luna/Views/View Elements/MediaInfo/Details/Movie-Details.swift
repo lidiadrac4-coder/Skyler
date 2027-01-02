@@ -74,6 +74,7 @@ struct MovieDetailsSection: View {
                     .padding(.vertical, 16)
                 }
             }
+            .pandoraReliquaryLining()
             .padding(.horizontal, 14)
             .environment(\.lunaGlassLining, .gold)
         }

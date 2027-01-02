@@ -111,6 +111,7 @@ struct TVShowDetailsSection: View {
             }
         }
         }
+        .pandoraReliquaryLining()
         .padding(.horizontal, 14)
         .environment(\.lunaGlassLining, .gold)
         }
@@ -813,6 +814,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     }
                     .padding(.bottom, 14)
                     }
+                    .pandoraReliquaryLining()
                     .padding(.horizontal, 14)
                     .environment(\.lunaGlassLining, .gold)
 #endif
@@ -1084,6 +1086,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         }
         .padding(.bottom, 14)
         }
+        .pandoraReliquaryLining()
         .padding(.horizontal, 14)
         .environment(\.lunaGlassLining, .gold)
         .accessibilityIdentifier("mac.media.detail.episodes")

@@ -106,6 +106,7 @@ enum PlaybackSourceKind: String {
     case stremio
     case skyStream
     case nuvio
+    case cloudStream
 }
 
 struct PlaybackLaunchContext {

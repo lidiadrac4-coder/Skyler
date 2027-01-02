@@ -231,8 +231,9 @@ struct LoggerView: View {
                         Label("Clear All Logs", systemImage: "trash")
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    PandoraGlassToolbarIcon(systemName: "ellipsis")
                 }
+                .accessibilityLabel("Log actions")
             }
             .lunaHideSharedToolbarBackground()
         }

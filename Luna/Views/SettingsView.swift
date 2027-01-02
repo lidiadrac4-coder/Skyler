@@ -2416,6 +2416,8 @@ private struct NotificationHistorySettingsView: View {
                     Button("Clear All", role: .destructive) {
                         showingClearConfirmation = true
                     }
+                    .buttonStyle(.lunaPandoraSilverGlass)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(isLoading || isApplyingLocalMutation)
                 }
             }

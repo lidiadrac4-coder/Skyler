@@ -15,11 +15,28 @@ extension View {
     }
 }
 
+/// Section navigation carried by the gear edge button since the
+/// bottom liquid-glass bar was removed (user, 2027-01-02). The
+/// caller passes MainTabConfiguration.tabsForDisplay, which
+/// already applies Main Sections visibility/order and Hide
+/// Downloads When Empty, so Downloads is offered exactly when
+/// it should be callable. The fan offers every section except
+/// the current one, then Settings, so return navigation works
+/// from Search/Downloads/Settings back to Library (and between
+/// every pair of sections).
+struct AppHubNavigation {
+    let sections: [MainAppSection]
+    let currentSection: MainAppSection?
+    let downloadsBadgeCount: Int
+    let onSelectSection: (MainAppSection) -> Void
+}
+
 struct AppHubPresentation: ViewModifier {
     @Binding var showingSettings: Bool
     let isSuppressed: Bool
 
     let tvPlacementActive: Bool
+    var navigation: AppHubNavigation? = nil
 
     @State private var suppressedByScreen = false
 
@@ -47,7 +64,7 @@ struct AppHubPresentation: ViewModifier {
                 // recreated the handle (state reset + opacity
                 // transition), which read as flicker. Suppression is
                 // now visual + hit-testing only, with no animation.
-                AppHubOverlay(showingSettings: $showingSettings)
+                AppHubOverlay(showingSettings: $showingSettings, navigation: navigation)
                     .opacity(isSuppressed || suppressedByScreen ? 0 : 1)
                     .allowsHitTesting(!isSuppressed && !suppressedByScreen)
                     .accessibilityHidden(isSuppressed || suppressedByScreen)
@@ -60,12 +77,14 @@ extension View {
     func appHub(
         showingSettings: Binding<Bool>,
         isSuppressed: Bool,
-        tvPlacementActive: Bool
+        tvPlacementActive: Bool,
+        navigation: AppHubNavigation? = nil
     ) -> some View {
         modifier(AppHubPresentation(
             showingSettings: showingSettings,
             isSuppressed: isSuppressed,
-            tvPlacementActive: tvPlacementActive
+            tvPlacementActive: tvPlacementActive,
+            navigation: navigation
         ))
     }
 }
@@ -78,6 +97,9 @@ struct AppHubAction: Identifiable {
     let label: String
 
     var pulseTint: Color?
+    /// Downloads active-count badge, carried over from the
+    /// removed bottom bar; 0 shows nothing.
+    var badgeCount: Int = 0
 
     let activate: (CGPoint) -> Void
 }
@@ -132,6 +154,7 @@ private enum AppHubDragIntent {
 #if !os(macOS)
 struct AppHubOverlay: View {
     @Binding var showingSettings: Bool
+    var navigation: AppHubNavigation? = nil
 
     @AppStorage(AppHubMetrics.positionKey, store: .standard) private var storedPosition: Double = AppHubMetrics.defaultPosition
     @AppStorage(OnboardingState.appHubHintPendingKey, store: .standard) private var onboardingHintPending = false
@@ -163,21 +186,40 @@ struct AppHubOverlay: View {
     }
 
     private var actions: [AppHubAction] {
-        [
-            // Reader Mode has been retired. Keep the Settings shortcut as the
-            // sole App Hub action without changing its placement or behavior.
-            AppHubAction(
-                id: "settings",
-                systemImage: "gear",
-                label: "Settings",
-                pulseTint: nil,
-                activate: { _ in
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
-                        showingSettings = true
+        // Gear-button navigation (user, 2027-01-02): the bottom
+        // bar is gone, so the fan calls the other sections —
+        // from Library that is Search and Downloads (Downloads
+        // only when tabsForDisplay includes it, i.e. downloads
+        // exist under Hide Downloads When Empty) — and Settings
+        // last, in the user's Main Sections order. From Search
+        // or Downloads the same fan calls Library back.
+        var result: [AppHubAction] = []
+        if let navigation {
+            for section in navigation.sections where section != navigation.currentSection {
+                result.append(AppHubAction(
+                    id: "section.\(section.rawValue)",
+                    systemImage: section.systemImage,
+                    label: section.title,
+                    pulseTint: nil,
+                    badgeCount: section == .downloads ? navigation.downloadsBadgeCount : 0,
+                    activate: { _ in
+                        navigation.onSelectSection(section)
                     }
+                ))
+            }
+        }
+        result.append(AppHubAction(
+            id: "settings",
+            systemImage: "gear",
+            label: "Settings",
+            pulseTint: nil,
+            activate: { _ in
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                    showingSettings = true
                 }
-            )
-        ]
+            }
+        ))
+        return result
     }
 
     var body: some View {
@@ -327,11 +369,11 @@ struct AppHubOverlay: View {
                 .font(.system(.caption2, design: .rounded).weight(.bold))
                 .foregroundColor(accent)
 
-                Text("Settings live here")
+                Text("Sections and Settings live here")
                     .font(.system(.headline, design: .rounded))
                     .foregroundColor(.white)
 
-                Text("Tap the glowing capsule to open Settings.")
+                Text("Tap the glowing capsule to switch sections or open Settings.")
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
@@ -417,6 +459,20 @@ struct AppHubOverlay: View {
             .scaleEffect(isActivating ? 0.94 : 1)
             .frame(width: AppHubMetrics.buttonHitDiameter, height: AppHubMetrics.buttonHitDiameter)
             .contentShape(Circle())
+            .overlay(alignment: .topTrailing) {
+                if action.badgeCount > 0 {
+                    Text("\(action.badgeCount)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(red: 0.10, green: 0.08, blue: 0.02))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background {
+                            Capsule(style: .continuous)
+                                .fill(KitsuneVisualTheme.kitsune.accent)
+                        }
+                        .accessibilityHidden(true)
+                }
+            }
         }
         .buttonStyle(.plain)
         .background {
@@ -428,7 +484,7 @@ struct AppHubOverlay: View {
             }
         }
         .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
-        .accessibilityLabel(action.label)
+        .accessibilityLabel(action.badgeCount > 0 ? "\(action.label), \(action.badgeCount) active" : action.label)
         .transition(.scale(scale: 0.3).combined(with: .opacity))
         .allowsHitTesting(isExpanded)
         .animation(
@@ -625,7 +681,7 @@ private struct AppHubHandleView: View {
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Quick Actions")
-            .accessibilityHint("Opens Settings shortcuts. Drag to move.")
+            .accessibilityHint("Opens section and Settings shortcuts. Drag to move.")
             // One transform only (was .position + .offset, two
             // layers that could separate under animation), and the
             // no-animation transaction is outermost so it actually

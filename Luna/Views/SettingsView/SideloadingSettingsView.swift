@@ -477,6 +477,16 @@ final class SideloadingAppleAccountService: ObservableObject {
         // and again: at most three sign-in attempts for this
         // class, with backoff, then stop. Never after 2FA.
         let maxEmptyProvisioningRefusals = 3
+        // -20970 at SRP init is a pre-password identity gate
+        // (missing client-app identity, or the serial Apple
+        // banned on 2027-01-01). The serial/identity shape is
+        // fixed in the interceptor, but a stored identity
+        // provisioned under the banned serial may still be
+        // refused: allow at most three fresh identities for
+        // this class, never after 2FA, then stop with the short
+        // message instead of looping to maxAttempts.
+        let max20970Refusals = 3
+        var refusals20970 = 0
         var attempt = 0
         var identityIdentifier = storedAnisetteIdentifier ?? UUID()
         var identityAdiBlob = storedAnisetteIdentifier == nil
@@ -519,7 +529,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                 // anisette provider uses these headers during GrandSlam
                 // lookup/provisioning when it creates a fresh identity.
                 let provisioningHeaders = AnisetteRequestHeaders().with {
-                    $0.serialNumber = "C02000000000"
+                    $0.serialNumber = "C02000010000"
                 }
                 let result = try await anisetteManager.fetchAnisetteDataWithFailover(
                     servers: orderedServers,
@@ -541,8 +551,16 @@ final class SideloadingAppleAccountService: ObservableObject {
                     .normalizedClientInfo(anisetteData.clientInfo)
                 let serial = anisetteData.serialNumber
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                if serial.isEmpty || serial == "0" {
-                    anisetteData.serialNumber = "C02000000000"
+                // C02000000000 (the previous fallback, and what a
+                // stored identity may still carry) is rejected by
+                // Apple with -20970 since 2027-01-01 regardless of
+                // account; the current known-good serial is
+                // C02000010000 (SideInstaller/iLoader). Rewrite it
+                // here as well as in provisioning headers and the
+                // wire interceptor, so provisioning and SRP always
+                // present the same, unbanned serial.
+                if serial.isEmpty || serial == "0" || serial == "C02000000000" {
+                    anisetteData.serialNumber = "C02000010000"
                 }
                 status = "Signing in to Apple…"
                 let authenticated = try await portal.authenticate(
@@ -621,12 +639,16 @@ final class SideloadingAppleAccountService: ObservableObject {
                     && apple503Refusals < maxApple503Refusals
                 let emptyProvisioning = Self.isEmptyProvisioningError(error)
                 if emptyProvisioning { emptyProvisioningRefusals += 1 }
+                let refusal20970 = Self.is20970Error(error)
+                if refusal20970 { refusals20970 += 1 }
                 let transientServerError = !environmentMismatch
                     && !apple503
                     && !emptyProvisioning
+                    && !refusal20970
                     && Self.isRetryableAppleServerError(error)
                 if transientServerError { transientServerRefusals += 1 }
                 let retryable = (environmentMismatch
+                        || (refusal20970 && refusals20970 < max20970Refusals)
                         || freshIdentityFor503
                         || (apple503 && apple503Refusals < maxApple503Refusals)
                         || (emptyProvisioning
@@ -668,7 +690,7 @@ final class SideloadingAppleAccountService: ObservableObject {
                     }
                     continue
                 }
-                if environmentMismatch || freshIdentityFor503 {
+                if environmentMismatch || freshIdentityFor503 || refusal20970 {
                     // A refused identity will never be accepted: provision
                     // a brand-new one (new identifier, no ADI blob) instead
                     // of retrying the same stored identity forever. Only
@@ -713,6 +735,14 @@ final class SideloadingAppleAccountService: ObservableObject {
             || text.contains("environment mismatch")
             || text.contains("environmental mismatch")
             || text.contains("not provisioned for this server")
+    }
+
+    /// GrandSlam -20970 at SRP init: Apple refused the request
+    /// identity before checking the password (client-app
+    /// identity gate since 2026-12-25; banned serial since
+    /// 2027-01-01). Not a wrong-password error.
+    static func is20970Error(_ error: Error) -> Bool {
+        error.localizedDescription.lowercased().contains("20970")
     }
 
     /// True for an HTTP 503 refusal from Apple's auth edge. This is
@@ -3354,6 +3384,43 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         return operation
     }
 
+    /// Request-side shape-only diagnostics for the next -20970
+    /// log: which anisette/identity headers are present, the cpd
+    /// key names, client-info shape flags and the serial class.
+    /// Booleans/key names only — never a header value, token,
+    /// device id or credential. The 2027-01-02 -20970 log quoted
+    /// only the response line, so what was actually sent could
+    /// not be proven from it; this line proves it.
+    private static func requestShapeDescription(for request: NSMutableURLRequest) -> String {
+        func present(_ header: String) -> Bool {
+            request.value(forHTTPHeaderField: header) != nil
+        }
+        let info = request.value(forHTTPHeaderField: "X-MMe-Client-Info") ?? ""
+        let serial = request.value(forHTTPHeaderField: "X-Apple-I-SRL-NO") ?? ""
+        let serialClass: String
+        switch serial {
+        case "": serialClass = "missing"
+        case "0": serialClass = "zero"
+        case "C02000000000": serialClass = "banned"
+        case "C02000010000": serialClass = "current"
+        default: serialClass = "other\(serial.count)"
+        }
+        var cpdKeys = "none"
+        var requestKeys = "none"
+        if let body = request.httpBody,
+           let root = (try? PropertyListSerialization.propertyList(
+               from: body, options: [], format: nil
+           )) as? [String: Any],
+           let payload = root["Request"] as? [String: Any] {
+            requestKeys = payload.keys.sorted().joined(separator: ",")
+            if let cpd = payload["cpd"] as? [String: Any] {
+                cpdKeys = cpd.keys.sorted().joined(separator: ",")
+            }
+        }
+        let accept = request.value(forHTTPHeaderField: "Accept") ?? "none"
+        return "md=\(present("X-Apple-I-MD")) mdm=\(present("X-Apple-I-MD-M")) rinfo=\(present("X-Apple-I-MD-RINFO")) lu=\(present("X-Apple-I-MD-LU")) deviceId=\(present("X-Mme-Device-Id")) clientTime=\(present("X-Apple-I-Client-Time")) locale=\(present("X-Apple-Locale")) serialClass=\(serialClass) clientInfoMacOSX=\(info.contains("<Mac OS X;")) clientInfoMacOS=\(info.contains("<macOS;")) clientInfoXcodeToken=\(info.contains("com.apple.dt.Xcode")) clientInfoAuthKit=\(info.contains("com.apple.AuthKit")) acceptPlist=\(accept.contains("plist")) userAgent=\(present("User-Agent")) requestKeys=\(requestKeys) cpdKeys=\(cpdKeys)"
+    }
+
     override func startLoading() {
         guard let url = request.url, let tier = Self.tier(for: url),
               let mutable = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest else {
@@ -3399,6 +3466,18 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
                     "Apple request body could not be reconstructed."]
             ))
             return
+        }
+        let serial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if serial == nil {
+            if tier == .grandSlam {
+                mutable.setValue("C02000010000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
+            }
+        } else if serial!.isEmpty || serial == "0" || serial == "C02000000000" {
+            // Banned since 2027-01-01 (-20970 at SRP init): a
+            // stored identity provisioned with the old fallback
+            // must never present it again.
+            mutable.setValue("C02000010000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
         }
         let isMidServiceProvisioning =
             url.path == "/grandslam/MidService/startMachineProvisioning"
@@ -3485,18 +3564,16 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
                 cookiesCleared = cookies.count
                 for cookie in cookies { storage.deleteCookie(cookie) }
             }
-            Logger.shared.breadcrumb(
-                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) operation=\(Self.grandSlamOperation(in: mutable.httpBody)) bodyBytes=\(mutable.httpBody?.count ?? 0) provisioning=\(isMidServiceProvisioning) cpim=\(Self.requestCarriesCpim(in: mutable.httpBody)) contentTypePlist=\(mutable.value(forHTTPHeaderField: "Content-Type") == "text/x-xml-plist") cookiesCleared=\(cookiesCleared) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "Xcode") bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.apple.dt.Xcode") appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") == "com.apple.gs.xcode.auth") xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial) cappXcode=\(hasXcodeCapp)"
-            )
-        }
-        let serial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO")?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if serial == nil {
-            if tier == .grandSlam {
-                mutable.setValue("C02000000000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
+            // Known-good GsService2 shape declares plist in
+            // Accept as well as Content-Type; add it only when
+            // the caller sent none, never overwrite SideSign's.
+            if url.path == "/grandslam/GsService2",
+               mutable.value(forHTTPHeaderField: "Accept") == nil {
+                mutable.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
             }
-        } else if serial!.isEmpty || serial == "0" {
-            mutable.setValue("C02000000000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
+            Logger.shared.breadcrumb(
+                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) operation=\(Self.grandSlamOperation(in: mutable.httpBody)) bodyBytes=\(mutable.httpBody?.count ?? 0) provisioning=\(isMidServiceProvisioning) cpim=\(Self.requestCarriesCpim(in: mutable.httpBody)) contentTypePlist=\(mutable.value(forHTTPHeaderField: "Content-Type") == "text/x-xml-plist") cookiesCleared=\(cookiesCleared) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "Xcode") bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.apple.dt.Xcode") appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") == "com.apple.gs.xcode.auth") xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial) cappXcode=\(hasXcodeCapp) \(Self.requestShapeDescription(for: mutable))"
+            )
         }
         // Accept-Encoding is deliberately left to CFNetwork, as
         // in AnisetteKit un-intercepted and every known-good

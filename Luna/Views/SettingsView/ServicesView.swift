@@ -111,6 +111,7 @@ struct ServicesView: View {
     @StateObject private var serviceManager = ServiceManager.shared
     @StateObject private var stremioManager = StremioAddonManager.shared
     @StateObject private var skyStreamManager = SkyStreamPluginManager.shared
+    @StateObject private var cloudStreamManager = CloudStreamManager.shared
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
     @StateObject private var nuvioManager = NuvioPluginManager.shared
 #endif
@@ -157,6 +158,7 @@ struct ServicesView: View {
     @State private var showExtraServiceSettings = false
     @State private var bulkSourceActivationError: String?
     @State private var showSkyStreamManager = false
+    @State private var showCloudStreamManager = false
     @State private var showMangayomiManager = false
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
     @State private var showNuvioManager = false
@@ -174,6 +176,7 @@ struct ServicesView: View {
         !serviceManager.mediaServices.isEmpty ||
         !stremioManager.addons.isEmpty ||
         !skyStreamManager.providers.isEmpty ||
+        !cloudStreamManager.repositories.isEmpty ||
         hasInstalledNuvioSources
     }
 
@@ -262,6 +265,9 @@ struct ServicesView: View {
             .sheet(isPresented: $showMangayomiManager) {
                 MangayomiMediaSettingsView()
             }
+            .sheet(isPresented: $showCloudStreamManager) {
+                CloudStreamManagerView()
+            }
             .modifier(AddServiceInputModifier(
                 isPresented: $showDownloadAlert,
                 downloadURL: $downloadURL,
@@ -329,6 +335,7 @@ struct ServicesView: View {
             }
 #endif
             .onAppear {
+                cloudStreamManager.load()
                 _ = healthStore.version
                 reloadAutoModeSelectionFromDefaults()
                 if initialSearchTarget?.opensAutoModeSettings == true,
@@ -457,6 +464,11 @@ struct ServicesView: View {
             }
         }
 #endif
+        Button {
+            showCloudStreamManager = true
+        } label: {
+            Label("Add CloudStream Plugin", systemImage: "cloud.fill")
+        }
         if PlatformCapabilities.current.supportsMangayomiMedia {
             Button {
                 showMangayomiManager = true

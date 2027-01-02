@@ -91,6 +91,9 @@
 		NUVIOSBF00000000000005 /* NuvioPluginManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NUVFR0000000000000000005 /* NuvioPluginManagerView.swift */; };
 		NUVIOSBF00000000000006 /* NuvioScraperSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NUVFR0000000000000000006 /* NuvioScraperSettingsView.swift */; };
 		NUVIOSBF00000000000007 /* NuvioContentReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = NUVFR0000000000000000007 /* NuvioContentReference.swift */; };
+		CLDSBF000000000000000001 /* CloudStreamModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLDSFR000000000000000001 /* CloudStreamModels.swift */; };
+		CLDSBF000000000000000002 /* CloudStreamManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLDSFR000000000000000002 /* CloudStreamManager.swift */; };
+		CLDSBF000000000000000003 /* CloudStreamManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CLDSFR000000000000000003 /* CloudStreamManagerView.swift */; };
 		SKYIOSBF0000000000000002 /* SkyStreamPackageValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR00000000000000000002 /* SkyStreamPackageValidator.swift */; };
 		SKYIOSBF0000000000000003 /* SkyStreamPluginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR00000000000000000003 /* SkyStreamPluginManager.swift */; };
 		SKYIOSBF0000000000000004 /* SkyStreamRepositoryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR00000000000000000004 /* SkyStreamRepositoryManager.swift */; };
@@ -227,7 +230,6 @@
 		A11F00000000000000000001 /* AppPerformanceOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F00000000000000000002 /* AppPerformanceOverlay.swift */; };
 		B5A0C0DE0000000000000001 /* CatalogPipelinePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A0C0DE0000000000000002 /* CatalogPipelinePolicyTests.swift */; };
 		5A1D51000000000000000003 /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1D51000000000000000002 /* SideSign */; };
-		ANIKITB000000000000001 /* AnisetteKit in Frameworks */ = {isa = PBXBuildFile; productRef = ANIKITD000000000000001 /* AnisetteKit */; };
 /* Begin PBXCopyFilesBuildPhase section */
 		12F745372EB539F000889684 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -359,6 +361,9 @@
 		NUVFR0000000000000000005 /* NuvioPluginManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioPluginManagerView.swift; sourceTree = "<group>"; };
 		NUVFR0000000000000000006 /* NuvioScraperSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioScraperSettingsView.swift; sourceTree = "<group>"; };
 		NUVFR0000000000000000007 /* NuvioContentReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioContentReference.swift; sourceTree = "<group>"; };
+		CLDSFR000000000000000001 /* CloudStreamModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStreamModels.swift; sourceTree = "<group>"; };
+		CLDSFR000000000000000002 /* CloudStreamManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStreamManager.swift; sourceTree = "<group>"; };
+		CLDSFR000000000000000003 /* CloudStreamManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStreamManagerView.swift; sourceTree = "<group>"; };
 		SKYFR00000000000000000002 /* SkyStreamPackageValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyStreamPackageValidator.swift; sourceTree = "<group>"; };
 		SKYFR00000000000000000003 /* SkyStreamPluginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyStreamPluginManager.swift; sourceTree = "<group>"; };
 		SKYFR00000000000000000004 /* SkyStreamRepositoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyStreamRepositoryManager.swift; sourceTree = "<group>"; };
@@ -540,7 +545,6 @@
 				AD0000072FD9000000AD0007 /* ZIPFoundation in Frameworks */,
 				AD0000432FDB000000AD0043 /* AsyncDisplayKit in Frameworks */,
 				5A1D51000000000000000003 /* SideSign in Frameworks */,
-				ANIKITB000000000000001 /* AnisetteKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -723,6 +727,7 @@
 				13F072BD2E4B2ED600EF90EB /* Services */,
 				SKYGR00000000000000000001 /* SkyStream */,
 				NUVGR0000000000000000001 /* Nuvio */,
+				CLDSGR000000000000000001 /* CloudStream */,
 				13F0726F2E4B2D9000EF90EB /* JavaScriptCore+Extensions.swift */,
 				13B2E5732E7597B9009F3271 /* JSController-NetworkFetch.swift */,
 				CFB000012FE7000000CFB001 /* CloudflareBypassManager.swift */,
@@ -745,6 +750,15 @@
 				NUVFR0000000000000000004 /* NuvioPluginManager.swift */,
 			);
 			path = Nuvio;
+			sourceTree = "<group>";
+		};
+		CLDSGR000000000000000001 /* CloudStream */ = {
+			isa = PBXGroup;
+			children = (
+				CLDSFR000000000000000001 /* CloudStreamModels.swift */,
+				CLDSFR000000000000000002 /* CloudStreamManager.swift */,
+			);
+			path = CloudStream;
 			sourceTree = "<group>";
 		};
 		SKYGR00000000000000000001 /* SkyStream */ = {
@@ -936,6 +950,7 @@
 				LUNALIVEDRIVERFR00000001 /* SideloadingPairingLiveActivity.swift */,
 				13631B312E4F1A200035C39F /* ServiceSettingsView.swift */,
 				NUVFR0000000000000000005 /* NuvioPluginManagerView.swift */,
+				CLDSFR000000000000000003 /* CloudStreamManagerView.swift */,
 				NUVFR0000000000000000006 /* NuvioScraperSettingsView.swift */,
 				139509A12E7DDAE100CB60D4 /* PlayerSettingsView.swift */,
 				BB7777902F20000000BB7790 /* PlayerLanguageSelectionView.swift */,
@@ -1103,7 +1118,6 @@
 				AD0000422FDB000000AD0042 /* AsyncDisplayKit */,
 				SKYSOUPPROD0000000000001 /* SwiftSoup */,
 				5A1D51000000000000000002 /* SideSign */,
-				ANIKITD000000000000001 /* AnisetteKit */,
 			);
 			productName = Luna;
 			productReference = 13F0725B2E4B2D3300EF90EB /* Luna.app */;
@@ -1172,7 +1186,6 @@
 				AD0000412FDB000000AD0041 /* XCRemoteSwiftPackageReference "Texture" */,
 				SKYSOUPPKG00000000000001 /* XCRemoteSwiftPackageReference "SwiftSoup" */,
 				5A1D51000000000000000001 /* XCRemoteSwiftPackageReference "SideSign" */,
-				ANIKITP000000000000001 /* XCRemoteSwiftPackageReference "AnisetteKit" */,
 				GCSTPKG00000000000000001 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */,
 			);
 			productRefGroup = 13F0725C2E4B2D3300EF90EB /* Products */;
@@ -1338,6 +1351,9 @@
 				NUVIOSBF00000000000005 /* NuvioPluginManagerView.swift in Sources */,
 				NUVIOSBF00000000000006 /* NuvioScraperSettingsView.swift in Sources */,
 				NUVIOSBF00000000000007 /* NuvioContentReference.swift in Sources */,
+				CLDSBF000000000000000001 /* CloudStreamModels.swift in Sources */,
+				CLDSBF000000000000000002 /* CloudStreamManager.swift in Sources */,
+				CLDSBF000000000000000003 /* CloudStreamManagerView.swift in Sources */,
 				SKYIOSBF0000000000000002 /* SkyStreamPackageValidator.swift in Sources */,
 				SKYIOSBF0000000000000003 /* SkyStreamPluginManager.swift in Sources */,
 				SKYIOSBF0000000000000004 /* SkyStreamRepositoryManager.swift in Sources */,
@@ -1958,10 +1974,10 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		136C25C42EFE950300E37A6E /* XCRemoteSwiftPackageReference "MPVKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/lidiadrac4-coder/MPVKit-S.git";
+			repositoryURL = "https://github.com/mpvkit/MPVKit.git";
 			requirement = {
 				kind = revision;
-				revision = "d02f660776809dd702eb79acaf930701716b9b10";
+				revision = "bd682fe7b51154c8e3f1c6d6ccbcbdc58a8c107d";
 			};
 		};
 		5A1D51000000000000000001 /* XCRemoteSwiftPackageReference "SideSign" */ = {
@@ -1970,14 +1986,6 @@
 			requirement = {
 				kind = revision;
 				revision = "8f2154754f7b8f3d86ece34a1afb14be4ca63c62";
-			};
-		};
-		ANIKITP000000000000001 /* XCRemoteSwiftPackageReference "AnisetteKit" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/mahee96/AnisetteKit.git";
-			requirement = {
-				kind = branch;
-				branch = main;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -2073,11 +2081,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5A1D51000000000000000001 /* XCRemoteSwiftPackageReference "SideSign" */;
 			productName = SideSign;
-		};
-		ANIKITD000000000000001 /* AnisetteKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = ANIKITP000000000000001 /* XCRemoteSwiftPackageReference "AnisetteKit" */;
-			productName = AnisetteKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 

@@ -1969,6 +1969,8 @@ private struct CloudflareBypassSheetView: View {
                             CloudflareBypassManager.shared.cancelActiveBypass()
                         }
                     }
+                    .buttonStyle(.lunaPandoraSilverGlass)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
             }

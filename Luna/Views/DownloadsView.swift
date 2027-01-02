@@ -1004,8 +1004,9 @@ struct DownloadsView: View {
                 Label("Delete All", systemImage: "trash.fill")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            PandoraGlassToolbarIcon(systemName: "ellipsis")
         }
+        .accessibilityLabel("Download actions")
     }
 
     private var storageFooter: some View {

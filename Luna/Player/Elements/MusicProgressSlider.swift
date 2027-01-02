@@ -103,18 +103,17 @@ struct MusicProgressSlider<T: BinaryFloatingPoint>: View {
                     .overlay(alignment: .leading) {
                         if kitsuneStyle {
                             let fraction = CGFloat(max(0, min(localRealProgress + localTempProgress, 1)))
-                            // Resting: small glass circle, gold centre
-                            // dot. Scrubbing: grows into a large glass
-                            // bubble with the Pandora rabbit and a
-                            // dark time-tooltip pill above it
-                            // (user order 2027-01-01; replaces the
-                            // golden hourglass thumb).
+                            // Resting: glass circle a bit bigger with
+                            // the Pandora rabbit visible untouched
+                            // (user, 2027-01-02). Scrubbing: grows
+                            // into a larger glass bubble with the
+                            // rabbit and a dark time-tooltip pill.
                             PandoraRabbitThumb(
                                 isActive: isActive,
                                 tooltipText: timeString(from: progressDuration)
                             )
-                            .frame(width: isActive ? 54 : 22, height: isActive ? 54 : 22)
-                            .offset(x: max(0, min(fraction * bounds.size.width - (isActive ? 27 : 11), bounds.size.width - (isActive ? 54 : 22))))
+                            .frame(width: isActive ? 54 : 34, height: isActive ? 54 : 34)
+                            .offset(x: max(0, min(fraction * bounds.size.width - (isActive ? 27 : 17), bounds.size.width - (isActive ? 54 : 34))))
                             .allowsHitTesting(false)
                         }
                     }
@@ -237,12 +236,13 @@ struct MusicProgressSlider<T: BinaryFloatingPoint>: View {
 }
 
 
-/// Pandora scrubber thumb (user order 2027-01-01): resting small
-/// glass circle with a gold centre dot; while scrubbing it grows
-/// into a large glass bubble containing the Pandora rabbit
-/// (`PandoraRabbitScrubber` asset, transparent background) with a
-/// small dark glass time-tooltip pill above it. Replaces the
-/// golden hourglass thumb.
+/// Pandora scrubber thumb: resting glass circle (34pt) with the
+/// Pandora rabbit visible even untouched (user, 2027-01-02:
+/// "Make it appear even if the button is not touched. Make the
+/// button when not touched a bit bigger so the rabbit is
+/// visible"); while scrubbing it still grows into a larger
+/// 54pt glass bubble with the rabbit and a small dark glass
+/// time-tooltip pill above it.
 private struct PandoraRabbitThumb: View {
     let isActive: Bool
     let tooltipText: String
@@ -252,16 +252,16 @@ private struct PandoraRabbitThumb: View {
 
     var body: some View {
         ZStack {
-            // The rabbit is present even at rest: show only its
-            // head/ears inside the small thumb. Touching the seekbar
-            // expands the bubble and reveals the full rabbit.
+            // Resting rabbit, sized to the 34pt resting bubble;
+            // the scrubbing rabbit in the overlay below is the
+            // larger one. Gold dot only if the asset is missing
+            // is not detectable in SwiftUI, so the asset (bundled
+            // and verified in the repo) is drawn directly.
             if !isActive {
                 Image("PandoraRabbitScrubber")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 13, height: 19)
-                    .frame(width: 15, height: 9, alignment: .top)
-                    .clipped()
+                    .frame(width: 19, height: 27)
                     .allowsHitTesting(false)
             }
         }

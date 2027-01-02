@@ -2589,6 +2589,8 @@ struct BrowseMediaView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { showingFilters = false }
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .lunaHideSharedToolbarBackground()
             }

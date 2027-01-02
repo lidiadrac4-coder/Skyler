@@ -97,10 +97,10 @@ private enum IOSAVPlayerControlStyle {
     }
 
 
-    /// Pandora scrubber thumb (user order 2027-01-01): resting
-    /// small glass circle with gold centre dot; while scrubbing a
-    /// large glass bubble with the Pandora rabbit. Replaces the
-    /// golden hourglass thumb.
+    /// Pandora scrubber thumb: resting glass circle (34pt) with
+    /// the Pandora rabbit visible untouched (user, 2027-01-02);
+    /// while scrubbing a larger 54pt glass bubble with the
+    /// rabbit. Gold dot only as missing-asset fallback.
     static func pandoraThumbImage(diameter: CGFloat, scrubbing: Bool) -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: diameter, height: diameter)).image { _ in
             let rect = CGRect(x: 1, y: 1, width: diameter - 2, height: diameter - 2)
@@ -116,19 +116,12 @@ private enum IOSAVPlayerControlStyle {
                 width: diameter * 0.34, height: diameter * 0.18
             )).fill()
             let center = CGPoint(x: diameter / 2, y: diameter / 2)
-            guard scrubbing else {
-                UIColor(red: 0.98, green: 0.88, blue: 0.62, alpha: 1).setFill()
-                let core = diameter * 0.16
-                UIBezierPath(ovalIn: CGRect(
-                    x: center.x - core, y: center.y - core,
-                    width: core * 2, height: core * 2
-                )).fill()
-                return
-            }
-            // Pandora rabbit (transparent-background asset),
-            // sized to sit inside the bubble with the ear tips
-            // clear of the rim. Falls back to the gold dot if
-            // the asset is missing.
+            // Pandora rabbit (transparent-background asset) in
+            // BOTH states, sized to sit inside the bubble with
+            // the ear tips clear of the rim; the resting bubble
+            // is bigger than before so the rabbit reads untouched,
+            // and scrubbing still grows it. Falls back to the
+            // gold dot if the asset is missing.
             if let rabbit = UIImage(named: "PandoraRabbitScrubber"),
                rabbit.size.height > 0 {
                 let rabbitHeight = diameter * 0.82
@@ -256,6 +249,10 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private var unintendedPauseResumeWorkItem: DispatchWorkItem?
     private var lastTransportInteractionAt: Date?
     private var playbackFailureHandled = false
+    /// Bounded gateway-error (502/503/504/429) startup retries
+    /// per stream, before Auto Mode fallthrough / failure card.
+    private var gatewayStartupRetryKey: String?
+    private var gatewayStartupRetryCount = 0
     private var slowProbeCount = 0
     private var playbackLoadGeneration = 0
     private var startupLastObservedTime: Double?
@@ -1716,6 +1713,8 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
               !hasFinalizedPlaybackSession,
               !isHandingOffPlaybackEngine else { return }
         playbackDidStart = true
+        gatewayStartupRetryKey = nil
+        gatewayStartupRetryCount = 0
         Logger.shared.breadcrumb("NormalPlayer playback confirmed")
         PlaybackCoordinator.shared.notePlaybackConfirmed(engine: .avPlayer)
         startupWorkItem?.cancel()
@@ -1779,6 +1778,36 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
               !hasFinalizedPlaybackSession,
               !isHandingOffPlaybackEngine,
               let context = effectiveFailureContext() else { return }
+        // Transient gateway errors from the stream host (502
+        // Bad Gateway and friends) get up to two bounded silent
+        // retries with backoff — including in Auto Mode, before
+        // handing back for the next stream — instead of a dead
+        // empty screen. Exhausted retries fall through to the
+        // existing Auto Mode / Playback Failed card paths.
+        if PlayerViewController.isTransientGatewayFailure(message) {
+            let retryKey = context.streamURL
+            if gatewayStartupRetryKey != retryKey {
+                gatewayStartupRetryKey = retryKey
+                gatewayStartupRetryCount = 0
+            }
+            if gatewayStartupRetryCount < 2 {
+                gatewayStartupRetryCount += 1
+                startupWorkItem?.cancel()
+                let delay = gatewayStartupRetryCount == 1 ? 1.5 : 4.0
+                Logger.shared.log(
+                    "NormalPlayer gateway startup retry \(gatewayStartupRetryCount)/2 after \(delay)s: \(message)",
+                    type: "Player"
+                )
+                let generation = playbackLoadGeneration
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, !self.hasFinalizedPlaybackSession,
+                          !self.playbackDidStart,
+                          self.playbackLoadGeneration == generation else { return }
+                    self.retryPlaybackAfterFailure()
+                }
+                return
+            }
+        }
         playbackFailureHandled = true
         startupWorkItem?.cancel()
 
@@ -4195,7 +4224,7 @@ private final class IOSAVPlayerMediaControlsController {
         // into a large glass bubble with the Pandora rabbit
         // (user order 2027-01-01, replaces the hourglass thumb).
         timelineSlider.setThumbImage(
-            IOSAVPlayerControlStyle.pandoraThumbImage(diameter: 22, scrubbing: false), for: .normal
+            IOSAVPlayerControlStyle.pandoraThumbImage(diameter: 34, scrubbing: false), for: .normal
         )
         timelineSlider.setThumbImage(
             IOSAVPlayerControlStyle.pandoraThumbImage(diameter: 54, scrubbing: true), for: .highlighted

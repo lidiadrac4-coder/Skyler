@@ -928,19 +928,19 @@ struct ProfileEditorView: View {
             VStack(spacing: 22) {
 
                     HStack {
+                        // Pandora liquid-glass Cancel/Save (user,
+                        // 2027-01-02), same styles as every sheet.
                         Button("Cancel") { presentationMode.wrappedValue.dismiss() }
-                            .foregroundColor(isTvOS ? nil : Color.white.opacity(0.7))
+                            .buttonStyle(.lunaPandoraSilverGlass)
+                            .fixedSize(horizontal: true, vertical: false)
                         Spacer()
                         Text(existingProfile == nil ? "New Profile" : "Edit Profile")
                             .font(.headline)
                             .foregroundColor(.white)
                         Spacer()
                         Button("Save") { save() }
-                            .foregroundColor(
-                                name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    ? .white.opacity(0.3)
-                                    : accent
-                            )
+                            .buttonStyle(.lunaPandoraSilverGlassProminent)
+                            .fixedSize(horizontal: true, vertical: false)
                             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     .padding(.horizontal, 20)
