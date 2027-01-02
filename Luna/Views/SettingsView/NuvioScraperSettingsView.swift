@@ -19,7 +19,7 @@ struct NuvioScraperSettingsView: View {
             tvContent
 #else
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(alignment: .leading, spacing: 14) {
                     LunaScrollingPageHeading(scraper.name)
                     if isLoading {
                         loadingSection
@@ -42,10 +42,10 @@ struct NuvioScraperSettingsView: View {
                             .disabled(!canAdminister)
                     }
                 }
-                .padding(.top, 16)
-                .padding(.bottom, 32)
+                .padding(.vertical, 16)
             }
             .lunaHideScrollIndicators()
+            .lunaSettingsStyle()
 #endif
         }
         .lunaPageTitle(scraper.name)
@@ -185,7 +185,7 @@ struct NuvioScraperSettingsView: View {
             GlassSection(header: group.title) {
                 VStack(spacing: 0) {
                     ForEach(Array(group.fields.enumerated()), id: \.element.id) { index, field in
-                        if index > 0 { GlassDivider(leadingInset: 16) }
+                        if index > 0 { GlassDivider(leadingInset: 18) }
                         row(for: field)
                     }
                 }

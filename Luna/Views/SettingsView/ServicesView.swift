@@ -799,68 +799,97 @@ struct ServicesView: View {
     private var autoModeSettingsView: some View {
         ScrollViewReader { scrollProxy in
             let autoModeItems = orderedAutoModeListItems(from: unifiedItems)
-            List {
+            // Anime Filters construction (ScrollView + one
+            // GlassSection surface per subject, gold lining
+            // surrounding the whole section) instead of List rows
+            // with per-row listRowBackground outlines, which did
+            // not read as one section on device (repeat).
+            LunaSettingsGlassPage {
                 LunaScrollingPageHeading("Auto Mode")
-                    .lunaSettingsHeadingRow()
-                Section {
-                    Toggle("Auto Mode", isOn: administrableBinding($servicesAutoModeEnabled))
-                        .id(ServicesSettingsSearchTarget.autoMode.anchorID)
+                GlassSection {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Toggle("Auto Mode", isOn: administrableBinding($servicesAutoModeEnabled))
+                            .lunaSettingsGlassRow()
+                            .id(ServicesSettingsSearchTarget.autoMode.anchorID)
 
-                    Toggle("Remember Last Choice per Show", isOn: administrableBinding($rememberPlaybackSelectionEnabled))
-                        .accessibilityIdentifier("settings.services.rememberLastChoice")
-                    Button("Clear Remembered Choices") {
-                        guard isAdministrable else { return }
-                        ProfileSettingsStore.active.removeObject(forKey: RememberedPlaybackSettings.storageKey)
-                    }
+                        GlassDivider(leadingInset: 18)
 
-                    Toggle("Auto-Select Episodes", isOn: administrableBinding($servicesAutoSelectEpisodesEnabled))
-                        .id(ServicesSettingsSearchTarget.autoSelectEpisodes.anchorID)
-                }
-                .lunaSettingsCardRow()
+                        Toggle("Remember Last Choice per Show", isOn: administrableBinding($rememberPlaybackSelectionEnabled))
+                            .lunaSettingsGlassRow()
+                            .accessibilityIdentifier("settings.services.rememberLastChoice")
 
-                Section {
-                    Toggle("Auto Quality", isOn: autoModeQualityEnabledBinding)
-                        .id(ServicesSettingsSearchTarget.autoQuality.anchorID)
+                        GlassDivider(leadingInset: 18)
 
-                    if autoModeQualityPreference.usesAutomaticSelection {
-                        Picker("Quality", selection: autoModeQualityPreferenceBinding) {
-                            ForEach(AutoModeQualityPreference.allCases.filter(\.usesAutomaticSelection)) { preference in
-                                Text(preference.title).tag(preference)
-                            }
+                        Button("Clear Remembered Choices") {
+                            guard isAdministrable else { return }
+                            ProfileSettingsStore.active.removeObject(forKey: RememberedPlaybackSettings.storageKey)
                         }
-                        .id(ServicesSettingsSearchTarget.autoQualityPreference.anchorID)
-                    }
+                        .buttonStyle(.plain)
+                        .lunaSettingsGlassRow()
 
-                    Toggle("Auto Mode Error Intelligence", isOn: administrableBinding($autoModeErrorIntelligenceEnabled))
-                        .id(ServicesSettingsSearchTarget.autoModeErrorIntelligence.anchorID)
-                } header: {
-                    LunaSettingsSectionHeader("Selection")
+                        GlassDivider(leadingInset: 18)
+
+                        Toggle("Auto-Select Episodes", isOn: administrableBinding($servicesAutoSelectEpisodesEnabled))
+                            .lunaSettingsGlassRow()
+                            .id(ServicesSettingsSearchTarget.autoSelectEpisodes.anchorID)
+                    }
                 }
-                .lunaSettingsCardRow()
+
+                GlassSection(header: "Selection") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Toggle("Auto Quality", isOn: autoModeQualityEnabledBinding)
+                            .lunaSettingsGlassRow()
+                            .id(ServicesSettingsSearchTarget.autoQuality.anchorID)
+
+                        if autoModeQualityPreference.usesAutomaticSelection {
+                            GlassDivider(leadingInset: 18)
+
+                            Picker("Quality", selection: autoModeQualityPreferenceBinding) {
+                                ForEach(AutoModeQualityPreference.allCases.filter(\.usesAutomaticSelection)) { preference in
+                                    Text(preference.title).tag(preference)
+                                }
+                            }
+                            .lunaSettingsGlassRow()
+                            .id(ServicesSettingsSearchTarget.autoQualityPreference.anchorID)
+                        }
+
+                        GlassDivider(leadingInset: 18)
+
+                        Toggle("Auto Mode Error Intelligence", isOn: administrableBinding($autoModeErrorIntelligenceEnabled))
+                            .lunaSettingsGlassRow()
+                            .id(ServicesSettingsSearchTarget.autoModeErrorIntelligence.anchorID)
+                    }
+                }
                 .disabled(!servicesAutoModeEnabled)
 
-                Section {
+                GlassSection(header: "Sources") {
+                    VStack(alignment: .leading, spacing: 0) {
                     Button {
                         setAllAutoModeSourcesSelected(true)
                     } label: {
                         Label("Include All Sources in Auto Mode", systemImage: "checkmark.circle")
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .disabled(currentPlatformAutoModeSourceIDs.isSubset(of: selectedAutoModeSourceIds))
+
+                    GlassDivider(leadingInset: 18)
 
                     Button {
                         setAllAutoModeSourcesSelected(false)
                     } label: {
                         Label("Exclude All Sources from Auto Mode", systemImage: "circle.slash")
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .disabled(selectedAutoModeSourceIds.isDisjoint(with: currentPlatformAutoModeSourceIDs))
 
                     if autoModeItems.isEmpty {
                     } else {
                         ForEach(autoModeItems.indices, id: \.self) { index in
                             let item = autoModeItems[index]
+                            GlassDivider(leadingInset: 18)
                             HStack {
-                                Image(systemName: "line.3.horizontal")
-                                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                                 Text(item.displayName)
                                     .font(KitsuneVisualTheme.kitsune.itemTitleFont)
                                     .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
@@ -868,12 +897,15 @@ struct ServicesView: View {
                                 Toggle("", isOn: autoModeSelectionBinding(for: item))
                                     .labelsHidden()
                                     .accessibilityLabel("Include \(item.displayName) in Auto Mode")
-#if os(tvOS)
+                                // Explicit reorder on every
+                                // platform: List onMove only
+                                // exists inside a List.
                                 Button {
                                     moveAutoModeSource(from: index, direction: -1)
                                 } label: {
                                     Image(systemName: "chevron.up")
                                 }
+                                .buttonStyle(.plain)
                                 .accessibilityLabel("Move \(item.displayName) Up")
                                 .disabled(index == 0)
 
@@ -882,22 +914,18 @@ struct ServicesView: View {
                                 } label: {
                                     Image(systemName: "chevron.down")
                                 }
+                                .buttonStyle(.plain)
                                 .accessibilityLabel("Move \(item.displayName) Down")
                                 .disabled(index >= autoModeItems.count - 1)
-#endif
                             }
+                            .lunaSettingsGlassRow()
                         }
-#if !os(tvOS)
-                        .onMove(perform: moveAutoModeSources)
-#endif
                     }
-                } header: {
-                    LunaSettingsSectionHeader("Sources")
+                    }
                 }
-                .lunaSettingsCardRow()
                 .disabled(!servicesAutoModeEnabled)
             }
-            .lunaExperimentalSettingsRows()
+            .lunaHideScrollIndicators()
             .disabled(!isAdministrable)
             .lunaPageTitle("Auto Mode")
             .lunaSettingsStyle()
@@ -916,14 +944,19 @@ struct ServicesView: View {
         } label: {
             Label("Enable All Sources", systemImage: "checkmark.circle")
         }
-        .lunaSettingsCardRow(position: .first)
+        .buttonStyle(.plain)
+        .lunaSettingsGlassRow()
         .disabled(!isAdministrable || !hasDisabledEnableableSource)
+
+        GlassDivider(leadingInset: 18)
 
         Button {
             setAllSourcesEnabled(false)
         } label: {
             Label("Disable All Sources", systemImage: "pause.circle")
         }
+        .buttonStyle(.plain)
+        .lunaSettingsGlassRow()
         .disabled(!isAdministrable || !hasEnabledSource)
     }
 
@@ -931,28 +964,43 @@ struct ServicesView: View {
     private var servicesList: some View {
         ScrollViewReader { scrollProxy in
             let unifiedItemsSnapshot = unifiedItems
-            List {
+            // Anime Filters construction: ScrollView + one
+            // GlassSection surface per subject with continuous
+            // gold lining, instead of per-row List outlines.
+            LunaSettingsGlassPage {
             LunaScrollingPageHeading("Services")
-                .lunaSettingsHeadingRow()
 #if os(tvOS)
-            Section(header: LunaSettingsSectionHeader("Manage Sources")) {
+            GlassSection(header: "Manage Sources") {
+                VStack(alignment: .leading, spacing: 0) {
                 if isAdministrable {
                     Button {
                         showDownloadAlert = true
                     } label: {
                         Label("Add Service", systemImage: "doc.badge.plus")
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .accessibilityIdentifier("tv.services.addService")
+
+                    GlassDivider(leadingInset: 18)
 
                     Button {
                         showStremioAddAlert = true
                     } label: {
                         Label("Add Stremio Addon", systemImage: "play.circle")
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .accessibilityIdentifier("tv.services.addStremio")
 
+                    GlassDivider(leadingInset: 18)
+
                     tvPluginManagementActions
+                        .buttonStyle(.plain)
+                        .lunaSettingsGlassRow()
                 }
+
+                GlassDivider(leadingInset: 18)
 
                 Button {
                     guard isAdministrable else { return }
@@ -970,53 +1018,76 @@ struct ServicesView: View {
                 } label: {
                     Label("Refresh Sources", systemImage: "arrow.clockwise")
                 }
+                .buttonStyle(.plain)
+                .lunaSettingsGlassRow()
                 .disabled(!isAdministrable)
+                }
             }
-            .lunaSettingsCardRow()
 #endif
 
             // One unified card for the general source settings
             // (auto-update, Auto Mode, Extra Source Settings);
             // the installed Sources list below is its own subject.
-            Section {
-                Toggle("Auto-Update Sources", isOn: $autoUpdateEnabled)
-                    .lunaSettingsCardRow(position: .first)
-                    .id(ServicesSettingsSearchTarget.autoUpdateServices.anchorID)
+            GlassSection {
+                VStack(alignment: .leading, spacing: 0) {
+                    Toggle("Auto-Update Sources", isOn: $autoUpdateEnabled)
+                        .lunaSettingsGlassRow()
+                        .id(ServicesSettingsSearchTarget.autoUpdateServices.anchorID)
 
-                NavigationLink(isActive: $showAutoModeSettings) {
-                    autoModeSettingsView
-                } label: {
-                    HStack {
-                        Text("Auto Mode")
-                        Spacer()
-                        Text(autoModeSettingsSummary)
-                            .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
+                    GlassDivider(leadingInset: 18)
+
+                    NavigationLink(isActive: $showAutoModeSettings) {
+                        autoModeSettingsView
+                    } label: {
+                        HStack {
+                            Text("Auto Mode")
+                                .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                            Spacer()
+                            Text(autoModeSettingsSummary)
+                                .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Color.white.opacity(0.3))
+                        }
+                        .lunaSettingsGlassRow()
                     }
-                }
+                    .buttonStyle(.plain)
 
-                NavigationLink(isActive: $showExtraServiceSettings) {
-                    ExtraServiceSettingsView(
-                        initialSearchTarget: initialSearchTarget,
-                        isAdministrable: isAdministrable
-                    )
-                } label: {
-                    Label("Extra Source Settings", systemImage: "slider.horizontal.3")
+                    GlassDivider(leadingInset: 18)
+
+                    NavigationLink(isActive: $showExtraServiceSettings) {
+                        ExtraServiceSettingsView(
+                            initialSearchTarget: initialSearchTarget,
+                            isAdministrable: isAdministrable
+                        )
+                    } label: {
+                        HStack(spacing: 12) {
+                            Label("Extra Source Settings", systemImage: "slider.horizontal.3")
+                            Spacer(minLength: 12)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Color.white.opacity(0.3))
+                        }
+                        .lunaSettingsGlassRow()
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isAdministrable)
                 }
-                .disabled(!isAdministrable)
-                .lunaSettingsCardRow(position: .last)
             }
-            .lunaSettingsCardRow()
 
-            Section(header: unifiedSectionHeader) {
+            GlassSection(header: "Sources") {
+                VStack(alignment: .leading, spacing: 0) {
                 if !hasAnyInstalledSources {
                     Text("No stream sources installed")
                         .foregroundColor(KitsuneVisualTheme.kitsune.secondaryText)
                         .font(.subheadline)
-                        .lunaSettingsCardRow(position: .single)
+                        .lunaSettingsGlassRow()
                 } else {
                     sourceActivationBulkControls
 
                     ForEach(Array(unifiedItemsSnapshot.enumerated()), id: \.element.id) { index, item in
+                        GlassDivider(leadingInset: 18)
                         HStack {
                         Group {
                         switch item {
@@ -1110,29 +1181,33 @@ struct ServicesView: View {
 #endif
                         }
                         }
-#if os(macOS)
-                        if nativeEditing, isAdministrable {
-                            Button { moveUnifiedItem(withID: item.id, direction: -1) } label: { Image(systemName: "chevron.up") }
-                                .disabled(index == 0).help("Move source up")
-                            Button { moveUnifiedItem(withID: item.id, direction: 1) } label: { Image(systemName: "chevron.down") }
-                                .disabled(index == unifiedItemsSnapshot.count - 1).help("Move source down")
-                            Button(role: .destructive) { removeUnifiedItem(item) } label: { Image(systemName: "trash") }
-                                .help("Remove source")
-                        }
-#endif
-                        }
-                        .lunaSettingsCardRow(position: index == unifiedItemsSnapshot.count - 1 ? .last : .middle)
-                    }
 #if !os(tvOS)
-
-                    .onDelete(perform: isAdministrable ? deleteUnifiedItems : nil)
-                    .onMove(perform: isAdministrable ? moveUnifiedItems : nil)
+                        // Edit-mode reorder/remove as explicit
+                        // buttons (macOS construction, now iOS
+                        // too): List onMove/onDelete only exist
+                        // inside a List. Same move/remove paths.
+                        if sourceEditing.wrappedValue, isAdministrable {
+                            Button { moveUnifiedItem(withID: item.id, direction: -1) } label: { Image(systemName: "chevron.up") }
+                                .buttonStyle(.plain)
+                                .disabled(index == 0)
+                                .accessibilityLabel("Move source up")
+                            Button { moveUnifiedItem(withID: item.id, direction: 1) } label: { Image(systemName: "chevron.down") }
+                                .buttonStyle(.plain)
+                                .disabled(index == unifiedItemsSnapshot.count - 1)
+                                .accessibilityLabel("Move source down")
+                            Button(role: .destructive) { removeUnifiedItem(item) } label: { Image(systemName: "trash") }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove source")
+                        }
 #endif
+                        }
+                        .lunaSettingsGlassRow()
+                    }
+                }
                 }
             }
-            .lunaSettingsCardRow()
             }
-            .lunaExperimentalSettingsRows()
+            .lunaHideScrollIndicators()
             .onAppear {
                 focusInitialSearchTarget(using: scrollProxy)
             }
@@ -1141,8 +1216,10 @@ struct ServicesView: View {
 
 #if os(tvOS)
     private func tvPluginSourceDetails(_ item: UnifiedItem, index: Int, count: Int) -> some View {
-        List {
-            Section(header: LunaSettingsSectionHeader("Provider")) {
+        LunaSettingsGlassPage {
+            LunaScrollingPageHeading(item.displayName)
+            GlassSection(header: "Provider") {
+                VStack(alignment: .leading, spacing: 0) {
                 switch item {
                 case .skyStream(let provider):
                     Toggle("Enabled", isOn: Binding(
@@ -1164,10 +1241,13 @@ struct ServicesView: View {
                             }
                         }
                     ))
+                    .lunaSettingsGlassRow()
                     .disabled(!isAdministrable || provider.compatibility.status == .incompatible)
+                    GlassDivider(leadingInset: 18)
                     NavigationLink("Plugin Settings") {
                         SkyStreamPluginSettingsView(packageName: provider.packageName)
                     }
+                    .lunaSettingsGlassRow()
                 case .nuvio(let scraper):
                     Toggle("Enabled", isOn: Binding(
                         get: { nuvioManager.scraper(withID: scraper.id)?.isRunnable ?? false },
@@ -1176,29 +1256,40 @@ struct ServicesView: View {
                             nuvioManager.setScraperEnabled(scraper.id, enabled: enabled)
                         }
                     ))
+                    .lunaSettingsGlassRow()
                     .disabled(!isAdministrable || !scraper.manifestEnabled)
+                    GlassDivider(leadingInset: 18)
                     NavigationLink("Provider Settings") {
                         NuvioScraperSettingsView(scraper: scraper, manager: nuvioManager)
                     }
+                    .lunaSettingsGlassRow()
+                    GlassDivider(leadingInset: 18)
                     NavigationLink("Repository") {
                         NuvioRepositoryDetailView(repositoryID: scraper.repositoryId, manager: nuvioManager)
                     }
+                    .lunaSettingsGlassRow()
                 case .service, .stremio:
                     EmptyView()
                 }
-            }
-            .lunaSettingsCardRow()
-            if isAdministrable {
-                Section(header: LunaSettingsSectionHeader("Source Order")) {
-                    Button("Move Up") { moveUnifiedItem(withID: item.id, direction: -1) }
-                        .disabled(index == 0)
-                    Button("Move Down") { moveUnifiedItem(withID: item.id, direction: 1) }
-                        .disabled(index >= count - 1)
                 }
-                .lunaSettingsCardRow()
+            }
+            if isAdministrable {
+                GlassSection(header: "Source Order") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button("Move Up") { moveUnifiedItem(withID: item.id, direction: -1) }
+                            .buttonStyle(.plain)
+                            .lunaSettingsGlassRow()
+                            .disabled(index == 0)
+                        GlassDivider(leadingInset: 18)
+                        Button("Move Down") { moveUnifiedItem(withID: item.id, direction: 1) }
+                            .buttonStyle(.plain)
+                            .lunaSettingsGlassRow()
+                            .disabled(index >= count - 1)
+                    }
+                }
             }
         }
-        .lunaExperimentalSettingsRows()
+        .lunaHideScrollIndicators()
         .lunaPageTitle(item.displayName)
         .lunaSettingsStyle()
         .lunaDarkToolbar()
@@ -1232,10 +1323,6 @@ struct ServicesView: View {
         }
     }
 
-    @ViewBuilder
-    private var unifiedSectionHeader: some View {
-        LunaSettingsSectionHeader("Sources")
-    }
 
 #if os(tvOS)
     private func tvUnifiedSourceLabel(_ item: UnifiedItem) -> some View {
@@ -1255,78 +1342,6 @@ struct ServicesView: View {
         }
     }
 #endif
-
-    private func deleteUnifiedItems(offsets: IndexSet) {
-        guard isAdministrable else { return }
-        let items = unifiedItems
-
-        var skyStreamProviders: [SkyStreamProviderDescriptor] = []
-        for index in offsets {
-            let item = items[index]
-            if case .skyStream(let provider) = item {
-                skyStreamProviders.append(provider)
-                continue
-            }
-#if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
-            if case .nuvio(let scraper) = item {
-                disableNuvioScraper(scraper.id)
-                continue
-            }
-#endif
-            let sourceID = item.autoModeSourceId
-            selectedAutoModeSourceIds.remove(sourceID)
-            autoModeSourceOrderIds.removeAll { $0 == sourceID }
-            AutoModeSourceSelection.removeSourceAuthoritatively(sourceID)
-            switch item {
-            case .service(let service):
-                serviceManager.removeService(service)
-            case .stremio(let addon):
-                stremioManager.removeAddon(addon)
-            case .skyStream:
-                break
-#if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
-            case .nuvio:
-                break
-#endif
-            }
-        }
-        requestSkyStreamUninstall(skyStreamProviders)
-        syncAutoModeSelectionWithInstalledSources()
-    }
-
-    private func moveUnifiedItems(fromOffsets: IndexSet, toOffset: Int) {
-        var items = unifiedItems
-        items.move(fromOffsets: fromOffsets, toOffset: toOffset)
-
-        let serviceEntities = ServiceStore.shared.getEntities()
-        let stremioEntities = StremioAddonStore.shared.getEntities()
-
-        for (index, item) in items.enumerated() {
-            switch item {
-            case .service(let service):
-                if let entity = serviceEntities.first(where: { $0.id == service.id }) {
-                    entity.sortIndex = Int64(index)
-                }
-            case .stremio(let addon):
-                if let entity = stremioEntities.first(where: { $0.id == addon.id }) {
-                    entity.sortIndex = Int64(index)
-                }
-            case .skyStream:
-                break
-#if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
-            case .nuvio:
-                break
-#endif
-            }
-        }
-
-        ServiceStore.shared.save()
-        StremioAddonStore.shared.save()
-        serviceManager.loadServicesFromCloud()
-        stremioManager.loadAddons()
-        persistUnifiedOrder(items)
-        syncAutoModeSelectionWithInstalledSources()
-    }
 
     private func moveUnifiedItem(at index: Int, direction: Int) {
         let destination = index + direction
@@ -1707,15 +1722,6 @@ struct ServicesView: View {
         return result
     }
 
-    private func moveAutoModeSources(fromOffsets: IndexSet, toOffset: Int) {
-        guard isAdministrable else { return }
-        var ids = orderedAutoModeListItems(from: unifiedItems).map(\.autoModeSourceId)
-        ids.move(fromOffsets: fromOffsets, toOffset: toOffset)
-        autoModeSourceOrderIds = mergedAutoModeOrder(visibleSourceIDs: ids)
-        ProfileSettingsStore.services.set(autoModeSourceOrderIds, forKey: "servicesAutoModeSourceOrderIds")
-        captureSkyStreamSourceDefaults()
-    }
-
     private func moveAutoModeSource(from index: Int, direction: Int) {
         guard isAdministrable else { return }
         let target = index + direction
@@ -1808,7 +1814,7 @@ struct ServiceRow: View {
     var body: some View {
         HStack {
             PinnedProviderImage(URL(string: service.metadata.iconUrl)) {
-                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
+                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55), realGlass: true)
                     .overlay(
                         Image(systemName: "app.dashed")
                             .foregroundColor(KitsuneVisualTheme.kitsune.accent)
@@ -2025,18 +2031,17 @@ private struct AddServiceInputModifier: ViewModifier {
             content
                 .sheet(isPresented: $isPresented) {
                     ProviderNavigationContainer {
-                        Form {
+                        LunaSettingsGlassPage {
                             LunaScrollingPageHeading("Add Service")
-                                .lunaSettingsHeadingRow()
-                            Section {
+                            GlassSection {
                                 TextField("JSON URL", text: $downloadURL)
                                     .providerUncapitalizedInput()
                                     .disableAutocorrection(true)
+                                    .lunaSettingsGlassRow()
                             }
-                            .lunaSettingsCardRow()
                         }
+                        .lunaHideScrollIndicators()
                         .lunaPageTitle("Add Service")
-                        .lunaExperimentalSettingsRows()
                         .lunaSettingsStyle()
                         .lunaSilverSettingsLining()
                         #if !os(tvOS)
@@ -2154,7 +2159,7 @@ struct StremioAddonRow: View {
                     stremioResource: addon.manifest.logo,
                     configuredBaseURL: addon.configuredURL
                 ) {
-                    LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
+                    LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55), realGlass: true)
                         .overlay(
                             Image(systemName: "play.circle")
                                 .foregroundColor(KitsuneVisualTheme.kitsune.accent)
@@ -2164,7 +2169,7 @@ struct StremioAddonRow: View {
                     .clipShape(Circle())
                     .padding(.trailing, 10)
             } else {
-                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color.white.opacity(0.08), realGlass: true)
+                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous), tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55), realGlass: true)
                     .overlay(
                         Image(systemName: "play.circle")
                             .foregroundColor(KitsuneVisualTheme.kitsune.accent)
@@ -2193,7 +2198,7 @@ struct StremioAddonRow: View {
                     // every Label, so Streams/Subtitles/Catalogs
                     // rendered as huge orbs on a flat dark row
                     // (repeat, 2027-01-01). Small gold glyph +
-                    // cream text in a silver-lined glass capsule.
+                    // cream text in a gold-lined glass capsule.
                     HStack(spacing: 6) {
                         ForEach(resourceLabels.indices, id: \.self) { index in
                             let label = resourceLabels[index]
@@ -2213,7 +2218,7 @@ struct StremioAddonRow: View {
                                 LunaPandoraGlassSurface(
                                     shape: Capsule(style: .continuous),
                                     tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.45),
-                                    lining: .silver,
+                                    lining: .gold,
                                     realGlass: true
                                 )
                             }
@@ -2443,18 +2448,17 @@ private struct AddStremioAddonInputModifier: ViewModifier {
             content
                 .sheet(isPresented: $isPresented) {
                     ProviderNavigationContainer {
-                        Form {
+                        LunaSettingsGlassPage {
                             LunaScrollingPageHeading("Add Stremio Addon")
-                                .lunaSettingsHeadingRow()
-                            Section {
+                            GlassSection {
                                 TextField("Addon URL", text: $addonURL)
                                     .providerUncapitalizedInput()
                                     .disableAutocorrection(true)
+                                    .lunaSettingsGlassRow()
                             }
-                            .lunaSettingsCardRow()
                         }
+                        .lunaHideScrollIndicators()
                         .lunaPageTitle("Add Stremio Addon")
-                        .lunaExperimentalSettingsRows()
                         .lunaSettingsStyle()
                         .lunaSilverSettingsLining()
                         #if !os(tvOS)
@@ -2512,18 +2516,17 @@ private struct ReconfigureStremioAddonModifier: ViewModifier {
             content
                 .sheet(isPresented: $isPresented) {
                     ProviderNavigationContainer {
-                        Form {
+                        LunaSettingsGlassPage {
                             LunaScrollingPageHeading("Reconfigure Addon")
-                                .lunaSettingsHeadingRow()
-                            Section {
+                            GlassSection {
                                 TextField("New Addon URL", text: $addonURL)
                                     .providerUncapitalizedInput()
                                     .disableAutocorrection(true)
+                                    .lunaSettingsGlassRow()
                             }
-                            .lunaSettingsCardRow()
                         }
+                        .lunaHideScrollIndicators()
                         .lunaPageTitle("Reconfigure Addon")
-                        .lunaExperimentalSettingsRows()
                         .lunaSettingsStyle()
                         .lunaSilverSettingsLining()
                         #if !os(tvOS)

@@ -22,7 +22,7 @@ struct NuvioPluginManagerView: View {
                 tvContent
 #else
                 ScrollView {
-                    VStack(spacing: 22) {
+                    VStack(alignment: .leading, spacing: 14) {
                         LunaScrollingPageHeading("Nuvio Plugins")
                         if manager.storedStateIsUnreadable {
                             unreadableStateSection
@@ -38,10 +38,10 @@ struct NuvioPluginManagerView: View {
                             repositoriesSection
                         }
                     }
-                    .padding(.top, 16)
-                    .padding(.bottom, 32)
+                    .padding(.vertical, 16)
                 }
                 .lunaHideScrollIndicators()
+                .lunaSettingsStyle()
 #endif
             }
             .lunaPageTitle("Nuvio Plugins")
@@ -174,11 +174,11 @@ struct NuvioPluginManagerView: View {
                         .providerURLInput()
                         .providerUncapitalizedInput()
                         .autocorrectionDisabled()
-                        .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .silver))
+                        .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .gold))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
 
-                    GlassDivider(leadingInset: 16)
+                    GlassDivider(leadingInset: 18)
 
                     Button {
                         install()
@@ -264,7 +264,7 @@ struct NuvioPluginManagerView: View {
             GlassSection(header: "Installed") {
                 VStack(spacing: 0) {
                     ForEach(Array(manager.repositories.enumerated()), id: \.element.id) { index, repository in
-                        if index > 0 { GlassDivider(leadingInset: 16) }
+                        if index > 0 { GlassDivider(leadingInset: 18) }
                         NavigationLink {
                             NuvioRepositoryDetailView(repositoryID: repository.id, manager: manager)
                         } label: {
@@ -404,7 +404,7 @@ struct NuvioProviderRow: View {
                         LunaPandoraGlassSurface(
                             shape: Circle(),
                             tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
-                            lining: .silver,
+                            lining: .gold,
                             realGlass: true
                         )
                     }
@@ -506,17 +506,17 @@ struct NuvioRepositoryDetailView: View {
             tvContent
 #else
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(alignment: .leading, spacing: 14) {
                     LunaScrollingPageHeading(repository?.displayName ?? "Repository")
                     if let repository {
                         overviewSection(repository)
                     }
                     providersSection
                 }
-                .padding(.top, 16)
-                .padding(.bottom, 32)
+                .padding(.vertical, 16)
             }
             .lunaHideScrollIndicators()
+            .lunaSettingsStyle()
 #endif
         }
         .lunaPageTitle(repository?.displayName ?? "Repository")
@@ -773,7 +773,7 @@ struct NuvioRepositoryDetailView: View {
                         .padding(16)
                 } else {
                     ForEach(Array(scrapers.enumerated()), id: \.element.id) { index, scraper in
-                        if index > 0 { GlassDivider(leadingInset: 16) }
+                        if index > 0 { GlassDivider(leadingInset: 18) }
                         providerRow(scraper)
                     }
                 }

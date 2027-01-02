@@ -766,7 +766,7 @@ struct ProfilesSettingsView: View {
                         .frame(width: 34, height: 34)
                 }
 #if os(tvOS)
-                .buttonStyle(.bordered)
+                .buttonStyle(TVGlassRowButtonStyle())
 #else
                 .buttonStyle(.plain)
 #endif
@@ -782,7 +782,7 @@ struct ProfilesSettingsView: View {
                         .frame(width: 34, height: 34)
                 }
 #if os(tvOS)
-                .buttonStyle(.bordered)
+                .buttonStyle(TVGlassRowButtonStyle())
 #else
                 .buttonStyle(.plain)
 #endif

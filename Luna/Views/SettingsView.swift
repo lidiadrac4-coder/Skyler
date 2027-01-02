@@ -2724,47 +2724,58 @@ private struct TVDiagnosticsView: View {
     @StateObject private var syncManager = MediaStateSyncManager.shared
 
     var body: some View {
-        List {
-            Section(header: LunaSettingsSectionHeader("Build")) {
+        LunaSettingsGlassPage {
+            LunaScrollingPageHeading("Diagnostics")
+            GlassSection(header: "Build") {
                 LabeledContent("App", value: "Pandora")
                     .focusable()
+                    .lunaSettingsGlassRow()
             }
-            .lunaSettingsCardRow()
 
-            Section(header: LunaSettingsSectionHeader("Playback")) {
-                LabeledContent("Selected Engine", value: PlaybackEngine.selected.displayName)
-                    .focusable()
-                #if os(tvOS)
-                LabeledContent("MPV Metal", value: MPVTVRenderer.isAvailable ? "Available" : "Unavailable")
-                    .focusable()
-                #else
-                LabeledContent("MPV Metal", value: "tvOS only")
-                    .focusable()
-                #endif
-                LabeledContent("Fallback", value: "AVPlayer")
-                    .focusable()
-            }
-            .lunaSettingsCardRow()
-
-            Section(header: LunaSettingsSectionHeader("Status")) {
-                LabeledContent("Network", value: network.summary)
-                    .focusable()
-                LabeledContent("Cloud Sync", value: syncManager.phase.title)
-                    .focusable()
-                if syncManager.lastErrorMessage != nil {
-                    LabeledContent("Last Sync Error", value: "Sync availability")
+            GlassSection(header: "Playback") {
+                VStack(alignment: .leading, spacing: 0) {
+                    LabeledContent("Selected Engine", value: PlaybackEngine.selected.displayName)
                         .focusable()
+                        .lunaSettingsGlassRow()
+                    GlassDivider(leadingInset: 18)
+                    #if os(tvOS)
+                    LabeledContent("MPV Metal", value: MPVTVRenderer.isAvailable ? "Available" : "Unavailable")
+                        .focusable()
+                        .lunaSettingsGlassRow()
+                    #else
+                    LabeledContent("MPV Metal", value: "tvOS only")
+                        .focusable()
+                        .lunaSettingsGlassRow()
+                    #endif
+                    GlassDivider(leadingInset: 18)
+                    LabeledContent("Fallback", value: "AVPlayer")
+                        .focusable()
+                        .lunaSettingsGlassRow()
                 }
             }
-            .lunaSettingsCardRow()
 
-            Section {
-            } header: {
-                Text("Privacy")
+            GlassSection(header: "Status") {
+                VStack(alignment: .leading, spacing: 0) {
+                    LabeledContent("Network", value: network.summary)
+                        .focusable()
+                        .lunaSettingsGlassRow()
+                    GlassDivider(leadingInset: 18)
+                    LabeledContent("Cloud Sync", value: syncManager.phase.title)
+                        .focusable()
+                        .lunaSettingsGlassRow()
+                    if syncManager.lastErrorMessage != nil {
+                        GlassDivider(leadingInset: 18)
+                        LabeledContent("Last Sync Error", value: "Sync availability")
+                            .focusable()
+                            .lunaSettingsGlassRow()
+                    }
+                }
             }
-            .lunaSettingsCardRow()
+
+            GlassSection(header: "Privacy") {
+                EmptyView()
+            }
         }
-        .lunaExperimentalSettingsRows()
         .lunaHideScrollIndicators()
         .lunaPageTitle("Diagnostics")
         .accessibilityIdentifier("tv.settings.diagnostics.screen")
@@ -2843,75 +2854,81 @@ struct TVDataSettingsView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                Label(syncManager.phase.title, systemImage: syncManager.phase == .ready ? "checkmark.circle.fill" : "cloud.fill")
-                    .focusable()
-                Text(syncManager.phase.message)
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                    .focusable()
-            } header: {
-                Text("Cloud Sync")
-            }
-            .lunaSettingsCardRow()
-
-            Section {
-                Toggle("Sync Settings Across Devices", isOn: settingsSyncBinding)
-                    .disabled(!isAdministrable)
-                    .accessibilityIdentifier("tv.data.settingsSync")
-            } header: {
-                Text("Preferences")
-            }
-            .lunaSettingsCardRow()
-
-            if let detail = syncManager.canonicalArchiveUnavailabilityDetail {
-                Section {
-                    Text(detail)
+        LunaSettingsGlassPage {
+            LunaScrollingPageHeading("Cloud Sync & Cache")
+            GlassSection(header: "Cloud Sync") {
+                VStack(alignment: .leading, spacing: 0) {
+                    Label(syncManager.phase.title, systemImage: syncManager.phase == .ready ? "checkmark.circle.fill" : "cloud.fill")
+                        .focusable()
+                        .lunaSettingsGlassRow()
+                    GlassDivider(leadingInset: 18)
+                    Text(syncManager.phase.message)
                         .font(.footnote)
                         .foregroundColor(.secondary)
                         .focusable()
-
-                    if syncManager.isRetainingAccountBoundaryRecovery {
-                        Button("Restore From Recovery Point") {
-                            guard isAdministrable else { return }
-                            recoveryAuthority = captureConfirmationAuthority()
-                            showRecoveryConfirmation = true
-                        }
-                        .disabled(!isAdministrable)
-                        .accessibilityIdentifier("tv.data.restoreRecovery")
-                    }
-                } header: {
-                    Text("Sync Health")
+                        .lunaSettingsGlassRow()
                 }
-                .lunaSettingsCardRow()
+            }
+
+            GlassSection(header: "Preferences") {
+                Toggle("Sync Settings Across Devices", isOn: settingsSyncBinding)
+                    .lunaSettingsGlassRow()
+                    .disabled(!isAdministrable)
+                    .accessibilityIdentifier("tv.data.settingsSync")
+            }
+
+            if let detail = syncManager.canonicalArchiveUnavailabilityDetail {
+                GlassSection(header: "Sync Health") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(detail)
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                            .focusable()
+                            .lunaSettingsGlassRow()
+
+                        if syncManager.isRetainingAccountBoundaryRecovery {
+                            GlassDivider(leadingInset: 18)
+                            Button("Restore From Recovery Point") {
+                                guard isAdministrable else { return }
+                                recoveryAuthority = captureConfirmationAuthority()
+                                showRecoveryConfirmation = true
+                            }
+                            .buttonStyle(.plain)
+                            .lunaSettingsGlassRow()
+                            .disabled(!isAdministrable)
+                            .accessibilityIdentifier("tv.data.restoreRecovery")
+                        }
+                    }
+                }
             } else if syncManager.isRetainingAccountBoundaryRecovery {
-                Section(header: LunaSettingsSectionHeader("Sync Health")) {
+                GlassSection(header: "Sync Health") {
                     Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Pandora completes it, usually at the next app activation.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                         .focusable()
+                        .lunaSettingsGlassRow()
                 }
-                .lunaSettingsCardRow()
             }
 
-            Section {
-                Button("Reset TV Cache", role: .destructive) {
-                    guard isAdministrable else { return }
-                    showResetCacheConfirmation = true
+            GlassSection(header: "Storage") {
+                VStack(alignment: .leading, spacing: 0) {
+                    Button("Reset TV Cache", role: .destructive) {
+                        guard isAdministrable else { return }
+                        showResetCacheConfirmation = true
+                    }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
+                    .disabled(!isAdministrable)
+                    if !cacheMessage.isEmpty {
+                        GlassDivider(leadingInset: 18)
+                        Text(cacheMessage)
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                            .lunaSettingsGlassRow()
+                    }
                 }
-                .disabled(!isAdministrable)
-                if !cacheMessage.isEmpty {
-                    Text(cacheMessage)
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-            } header: {
-                Text("Storage")
             }
-            .lunaSettingsCardRow()
         }
-        .lunaExperimentalSettingsRows()
         .lunaHideScrollIndicators()
         .lunaPageTitle("Cloud Sync & Cache")
         .accessibilityIdentifier("tv.settings.data.screen")
@@ -4475,7 +4492,7 @@ private struct SearchPrivacySettingsView: View {
                         }
                         SecureField(hasCataloguePassword ? "New catalogue password" : "Catalogue password",
                                     text: $cataloguePasswordInput)
-                            .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .silver))
+                            .textFieldStyle(LunaPandoraGlassTextFieldStyle(lining: .gold))
                             .textContentType(.password)
                             .autocorrectionDisabled()
                             .providerUncapitalizedInput()

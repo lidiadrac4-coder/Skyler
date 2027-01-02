@@ -174,7 +174,7 @@ struct LoggerView: View {
                     } label: {
                         Label("Clear All Logs", systemImage: "trash")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.lunaPandoraSilverGlass)
                     .disabled(loggerManager.logs.isEmpty)
                     .accessibilityIdentifier("tv.settings.logger.clear")
 

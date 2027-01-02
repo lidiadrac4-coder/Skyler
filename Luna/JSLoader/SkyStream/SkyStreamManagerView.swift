@@ -409,11 +409,15 @@ struct SkyStreamManagerView: View {
 
     var body: some View {
         SkyStreamNavigationContainer {
-            List {
+            // Anime Filters construction: ScrollView + one
+            // GlassSection surface per subject, gold lining
+            // surrounding the whole section. The List version
+            // drew glass/outline per row and the Add button as a
+            // detached pill inside it (repeat 2027-01-02).
+            LunaSettingsGlassPage {
                 LunaScrollingPageHeading("SkyStream Plugins")
-                    .lunaSettingsHeadingRow()
                 if let notice = manager.lastNoticeMessage {
-                    Section {
+                    GlassSection {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.orange)
@@ -423,88 +427,111 @@ struct SkyStreamManagerView: View {
                             Button("Dismiss") { manager.dismissNotice() }
                                 .font(.caption)
                         }
+                        .lunaSettingsGlassRow()
                     }
-                    .lunaSettingsCardRow()
                 }
 
                 if manager.stateLoadDidFail || !manager.unreadablePackageIDs.isEmpty {
                     stateLoadFailureSection
                 }
 
-                Section {
-                    TextField("HTTPS repository or .sky URL", text: $inputURL)
-                        .lunaSettingsCardRow(position: .first)
-                        .skyStreamURLInput()
-                        .accessibilityIdentifier("tv.skyStream.repositoryURL")
-                        .onSubmit(resolveInput)
+                GlassSection(header: "Add SkyStream Plugin") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        TextField("HTTPS repository or .sky URL", text: $inputURL)
+                            .skyStreamURLInput()
+                            .lunaSettingsGlassRow()
+                            .accessibilityIdentifier("tv.skyStream.repositoryURL")
+                            .onSubmit(resolveInput)
 
-                    Button(action: resolveInput) {
-                        HStack {
-                            Label("Add", systemImage: "plus.circle")
-                            Spacer()
-                            if isResolving {
-                                ProgressView()
+                        GlassDivider(leadingInset: 18)
+
+                        // Add spans the card width: dark indigo
+                        // glass, gold text, gold lining, whole
+                        // label visible (no fixedSize pill).
+                        Button(action: resolveInput) {
+                            HStack {
+                                Label("Add", systemImage: "plus.circle")
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .layoutPriority(1)
+                                Spacer()
+                                if isResolving {
+                                    ProgressView()
+                                }
                             }
+                            .frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .disabled(!canAdminister || isResolving || inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    .lunaSettingsCardRow(position: .last)
-                    .disabled(!canAdminister || isResolving || inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .buttonStyle(.lunaPandoraSilverGlassProminent)
-                    .fixedSize(horizontal: true, vertical: false)
-                } header: {
-                    LunaSettingsSectionHeader("Add SkyStream Plugin")
                 }
-                .lunaSettingsCardRow()
 
                 if !manager.installedPlugins.isEmpty {
-                    Section(header: LunaSettingsSectionHeader("Installed Plugins")) {
-                        ForEach(manager.installedPlugins) { plugin in
-                            NavigationLink {
-                                SkyStreamPluginSettingsView(packageName: plugin.id)
-                            } label: {
-                                installedPluginLabel(plugin)
+                    GlassSection(header: "Installed Plugins") {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(manager.installedPlugins.enumerated()), id: \.element.id) { index, plugin in
+                                if index > 0 { GlassDivider(leadingInset: 18) }
+                                NavigationLink {
+                                    SkyStreamPluginSettingsView(packageName: plugin.id)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        installedPluginLabel(plugin)
+                                        Spacer(minLength: 12)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(Color.white.opacity(0.3))
+                                    }
+                                    .lunaSettingsGlassRow()
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .lunaSettingsCardRow(position: manager.installedPlugins.count == 1 ? .single : plugin.id == manager.installedPlugins.first?.id ? .first : plugin.id == manager.installedPlugins.last?.id ? .last : .middle)
                         }
                     }
-                    .lunaSettingsCardRow()
                 }
 
                 if !manager.repositories.isEmpty {
-                    Section(header: LunaSettingsSectionHeader("Saved Repositories")) {
-                        ForEach(manager.repositories) { repository in
-                            NavigationLink {
-                                SkyStreamRepositoryDetailView(repositoryID: repository.id)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(repository.name)
-                                        .font(KitsuneVisualTheme.kitsune.itemTitleFont)
-                                        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
-                                    Text("\(repository.plugins.count) plugins")
-                                        .font(.caption)
-                                        .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+                    GlassSection(header: "Saved Repositories") {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(manager.repositories.enumerated()), id: \.element.id) { index, repository in
+                                if index > 0 { GlassDivider(leadingInset: 18) }
+                                NavigationLink {
+                                    SkyStreamRepositoryDetailView(repositoryID: repository.id)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(repository.name)
+                                                .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                                                .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
+                                            Text("\(repository.plugins.count) plugins")
+                                                .font(.caption)
+                                                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+                                        }
+                                        Spacer(minLength: 12)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(Color.white.opacity(0.3))
+                                    }
+                                    .lunaSettingsGlassRow()
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .lunaSettingsCardRow(position: manager.repositories.count == 1 ? .single : repository.id == manager.repositories.first?.id ? .first : repository.id == manager.repositories.last?.id ? .last : .middle)
                         }
                     }
-                    .lunaSettingsCardRow()
                 }
 
 #if os(tvOS)
-                Section {
+                GlassSection {
                     Button("Done") { dismiss() }
+                        .buttonStyle(.lunaPandoraSilverGlassProminent)
+                        .lunaSettingsGlassRow()
                         .accessibilityIdentifier("tv.skyStream.done")
                 }
-                .lunaSettingsCardRow()
 #endif
             }
+            .lunaHideScrollIndicators()
             .lunaPageTitle("SkyStream Plugins")
             .skyStreamInlineTitle()
-            // Plain list + real liquid-glass rows (single gold lining,
-            // cream text); without this iOS draws an opaque black
-            // inset-grouped card over the Sakura backdrop.
-            .lunaExperimentalSettingsRows()
             .lunaSettingsStyle()
             .lunaSilverSettingsLining()
 #if os(tvOS)
@@ -571,7 +598,8 @@ struct SkyStreamManagerView: View {
     }
 
     private var stateLoadFailureSection: some View {
-        Section {
+        GlassSection {
+            VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.octagon.fill")
@@ -585,6 +613,9 @@ struct SkyStreamManagerView: View {
                         .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                 }
             }
+            .lunaSettingsGlassRow()
+
+            GlassDivider(leadingInset: 18)
 
             Button {
                 retryLoad()
@@ -597,16 +628,22 @@ struct SkyStreamManagerView: View {
                     }
                 }
             }
+            .buttonStyle(.plain)
+            .lunaSettingsGlassRow()
             .disabled(isRetryingLoad)
+
+            GlassDivider(leadingInset: 18)
 
             Button(role: .destructive) {
                 showResetConfirmation = true
             } label: {
                 Label("Reset SkyStream Plugin Data", systemImage: "trash")
             }
+            .buttonStyle(.plain)
+            .lunaSettingsGlassRow()
             .disabled(isRetryingLoad)
+            }
         }
-        .lunaSettingsCardRow()
     }
 
     private func retryLoad() {
@@ -813,20 +850,21 @@ private struct SkyStreamRepositoryDetailView: View {
     }
 
     var body: some View {
-        List {
+        LunaSettingsGlassPage {
             LunaScrollingPageHeading(repository?.name ?? "Repository")
-                .lunaSettingsHeadingRow()
             if let repository {
-                Section {
-                    ForEach(filteredPlugins) { entry in
-                        catalogRow(entry, repository: repository)
+                GlassSection(header: "Plugins") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(filteredPlugins.enumerated()), id: \.element.id) { index, entry in
+                            if index > 0 { GlassDivider(leadingInset: 18) }
+                            catalogRow(entry, repository: repository)
+                                .lunaSettingsGlassRow()
+                        }
                     }
-                } header: {
-                    LunaSettingsSectionHeader("Plugins")
                 }
-                .lunaSettingsCardRow()
 
-                Section {
+                GlassSection {
+                    VStack(alignment: .leading, spacing: 0) {
                     Button {
                         Task {
                             do {
@@ -839,25 +877,31 @@ private struct SkyStreamRepositoryDetailView: View {
                     } label: {
                         Label("Refresh Repository", systemImage: "arrow.clockwise")
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .disabled(!canAdminister)
+
+                    GlassDivider(leadingInset: 18)
 
                     Button("Remove Repository", role: .destructive) {
                         guard canAdminister else { return }
                         showRemoveConfirmation = true
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .disabled(!canAdminister)
+                    }
                 }
-                .lunaSettingsCardRow()
             } else {
-                Section {
+                GlassSection {
                     Text("Repository unavailable")
                         .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+                        .lunaSettingsGlassRow()
                 }
-                .lunaSettingsCardRow()
             }
         }
+        .lunaHideScrollIndicators()
         .lunaPageTitle(repository?.name ?? "Repository")
-        .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
             .lunaSilverSettingsLining()
         .searchable(text: $searchText, prompt: "Search plugins")
@@ -1136,30 +1180,35 @@ struct SkyStreamPluginSettingsView: View {
     }
 
     var body: some View {
-        Form {
+        LunaSettingsGlassPage {
             LunaScrollingPageHeading(plugin?.manifest.name ?? "SkyStream Plugin")
-                .lunaSettingsHeadingRow()
             if let plugin {
-                Section(header: LunaSettingsSectionHeader("Plugin")) {
-                    valueRow("Name", plugin.manifest.name)
-                    valueRow("Package", plugin.id)
-                    valueRow("Version", String(plugin.manifest.version))
-                    if plugin.compatibility.status != .untested {
-                        valueRow("Compatibility", plugin.compatibility.status.rawValue)
-                        if let reason = plugin.compatibility.reasons.first?.message {
-                            Text(reason)
-                                .font(.caption)
-                                .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+                GlassSection(header: "Plugin") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        valueRow("Name", plugin.manifest.name)
+                        GlassDivider(leadingInset: 18)
+                        valueRow("Package", plugin.id)
+                        GlassDivider(leadingInset: 18)
+                        valueRow("Version", String(plugin.manifest.version))
+                        if plugin.compatibility.status != .untested {
+                            GlassDivider(leadingInset: 18)
+                            valueRow("Compatibility", plugin.compatibility.status.rawValue)
+                            if let reason = plugin.compatibility.reasons.first?.message {
+                                Text(reason)
+                                    .font(.caption)
+                                    .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+                                    .lunaSettingsGlassRow()
+                            }
+                        }
+                        if !plugin.manifest.authors.isEmpty {
+                            GlassDivider(leadingInset: 18)
+                            valueRow("Authors", plugin.manifest.authors.joined(separator: ", "))
                         }
                     }
-                    if !plugin.manifest.authors.isEmpty {
-                        valueRow("Authors", plugin.manifest.authors.joined(separator: ", "))
-                    }
                 }
-                .lunaSettingsCardRow()
 
                 if let domains = plugin.manifest.domains, !domains.isEmpty {
-                    Section(header: LunaSettingsSectionHeader("Mirror Domain")) {
+                    GlassSection(header: "Mirror Domain") {
                         Picker("Domain", selection: Binding(
                             get: { plugin.selectedDomainURL ?? domains.first?.url ?? plugin.manifest.baseURL },
                             set: { value in
@@ -1174,20 +1223,26 @@ struct SkyStreamPluginSettingsView: View {
                                 Text(domain.name).tag(domain.url)
                             }
                         }
+                        .lunaSettingsGlassRow()
                     }
-                    .lunaSettingsCardRow()
                     .disabled(!canAdminister)
                 }
 
-                Section(header: LunaSettingsSectionHeader("Source")) {
+                GlassSection(header: "Source") {
+                    VStack(alignment: .leading, spacing: 0) {
                     valueRow("Installed From", plugin.provenance.kind.rawValue)
+                    GlassDivider(leadingInset: 18)
                     Text(SkyStreamRemoteURLPolicy.redactedDescription(of: plugin.provenance.repositoryURL ?? plugin.provenance.sourceURL))
                         .font(.caption)
                         .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+                        .lunaSettingsGlassRow()
                     if plugin.provenance.frozenAt != nil {
+                        GlassDivider(leadingInset: 18)
                         Label("Update provenance is frozen", systemImage: "snowflake")
                             .foregroundStyle(.orange)
+                            .lunaSettingsGlassRow()
                     }
+                    GlassDivider(leadingInset: 18)
                     Button("Check for Update") {
                         guard canAdminister else { return }
                         Task {
@@ -1195,33 +1250,41 @@ struct SkyStreamPluginSettingsView: View {
                             catch { errorMessage = error.localizedDescription }
                         }
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .disabled(
                         !canAdminister
                             || (plugin.provenance.kind != .repository
                                 && plugin.provenance.kind != .directArchive)
                             || plugin.provenance.frozenAt != nil
                     )
+                    }
                 }
-                .lunaSettingsCardRow()
 
                 if canAdminister {
-                    Section {
-                        Button("Reset Plugin Preferences") { showResetConfirmation = true }
-                        Button("Uninstall Plugin", role: .destructive) { showUninstallConfirmation = true }
+                    GlassSection {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button("Reset Plugin Preferences") { showResetConfirmation = true }
+                                .buttonStyle(.plain)
+                                .lunaSettingsGlassRow()
+                            GlassDivider(leadingInset: 18)
+                            Button("Uninstall Plugin", role: .destructive) { showUninstallConfirmation = true }
+                                .buttonStyle(.plain)
+                                .lunaSettingsGlassRow()
+                        }
                     }
-                    .lunaSettingsCardRow()
                 } else {
-                    Section {
+                    GlassSection {
                         Text("This is a kids profile, so it can see this plugin but not change or remove it. Switch to a grown-up profile to make those changes.")
                             .font(.caption)
                             .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
+                            .lunaSettingsGlassRow()
                     }
-                    .lunaSettingsCardRow()
                 }
             }
         }
+        .lunaHideScrollIndicators()
         .lunaPageTitle(plugin?.manifest.name ?? "SkyStream Plugin")
-        .lunaExperimentalSettingsRows()
         .lunaSettingsStyle()
             .lunaSilverSettingsLining()
         .alert("Reset Preferences?", isPresented: $showResetConfirmation) {
@@ -1270,6 +1333,7 @@ struct SkyStreamPluginSettingsView: View {
                 .foregroundStyle(KitsuneVisualTheme.kitsune.secondaryText)
                 .multilineTextAlignment(.trailing)
         }
+        .lunaSettingsGlassRow()
     }
 }
 

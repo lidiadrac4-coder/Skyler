@@ -223,6 +223,88 @@ struct GlassSection<Content: View>: View {
     }
 }
 
+/// The one settings-section surface every deeper Settings page
+/// must render through: GlassSection itself (GlassCardGroup real
+/// liquid glass, indigo tint 0.38, 24pt continuous corners, gold
+/// lining surrounding the whole section, serif gold header inside
+/// the card, hairline dividers) — the Anime Filters construction
+/// the user called perfect (2027-01-01). Main Sections
+/// (ContentView) and Mangayomi should use this / GlassSection in a
+/// ScrollView, never per-row listRowBackground outlines: a row
+/// background is row-sized, so its glass restarts at every row,
+/// its outline is clipped by the inset-grouped section shape, and
+/// rows annotated .middle (the default most call sites used) never
+/// draw the top/bottom lining at all — which is why the previous
+/// per-row approach did not read as one gold-lined section.
+typealias LunaSettingsSectionCard = GlassSection
+
+/// Anime Filters page construction, shared: ScrollView, leading
+/// VStack spacing 14, vertical padding 16. Sections inside are
+/// GlassSection cards; the heading is LunaScrollingPageHeading.
+struct LunaSettingsGlassPage<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                content
+            }
+            .padding(.vertical, 16)
+        }
+    }
+}
+
+/// Subject heading INSIDE one unified GlassSection card (pages
+/// whose subjects share a single card, e.g. Appearance): exactly
+/// GlassSection's own header metrics — serif 17 gold, horizontal
+/// 18, top 16, bottom 10, then the 0.6pt lining-gradient divider
+/// at 0.55 opacity inset 18.
+struct LunaSettingsGroupHeader: View {
+    let title: String
+    @Environment(\.lunaGlassLining) private var lining
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                .textCase(nil)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .padding(.bottom, 10)
+
+            Rectangle()
+                .fill(lining.gradient.opacity(0.55))
+                .frame(height: 0.6)
+                .padding(.horizontal, 18)
+        }
+    }
+}
+
+extension View {
+    /// One row inside a GlassSection card, with the Anime Filters
+    /// toggle-row metrics: horizontal 18, vertical 14, full-width
+    /// hit area. Pair with GlassDivider(leadingInset: 18) between
+    /// rows. This replaces List row insets/separators, which only
+    /// exist inside a List and split the card per row.
+    func lunaSettingsGlassRow() -> some View {
+        self
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
 struct GlassDivider: View {
     var leadingInset: CGFloat = 68
     @Environment(\.lunaGlassLining) private var lining

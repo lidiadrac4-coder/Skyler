@@ -469,6 +469,14 @@ final class SideloadingAppleAccountService: ObservableObject {
         let maxAttempts = 20
         let maxApple503Refusals = 5 // 1 same-identity + 3 fresh + final
         let maxTransientServerRefusals = 5
+        // An empty 200 from MidService provisioning is already
+        // retried across every anisette server inside one
+        // fetchAnisetteDataWithFailover call (each server runs a
+        // whole fresh lookup/start/cpim/finish exchange), so the
+        // sign-in loop must not then loop over all servers again
+        // and again: at most three sign-in attempts for this
+        // class, with backoff, then stop. Never after 2FA.
+        let maxEmptyProvisioningRefusals = 3
         var attempt = 0
         var identityIdentifier = storedAnisetteIdentifier ?? UUID()
         var identityAdiBlob = storedAnisetteIdentifier == nil
@@ -476,6 +484,7 @@ final class SideloadingAppleAccountService: ObservableObject {
         var identityWasRefused = false
         var apple503Refusals = 0
         var transientServerRefusals = 0
+        var emptyProvisioningRefusals = 0
         while true {
             attempt += 1
             verificationWasRequested = false
@@ -610,13 +619,18 @@ final class SideloadingAppleAccountService: ObservableObject {
                 let freshIdentityFor503 = apple503
                     && apple503Refusals > 1
                     && apple503Refusals < maxApple503Refusals
+                let emptyProvisioning = Self.isEmptyProvisioningError(error)
+                if emptyProvisioning { emptyProvisioningRefusals += 1 }
                 let transientServerError = !environmentMismatch
                     && !apple503
+                    && !emptyProvisioning
                     && Self.isRetryableAppleServerError(error)
                 if transientServerError { transientServerRefusals += 1 }
                 let retryable = (environmentMismatch
                         || freshIdentityFor503
                         || (apple503 && apple503Refusals < maxApple503Refusals)
+                        || (emptyProvisioning
+                            && emptyProvisioningRefusals < maxEmptyProvisioningRefusals)
                         || (transientServerError
                             && transientServerRefusals < maxTransientServerRefusals))
                     && !verificationWasRequested
@@ -625,6 +639,34 @@ final class SideloadingAppleAccountService: ObservableObject {
                 guard retryable else {
                     status = Self.userFacingAppleMessage(for: error)
                     return
+                }
+                if emptyProvisioning {
+                    // Whole-exchange retry only: the next attempt
+                    // re-runs lookup/start/cpim/finish from scratch
+                    // (a cpim is bound to its spim session and is
+                    // never replayed). First retry keeps the same
+                    // identity; if Apple answers empty again, the
+                    // final attempt provisions a fresh identity in
+                    // case the half-provisioned device-id state is
+                    // what Apple is refusing. Stored accepted
+                    // identity/account stay untouched unless an
+                    // attempt succeeds or reaches 2FA.
+                    if emptyProvisioningRefusals >= 2 {
+                        identityWasRefused = true
+                        identityIdentifier = UUID()
+                        identityAdiBlob = nil
+                    } else {
+                        identityWasRefused = false
+                    }
+                    let delaySeconds: UInt64 = emptyProvisioningRefusals == 1 ? 3 : 8
+                    status = "Apple returned an empty response while preparing device authentication. Retrying in \(delaySeconds) seconds…"
+                    do {
+                        try await Task.sleep(nanoseconds: delaySeconds * 1_000_000_000)
+                    } catch {
+                        status = Self.userFacingAppleMessage(for: error)
+                        return
+                    }
+                    continue
                 }
                 if environmentMismatch || freshIdentityFor503 {
                     // A refused identity will never be accepted: provision
@@ -713,6 +755,30 @@ final class SideloadingAppleAccountService: ObservableObject {
         return appleServerErrorStatusCode(in: text) != nil
     }
 
+    /// True for the typed empty-provisioning failure the header
+    /// protocol raises when Apple answers a MidService
+    /// start/finish (or lookup) POST with HTTP 200 and a
+    /// zero-byte body (2027-01-02 log: finishMachineProvisioning
+    /// httpStatus=200 bodyBytes=0, lookup then succeeding).
+    /// Without the typed error AnisetteKit's plist parse escapes
+    /// as raw NSCocoaError 3840 and the sign-in loop treated it
+    /// as a generic transient, re-running every anisette server
+    /// up to five times. This class gets its own tight budget
+    /// in signIn (see maxEmptyProvisioningRefusals).
+    static func isEmptyProvisioningError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        // 2001: Apple empty 200. 2002: local body-reconstruction
+        // failure, which must also retry as a whole exchange
+        // rather than forwarding an empty POST.
+        if nsError.domain == "LunaAppleAuth",
+           nsError.code == 2001 || nsError.code == 2002 {
+            return true
+        }
+        let text = error.localizedDescription.lowercased()
+        return text.contains("empty provisioning response")
+            || text.contains("request body could not be reconstructed")
+    }
+
     /// NSCocoaErrorDomain 3840 as surfaced raw by AnisetteKit's
     /// provisioning parse (`try PropertyListSerialization…` inside
     /// its fetchPtmTk guard, so a non-plist finishMachineProvisioning
@@ -759,8 +825,12 @@ final class SideloadingAppleAccountService: ObservableObject {
         if let code = appleServerErrorStatusCode(in: text), looksLikeHTML || unparseable {
             return "Apple rejected the sign-in request before checking your password (\(code)). This is not a wrong-password error. Wait a few minutes and sign in again, using only the newest code Apple sends."
         }
+        if text.contains("empty provisioning response")
+            || text.contains("request body could not be reconstructed") {
+            return "Apple returned an empty response while preparing device authentication. Wait a few minutes and sign in again."
+        }
         if looksLikeHTML || unparseable {
-            return "Apple returned an unexpected response instead of completing sign-in. Try again in a few minutes."
+            return "Apple returned an unexpected response while preparing device authentication. Wait a few minutes and sign in again."
         }
         if let code = appleServerErrorStatusCode(in: text) {
             return "Apple rejected the sign-in request before checking your password (\(code)). This is not a wrong-password error. Wait a few minutes and sign in again, using only the newest code Apple sends."
@@ -2860,6 +2930,20 @@ struct SideloadingSettingsView: View {
 ///   X-Apple-I-Client-Bundle-Id, NOT inside X-MMe-Client-Info,
 ///   where the same substring triggers the 503 above).
 ///
+/// MidService provisioning is the exception to the full Xcode
+/// identity: known-good clients (real akd; xtool's ADI provider)
+/// send start/finishMachineProvisioning with only the anisette
+/// headers plus X-Apple-Client-App-Name — no
+/// X-Apple-I-Client-Bundle-Id, X-Apple-App-Info, X-Xcode-Version
+/// or Connection: close, which belong to the GsService2 SRP/2FA
+/// identity. Injecting those on MidService is the one shape
+/// deviation from AnisetteKit's own request (besides the
+/// client-info spelling and serial fallback), and finish —
+/// unlike start, whose empty Request Apple tolerates — answered
+/// it with HTTP 200 and a zero-byte body (2027-01-02), so
+/// AnisetteKit could not parse ptm/tk. Provisioning therefore
+/// keeps the known-good shape; SRP/2FA keep the full identity.
+///
 /// Coverage is therefore both registrations, for every
 /// gsa.apple.com path (SRP init/complete, lookup, provisioning,
 /// apptokens, GsService2/validate, /auth/verify/* 2FA
@@ -3075,6 +3159,39 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         return "bodyBytes=\(data.count) bodyKind=\(kind) contentType=\(contentType) contentEncoding=\(contentEncoding) topKeys=\(topKeys) responseKeys=\(responseKeys)"
     }
 
+    /// Shape-only presence flags for the provisioning keys, so a
+    /// device log proves spim/ptm/tk arrived without ever logging
+    /// a value.
+    private static func provisioningKeyPresence(
+        in data: Data?
+    ) -> (spim: Bool, ptm: Bool, tk: Bool) {
+        guard let data, !data.isEmpty,
+              let root = (try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil
+              )) as? [String: Any],
+              let response = root["Response"] as? [String: Any] else {
+            return (false, false, false)
+        }
+        return (response["spim"] != nil,
+                response["ptm"] != nil,
+                response["tk"] != nil)
+    }
+
+    /// True when the reconstructed request plist carries a cpim
+    /// (shape only, never the value): distinguishes a body-loss
+    /// finish POST — which Apple answers with an empty 200 —
+    /// from Apple refusing a well-formed one.
+    private static func requestCarriesCpim(in body: Data?) -> Bool {
+        guard let body,
+              let root = (try? PropertyListSerialization.propertyList(
+                from: body, options: [], format: nil
+              )) as? [String: Any],
+              let requestPayload = root["Request"] as? [String: Any] else {
+            return false
+        }
+        return requestPayload["cpim"] != nil
+    }
+
     /// Normalises a MidService provisioning response into the XML
     /// plist shape AnisetteKit's fetchSpim/fetchPtmTk parse:
     /// `{Response: {spim|ptm|tk: <base64 string>, …}}` (the shape
@@ -3250,19 +3367,63 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         // or forwards it (developer-services POSTs — fetchTeams,
         // fetchAccount, certificate/profile — had the same
         // body-loss exposure). GETs stay bodyless.
+        // httpBody and httpBodyStream replace each other, so the
+        // drained stream is cleared BEFORE the body is attached;
+        // clearing it afterwards risks discarding the body just
+        // reconstructed and forwarding an empty POST — which is
+        // exactly what finishMachineProvisioning answers with a
+        // zero-byte 200 (no cpim to process), while
+        // startMachineProvisioning tolerates it because its
+        // Request is empty anyway.
+        let callerHadBody = request.httpBody != nil
+            || request.httpBodyStream != nil
         if mutable.httpBody == nil,
            let body = Self.reconstructedBody(from: request) {
-            mutable.httpBody = body
             mutable.httpBodyStream = nil
+            mutable.httpBody = body
             mutable.setValue(String(body.count),
                              forHTTPHeaderField: "Content-Length")
         }
+        if callerHadBody, mutable.httpBody?.isEmpty ?? true {
+            // Never forward a bodyless copy of a POST that had a
+            // body: fail locally with a typed error the sign-in
+            // loop can retry as a whole exchange, instead of
+            // eliciting Apple's empty 200 and a raw plist-parse
+            // error from AnisetteKit.
+            Logger.shared.breadcrumb(
+                "AppleAuth: GrandSlam request body reconstruction failed method=\(mutable.httpMethod ?? "GET") path=\(url.path)"
+            )
+            client?.urlProtocol(self, didFailWithError: NSError(
+                domain: "LunaAppleAuth", code: 2002,
+                userInfo: [NSLocalizedDescriptionKey:
+                    "Apple request body could not be reconstructed."]
+            ))
+            return
+        }
+        let isMidServiceProvisioning =
+            url.path == "/grandslam/MidService/startMachineProvisioning"
+            || url.path == "/grandslam/MidService/finishMachineProvisioning"
         if tier == .grandSlam {
             mutable.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
-            mutable.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
-            mutable.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
-            mutable.setValue("26.0", forHTTPHeaderField: "X-Xcode-Version")
-            mutable.setValue("close", forHTTPHeaderField: "Connection")
+            if isMidServiceProvisioning {
+                // Known-good provisioning shape (see class doc):
+                // anisette headers + app name only. Strip the
+                // SRP/2FA Xcode identity even if a caller or a
+                // session default added it.
+                mutable.setValue(nil, forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+                mutable.setValue(nil, forHTTPHeaderField: "X-Apple-App-Info")
+                mutable.setValue(nil, forHTTPHeaderField: "X-Xcode-Version")
+                mutable.setValue(nil, forHTTPHeaderField: "Connection")
+                if mutable.value(forHTTPHeaderField: "Content-Type") == nil {
+                    mutable.setValue("text/x-xml-plist",
+                                     forHTTPHeaderField: "Content-Type")
+                }
+            } else {
+                mutable.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+                mutable.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+                mutable.setValue("26.0", forHTTPHeaderField: "X-Xcode-Version")
+                mutable.setValue("close", forHTTPHeaderField: "Connection")
+            }
         }
         if let info = mutable.value(forHTTPHeaderField: "X-MMe-Client-Info") {
             mutable.setValue(Self.normalizedClientInfo(info),
@@ -3310,8 +3471,22 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
             let hasClientInfo = mutable.value(forHTTPHeaderField: "X-MMe-Client-Info") != nil
             let hasSerial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO") != nil
             let hasXcodeCapp = Self.hasXcodeClientAppPayload(in: mutable as URLRequest)
+            // Fresh cookie state for each provisioning exchange:
+            // the shared inner session keeps continuity WITHIN
+            // lookup -> start -> finish, but cookies left by a
+            // previous failed exchange (or SRP) must not be
+            // presented to the next one. Lookup is where every
+            // exchange begins; anisette identity travels in
+            // headers, not cookies, so clearing here is safe.
+            var cookiesCleared = 0
+            if url.path == "/grandslam/GsService2/lookup",
+               let storage = Self.innerSession.configuration.httpCookieStorage,
+               let cookies = storage.cookies(for: url) {
+                cookiesCleared = cookies.count
+                for cookie in cookies { storage.deleteCookie(cookie) }
+            }
             Logger.shared.breadcrumb(
-                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) operation=\(Self.grandSlamOperation(in: mutable.httpBody)) bodyBytes=\(mutable.httpBody?.count ?? 0) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "Xcode") bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.apple.dt.Xcode") appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") == "com.apple.gs.xcode.auth") xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial) cappXcode=\(hasXcodeCapp)"
+                "AppleAuth: GrandSlam request intercepted method=\(mutable.httpMethod ?? "GET") path=\(url.path) operation=\(Self.grandSlamOperation(in: mutable.httpBody)) bodyBytes=\(mutable.httpBody?.count ?? 0) provisioning=\(isMidServiceProvisioning) cpim=\(Self.requestCarriesCpim(in: mutable.httpBody)) contentTypePlist=\(mutable.value(forHTTPHeaderField: "Content-Type") == "text/x-xml-plist") cookiesCleared=\(cookiesCleared) clientApp=\(mutable.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "Xcode") bundleID=\(mutable.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.apple.dt.Xcode") appInfo=\(mutable.value(forHTTPHeaderField: "X-Apple-App-Info") == "com.apple.gs.xcode.auth") xcodeVersion=\(mutable.value(forHTTPHeaderField: "X-Xcode-Version") != nil) clientInfo=\(hasClientInfo) serial=\(hasSerial) cappXcode=\(hasXcodeCapp)"
             )
         }
         let serial = mutable.value(forHTTPHeaderField: "X-Apple-I-SRL-NO")?
@@ -3323,13 +3498,16 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
         } else if serial!.isEmpty || serial == "0" {
             mutable.setValue("C02000000000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
         }
-        // Ask Apple for an uncompressed body: these plist/JSON
-        // responses are small, and removing the encoding layer
-        // removes any chance of the client session re-decoding
-        // bytes the inner session already decompressed (one of
-        // the ways a 200 finishMachineProvisioning body can reach
-        // AnisetteKit as non-plist bytes).
-        mutable.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        // Accept-Encoding is deliberately left to CFNetwork, as
+        // in AnisetteKit un-intercepted and every known-good
+        // client. Forcing "identity" (907d4d5) was a shape
+        // deviation on the very exchange that then answered
+        // finishMachineProvisioning with a zero-byte 200; the
+        // inner session decompresses whatever Apple sends and
+        // sanitizedResponse strips Content-Encoding/Length
+        // before the client session sees the bytes, so the
+        // re-decode concern identity was meant to address is
+        // already handled there.
         // Shared inner session (see innerSession above): cookie
         // and connection continuity across lookup/start/finish
         // and SRP init/complete, as the un-intercepted
@@ -3350,9 +3528,32 @@ final class LunaAppleAuthHeaderProtocol: URLProtocol {
             if tier == .grandSlam {
                 let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 0
                 let responseCode = Self.grandSlamErrorCode(in: data).map(String.init) ?? "none"
+                let keys = Self.provisioningKeyPresence(in: data)
                 Logger.shared.breadcrumb(
-                    "AppleAuth: GrandSlam response method=\(self.request.httpMethod ?? "GET") path=\(url.path) httpStatus=\(httpStatus) errorCode=\(responseCode) \(Self.responseShapeDescription(data: data, response: response)) normalized=\(normalized.changed)"
+                    "AppleAuth: GrandSlam response method=\(self.request.httpMethod ?? "GET") path=\(url.path) httpStatus=\(httpStatus) errorCode=\(responseCode) \(Self.responseShapeDescription(data: data, response: response)) spim=\(keys.spim) ptm=\(keys.ptm) tk=\(keys.tk) normalized=\(normalized.changed)"
                 )
+                // HTTP 200 with a zero-byte body on lookup/start/
+                // finish is Apple refusing the exchange without a
+                // plist (2027-01-02 finish log). Handing the empty
+                // body to AnisetteKit surfaces raw NSCocoaError
+                // 3840 ("data couldn't be read... correct
+                // format") and loses the failure class. Convert
+                // it to a typed error instead: AnisetteKit's
+                // failover then retries the WHOLE exchange
+                // (fresh lookup/spim/cpim, never a replayed cpim)
+                // on the next server, and signIn caps the total
+                // attempts for this class with backoff.
+                let isProvisioningExchangePath = isMidServiceProvisioning
+                    || url.path == "/grandslam/GsService2/lookup"
+                if isProvisioningExchangePath, httpStatus == 200,
+                   data?.isEmpty ?? true {
+                    self.client?.urlProtocol(self, didFailWithError: NSError(
+                        domain: "LunaAppleAuth", code: 2001,
+                        userInfo: [NSLocalizedDescriptionKey:
+                            "Apple returned an empty provisioning response."]
+                    ))
+                    return
+                }
             }
             if let response = Self.sanitizedResponse(
                 response, bodyByteCount: normalized.data?.count ?? 0

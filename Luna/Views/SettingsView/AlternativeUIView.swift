@@ -100,33 +100,33 @@ struct AlternativeUIView: View {
         // lives in this main card (Show Bookmarks, App Performance
         // Overlay) is scrolled into view, like the subpages do.
         ScrollViewReader { scrollProxy in
-        List {
+        // Structurally the Anime Filters page: ScrollView whose
+        // subject group is ONE GlassSection surface with the gold
+        // lining surrounding the whole card. The previous List
+        // drew glass + outline per row via listRowBackground,
+        // which read as separate rows/pills on device (repeat
+        // 2027-01-02). ONE unified card for the whole page (user
+        // rule for deeper pages); subject headings are gold serif
+        // rows inside the card; no setting added or removed, and
+        // the first Settings page is untouched.
+        LunaSettingsGlassPage {
             LunaScrollingPageHeading("Appearance")
-                .lunaSettingsHeadingRow()
-            // ONE unified section card for the whole page (user
-            // rule for deeper pages; repeat 2027-01-01: separate
-            // Custom Background / Performance / Layout & Details
-            // cards with a detached overlay pill did not follow
-            // Pandora). Subject headings are gold serif rows
-            // inside the card; no setting added or removed, and
-            // the first Settings page is untouched.
-            Section {
+            GlassSection {
+                VStack(alignment: .leading, spacing: 0) {
 #if !os(tvOS)
-                appearanceGroupHeader("Custom Background")
-                    .lunaSettingsCardRow(position: .first)
-                customBackgroundRows
+                    LunaSettingsGroupHeader("Custom Background")
+                    customBackgroundRows
 #endif
-                appearanceGroupHeader("Performance")
-                performanceRows
-                appearanceGroupHeader("Layout & Details")
-                layoutAndDetailsRows
-                resetRows
+                    LunaSettingsGroupHeader("Performance")
+                    performanceRows
+                    LunaSettingsGroupHeader("Layout & Details")
+                    layoutAndDetailsRows
+                    GlassDivider(leadingInset: 18)
+                    resetRows
+                }
             }
-            .lunaSettingsCardRow()
         }
-        // Each subject section is one unified card, like the first
-        // Settings page (user, 2026-12-31).
-        .lunaExperimentalSettingsRows()
+        .lunaHideScrollIndicators()
         .lunaPageTitle("Appearance")
         .accessibilityIdentifier("tv.settings.appearance.screen")
         .lunaSettingsStyle()
@@ -207,8 +207,8 @@ struct AlternativeUIView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(
-                                    LunaGlassLining.silver.gradient,
-                                    lineWidth: LunaGlassLining.silver.lineWidth
+                                    LunaGlassLining.gold.gradient,
+                                    lineWidth: LunaGlassLining.gold.lineWidth
                                 )
                         )
                 } else {
@@ -217,14 +217,14 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                         .frame(width: 54, height: 72)
                         .background(
-                            // Dark indigo glass with silver lining
+                            // Dark indigo glass with gold lining
                             // like the settings icon discs; the old
                             // white 0.06 tint rendered as a big flat
                             // pale tile (repeat, 2027-01-01).
                             LunaPandoraGlassSurface(
                                 shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
                                 tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
-                                lining: .silver,
+                                lining: .gold,
                                 realGlass: true
                             )
                         )
@@ -246,8 +246,10 @@ struct AlternativeUIView: View {
                         .tint(accent)
                 }
             }
-            .padding(.vertical, 4)
+            .lunaSettingsGlassRow()
             .accessibilityIdentifier("settings.appearance.customBackground.status")
+
+            GlassDivider(leadingInset: 18)
 
             PhotosPicker(
                 selection: $customBackgroundPhotoItem,
@@ -259,22 +261,33 @@ struct AlternativeUIView: View {
                     systemImage: "photo.badge.plus"
                 )
             }
+            .buttonStyle(.plain)
+            .lunaSettingsGlassRow()
             .disabled(isImportingCustomBackground)
             .accessibilityIdentifier("settings.appearance.customBackground.photos")
+
+            GlassDivider(leadingInset: 18)
 
             Button {
                 showCustomBackgroundFileImporter = true
             } label: {
                 Label("Import from Files…", systemImage: "folder.badge.plus")
             }
+            .buttonStyle(.plain)
+            .lunaSettingsGlassRow()
             .disabled(isImportingCustomBackground)
             .accessibilityIdentifier("settings.appearance.customBackground.files")
 
             if theme.hasCustomBackgroundImage {
+                GlassDivider(leadingInset: 18)
+
                 Toggle("Use Custom Background", isOn: $theme.customBackgroundEnabled)
+                    .lunaSettingsGlassRow()
                     .accessibilityIdentifier("settings.appearance.customBackground.toggle")
 
                 if theme.customBackgroundEnabled {
+                    GlassDivider(leadingInset: 18)
+
                     Button {
                         theme.resetToThemeBackground()
                     } label: {
@@ -283,14 +296,20 @@ struct AlternativeUIView: View {
                             systemImage: "arrow.uturn.backward"
                         )
                     }
+                    .buttonStyle(.plain)
+                    .lunaSettingsGlassRow()
                     .accessibilityIdentifier("settings.appearance.customBackground.reset")
                 }
+
+                GlassDivider(leadingInset: 18)
 
                 Button(role: .destructive) {
                     theme.removeCustomBackground()
                 } label: {
                     Label("Remove Custom Background", systemImage: "trash")
                 }
+                .buttonStyle(.plain)
+                .lunaSettingsGlassRow()
                 .accessibilityIdentifier("settings.appearance.customBackground.remove")
             }
     }
@@ -364,6 +383,8 @@ struct AlternativeUIView: View {
         .id(AppearanceSettingsSearchTarget.libraryBookmarks.anchorID)
 
 #if os(tvOS)
+        GlassDivider(leadingInset: 18)
+
         settingRow(
             title: "Collection Layout"
         ) {
@@ -377,16 +398,26 @@ struct AlternativeUIView: View {
         .id(AppearanceSettingsSearchTarget.libraryCollectionLayout.anchorID)
 #endif
 
+        GlassDivider(leadingInset: 18)
+
         NavigationLink {
             AppearanceSettingsSubpage(title: "Media Detail Layout", sectionKey: "mediaDetailLayout", initialSearchTarget: initialSearchTarget) {
                 mediaDetailSection
             }
         } label: {
-            appearanceCategoryLabel(
-                title: "Media Detail Layout",
-                systemImage: "rectangle.3.group"
-            )
+            HStack(spacing: 12) {
+                appearanceCategoryLabel(
+                    title: "Media Detail Layout",
+                    systemImage: "rectangle.3.group"
+                )
+                Spacer(minLength: 12)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Color.white.opacity(0.3))
+            }
+            .lunaSettingsGlassRow()
         }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -403,31 +434,25 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                 }
             }
-            .lunaSettingsCardRow(position: .last)
-    }
-
-    /// Gold serif subject heading as a row inside the unified
-    /// Appearance card (keeps the card background, so the card
-    /// stays one continuous glass surface).
-    private func appearanceGroupHeader(_ title: String) -> some View {
-        Text(title)
-            .font(KitsuneVisualTheme.kitsune.sectionHeadingFont)
-            .foregroundStyle(KitsuneVisualTheme.kitsune.accent)
-            .textCase(nil)
-            .accessibilityAddTraits(.isHeader)
+            .buttonStyle(.plain)
+            .lunaSettingsGlassRow()
     }
 
     private var mediaDetailSection: some View {
-        Section {
-            // Group heading as a row INSIDE the card (like
-            // Appearance): a List section header here collapsed
-            // the subpage top layout, title overlapping the
-            // status bar and back orb over this heading
-            // (repeat 2027-01-01 21:59 screenshot).
-            appearanceGroupHeader("Media Detail Page")
-                .lunaSettingsCardRow(position: .first)
-#if os(tvOS)
-            ForEach(Array(tvMediaDetailElements.enumerated()), id: \.element.id) { index, element in
+        GlassSection {
+            VStack(alignment: .leading, spacing: 0) {
+            // Group heading INSIDE the one GlassSection card (like
+            // Appearance and Anime Filters), never a List section
+            // header: that collapsed the subpage top layout, title
+            // overlapping the status bar and back orb over this
+            // heading (repeat 2027-01-01 21:59 screenshot).
+            LunaSettingsGroupHeader("Media Detail Page")
+            // Reorder is explicit up/down buttons on every
+            // platform (the tvOS construction): List onMove only
+            // exists inside a List, and the per-row List card is
+            // what did not follow Pandora. Same move/save path.
+            ForEach(Array(mediaDetailDisplayElements.enumerated()), id: \.element.id) { index, element in
+                if index > 0 { GlassDivider(leadingInset: 18) }
                 HStack(spacing: 18) {
                     mediaDetailElementRow(element)
                     VStack(spacing: 8) {
@@ -436,7 +461,9 @@ struct AlternativeUIView: View {
                         } label: {
                             Label("Move Up", systemImage: "chevron.up")
                                 .labelStyle(.iconOnly)
+                                .foregroundColor(accent)
                         }
+                        .buttonStyle(.plain)
                         .disabled(index == 0)
 
                         Button {
@@ -444,28 +471,27 @@ struct AlternativeUIView: View {
                         } label: {
                             Label("Move Down", systemImage: "chevron.down")
                                 .labelStyle(.iconOnly)
+                                .foregroundColor(accent)
                         }
-                        .disabled(index == tvMediaDetailElements.count - 1)
+                        .buttonStyle(.plain)
+                        .disabled(index == mediaDetailDisplayElements.count - 1)
                     }
                 }
+                .lunaSettingsGlassRow()
+                .id(element == .similarTitles
+                    ? AppearanceSettingsSearchTarget.similarTitles.anchorID
+                    : "media-detail-element-\(element.id)")
             }
-#else
-            ForEach(mediaDetailElements) { element in
-                if element == .similarTitles {
-                    mediaDetailElementRow(element)
-                        .id(AppearanceSettingsSearchTarget.similarTitles.anchorID)
-                } else {
-                    mediaDetailElementRow(element)
-                }
-            }
-            .onMove(perform: moveMediaDetailElements)
-#endif
+
+            GlassDivider(leadingInset: 18)
 
             toggleRow(
                 title: "Show Age Rating",
                 isOn: $mediaDetailAgeRatingEnabled
             )
             .id(AppearanceSettingsSearchTarget.ageRating.anchorID)
+
+            GlassDivider(leadingInset: 18)
 
             toggleRow(
                 title: "Hide episodes with unknown air dates",
@@ -474,12 +500,16 @@ struct AlternativeUIView: View {
             .accessibilityIdentifier("mediaDetail.hideEpisodesWithUnknownAirDates")
             .id(AppearanceSettingsSearchTarget.hideEpisodesWithUnknownAirDates.anchorID)
 
+            GlassDivider(leadingInset: 18)
+
             toggleRow(
                 title: "Hide episodes that have not released yet",
                 isOn: hideUnreleasedEpisodesBinding
             )
             .accessibilityIdentifier("mediaDetail.hideUnreleasedEpisodes")
             .id(AppearanceSettingsSearchTarget.showUnairedEpisodes.anchorID)
+
+            GlassDivider(leadingInset: 18)
 
             Button(action: resetMediaDetailElements) {
                 HStack {
@@ -493,14 +523,20 @@ struct AlternativeUIView: View {
                         .foregroundColor(accent)
                 }
             }
-            .lunaSettingsCardRow(position: .last)
+            .buttonStyle(.plain)
+            .lunaSettingsGlassRow()
+            }
         }
-        .lunaSettingsCardRow()
-        // No editMode on the Section: it collapsed the subpage's
-        // top layout (title overlapping the status bar, back orb
-        // over the section heading, repeat 2027-01-01) and never
-        // showed reorder handles anyway. onMove long-press drag
-        // still reorders the elements.
+    }
+
+    /// Elements shown for reordering: tvOS hides Trailers (its
+    /// long-standing behaviour); other platforms show all.
+    private var mediaDetailDisplayElements: [MediaDetailElement] {
+#if os(tvOS)
+        tvMediaDetailElements
+#else
+        mediaDetailElements
+#endif
     }
 
 #if os(tvOS)
@@ -523,7 +559,6 @@ struct AlternativeUIView: View {
                     .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
             }
         }
-        .padding(.vertical, 2)
     }
 
     private func settingRow<Trailing: View>(
@@ -539,6 +574,7 @@ struct AlternativeUIView: View {
             Spacer()
             trailing()
         }
+        .lunaSettingsGlassRow()
     }
 
     private func toggleRow(title: String, isOn: Binding<Bool>) -> some View {
@@ -554,6 +590,7 @@ struct AlternativeUIView: View {
                 .accessibilityLabel(title)
                 .tint(KitsuneVisualTheme.kitsune.toggleTint)
         }
+        .lunaSettingsGlassRow()
     }
 
     private func sliderRow(
@@ -620,7 +657,6 @@ struct AlternativeUIView: View {
 #endif
             .tint(KitsuneVisualTheme.kitsune.toggleTint)
         }
-        .padding(.vertical, 4)
     }
 
     private func reloadMediaDetailElements() {
@@ -628,10 +664,6 @@ struct AlternativeUIView: View {
         hiddenMediaDetailElements = MediaDetailElement.hiddenElements()
     }
 
-    private func moveMediaDetailElements(from source: IndexSet, to destination: Int) {
-        mediaDetailElements.move(fromOffsets: source, toOffset: destination)
-        MediaDetailElement.saveOrder(mediaDetailElements)
-    }
 
     private func moveMediaDetailElement(at index: Int, by offset: Int) {
         let destination = index + offset
@@ -721,18 +753,18 @@ private struct AppearanceSettingsSubpage<Content: View>: View {
 
     var body: some View {
         ScrollViewReader { scrollProxy in
-            List {
+            // Anime Filters construction: ScrollView + GlassSection
+            // cards. The heading is in-flow below the navigation
+            // bar (safe area), with extra top padding so Media
+            // Detail Layout's title clears the status bar and the
+            // back orb never overlaps the heading (repeat
+            // 2027-01-01: in a List it overlapped both).
+            LunaSettingsGlassPage {
                 LunaScrollingPageHeading(title)
-                    // Clear of the status bar + back orb row:
-                    // 12pt let Media Detail Layout's title
-                    // overlap the time (repeat 2027-01-01).
                     .padding(.top, 28)
-                    .lunaSettingsHeadingRow()
                 content
             }
-            // One unified card per subject section, like the first
-            // Settings page (user, 2026-12-31).
-            .lunaExperimentalSettingsRows()
+            .lunaHideScrollIndicators()
             .onAppear {
                 AppPerformanceRuntimeContext.shared.setSurface("settings.\(sectionKey)")
                 guard let initialSearchTarget,

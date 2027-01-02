@@ -47,28 +47,39 @@ struct EpisodeCell: View {
         return title
     }
 
+    /// Language badges as clear-glass gold-lined capsules with
+    /// gold serif letters — no solid colour fills on episode
+    /// cards (Pandora redesign). englishDubColor/spanishDubColor
+    /// remain in the API for call-site compatibility.
     @ViewBuilder
     private var dubLanguageBadges: some View {
         if (isAnimeContent || showsSpanishDubBadge) && !resolvedDubLanguages.isEmpty {
             HStack(spacing: 4) {
                 if resolvedDubLanguages.contains("english") {
-                    Text("EN")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(englishDubColor, in: Capsule())
+                    dubBadge("EN")
                 }
                 if resolvedDubLanguages.contains("spanish") {
-                    Text("ES")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(spanishDubColor, in: Capsule())
+                    dubBadge("ES")
                 }
             }
         }
+    }
+
+    private func dubBadge(_ text: String) -> some View {
+        Text(text)
+            .font(KitsuneVisualTheme.kitsune.headingFont(size: 10))
+            .fontWeight(.bold)
+            .tracking(1.0)
+            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .lunaPandoraGlass(
+                in: Capsule(style: .continuous),
+                tint: Color.clear,
+                interactive: false,
+                realGlass: false,
+                lining: .gold
+            )
     }
 
     private var showsClassificationBadge: Bool {
@@ -185,45 +196,65 @@ struct EpisodeCell: View {
                     if isWatched {
                         Image(systemName: "checkmark")
                             .font(.system(size: 12, weight: .heavy))
-                            .foregroundColor(.white)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                             .frame(width: 25, height: 25)
-                            .background(Circle().fill(Color.blue))
-                            .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                            .background {
+                                LunaPandoraGlassSurface(
+                                    shape: Circle(),
+                                    tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+                                    lining: .gold,
+                                    realGlass: true
+                                )
+                            }
                             .padding(9)
                     }
                 }
                 .overlay(alignment: .topLeading) {
                     if isDownloaded {
-                        Image(systemName: "arrow.down.circle.fill")
+                        Image(systemName: "arrow.down")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .frame(width: 25, height: 25)
-                            .background(Circle().fill(Color.green))
-                            .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                            .background {
+                                LunaPandoraGlassSurface(
+                                    shape: Circle(),
+                                    tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+                                    lining: .gold,
+                                    realGlass: true
+                                )
+                            }
                             .padding(9)
                     }
                 }
                 .overlay(alignment: .bottom) {
                     if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
                         ProgressView(value: progressValue)
-                            .progressViewStyle(LinearProgressViewStyle(tint: .accentColor))
+                            .progressViewStyle(LinearProgressViewStyle(tint: KitsuneVisualTheme.kitsune.accent))
                             .frame(height: 4)
                             .padding(.horizontal, 8)
                             .padding(.bottom, 7)
                     }
                 }
                 .overlay(
-                    // Gold outline around each episode still.
+                    // Gold lining around each episode still;
+                    // stronger solid gold when selected.
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(LunaGlassLining.gold.gradient, lineWidth: 0.7)
+                        .strokeBorder(
+                            isSelected
+                                ? AnyShapeStyle(KitsuneVisualTheme.kitsune.accent)
+                                : AnyShapeStyle(LunaGlassLining.gold.gradient),
+                            lineWidth: isSelected ? 2 : 0.9
+                        )
                 )
                 .shadow(color: .black.opacity(0.26), radius: 8, x: 0, y: 4)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
-                        Text("Episode \(episode.episodeNumber)")
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(.white.opacity(0.62))
+                        Text("EPISODE \(episode.episodeNumber)")
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 12))
+                            .fontWeight(.bold)
+                            .tracking(1.8)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
 
                         dubLanguageBadges
 
@@ -260,15 +291,12 @@ struct EpisodeCell: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(12)
-            // Real liquid glass (iOS 26 glassEffect, material
-            // fallback below that), clear/uncoloured with the
-            // surface's own silver lining — independently outlining each episode like the
-            // Settings first-page cards. The previous
-            // applyLiquidGlassBackground(realGlass: false) was the
-            // blur-free flat look. Non-interactive: this is a
-            // scrolling card, not a morphing control.
+            // Clear/uncoloured real liquid glass with the single
+            // continuous gold lining surrounding the card (no
+            // colour tint), radius 24 matching the Anime Filters
+            // section surface it sits inside.
             .lunaPandoraGlass(
-                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                in: RoundedRectangle(cornerRadius: 24, style: .continuous),
                 tint: Color.clear,
                 interactive: false,
                 realGlass: true,
@@ -324,16 +352,22 @@ struct EpisodeCell: View {
                         .frame(width: horizontalCellWidth, height: horizontalImageHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay(
-                            // Subtle silver outline around each episode still.
+                            // Gold lining around each episode still;
+                            // stronger solid gold when selected.
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(LunaGlassLining.gold.gradient, lineWidth: 0.7)
+                                .strokeBorder(
+                                    isSelected
+                                        ? AnyShapeStyle(KitsuneVisualTheme.kitsune.accent)
+                                        : AnyShapeStyle(LunaGlassLining.gold.gradient),
+                                    lineWidth: isSelected ? 2 : 0.9
+                                )
                         )
 
                     if showsWatchProgress && progressValue > 0 && progressValue < 0.85 {
                         VStack {
                             Spacer()
                             ProgressView(value: progressValue)
-                                .progressViewStyle(LinearProgressViewStyle(tint: .accentColor))
+                                .progressViewStyle(LinearProgressViewStyle(tint: KitsuneVisualTheme.kitsune.accent))
                                 .frame(height: 3)
                                 .padding(.horizontal, 4)
                                 .padding(.bottom, 4)
@@ -347,7 +381,7 @@ struct EpisodeCell: View {
                             if isDownloaded {
                                 VStack {
                                     Image(systemName: "arrow.down.circle.fill")
-                                        .foregroundColor(.green)
+                                        .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                                         .shadow(radius: 2)
                                     Spacer()
                                 }
@@ -356,7 +390,7 @@ struct EpisodeCell: View {
                             if isWatched {
                                 VStack {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.blue)
+                                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                                         .shadow(radius: 2)
                                     Spacer()
                                 }
@@ -368,9 +402,11 @@ struct EpisodeCell: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("Episode \(episode.episodeNumber)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                        Text("EPISODE \(episode.episodeNumber)")
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 11))
+                            .fontWeight(.bold)
+                            .tracking(1.8)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
 
                         dubLanguageBadges
 
@@ -394,13 +430,14 @@ struct EpisodeCell: View {
                         }
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
-                        // Keep the runtime badge neutral; episode-card lining is gold.
+                        // Clear-glass runtime capsule with the
+                        // same single gold lining.
                         .lunaLiquidGlass(
                             in: Capsule(style: .continuous),
                             tint: Color.clear,
                             fallbackMaterial: .ultraThinMaterial,
                             interactive: false,
-                            showsLining: false,
+                            showsLining: true,
                             realGlass: true
                         )
                     }
@@ -422,13 +459,16 @@ struct EpisodeCell: View {
             }
             .frame(width: horizontalCellWidth, height: horizontalCellHeight, alignment: .topLeading)
             .padding(10)
-            // Each episode is an independent clear-glass card with its own gold lining.
+            // Each episode is an independent clear/uncoloured
+            // glass card with its own continuous gold lining
+            // (was silver — silver is posters/Downloads only),
+            // radius 24 matching the section surface.
             .lunaPandoraGlass(
-                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                in: RoundedRectangle(cornerRadius: 24, style: .continuous),
                 tint: Color.clear,
                 interactive: false,
                 realGlass: true,
-                lining: .silver
+                lining: .gold
             )
             .contentShape(Rectangle())
         }
@@ -468,28 +508,53 @@ struct EpisodeCell: View {
         Group {
             VStack(alignment: .leading, spacing: isTvOS ? 10 : 0) {
         Button(action: onTap) {
-            // Model episode card: circled episode number left,
-            // serif title, clock + italic runtime, synopsis
-            // (real overview, ~3 lines), circular glass play
-            // button right. Downloaded/watched marks preserved.
+            // Pandora episode card: clear-glass number orb left,
+            // gold serif title, clock + italic runtime, synopsis
+            // (real overview, ~3 lines), circular glass play orb
+            // right, all inside one clear-glass card with the
+            // continuous gold lining. Downloaded/watched marks
+            // preserved in gold/cream.
             HStack(alignment: .top, spacing: isTvOS ? 24 : 16) {
                 ZStack(alignment: .topTrailing) {
                     Text("\(episode.episodeNumber)")
                         .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 34 : 22))
                         .fontWeight(.bold)
-                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                        .foregroundColor(isSelected
+                            ? Color(red: 0.10, green: 0.07, blue: 0.02)
+                            : KitsuneVisualTheme.kitsune.accent)
                         .frame(width: isTvOS ? 84 : 56, height: isTvOS ? 84 : 56)
                         .background {
+                            if isSelected {
+                                Circle().fill(
+                                    LinearGradient(
+                                        colors: [
+                                            Color(red: 0.98, green: 0.86, blue: 0.55),
+                                            KitsuneVisualTheme.kitsune.accent,
+                                            Color(red: 0.72, green: 0.52, blue: 0.22)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                            } else {
+                                LunaPandoraGlassSurface(
+                                    shape: Circle(),
+                                    tint: Color.clear,
+                                    lining: .gold,
+                                    realGlass: false
+                                )
+                            }
+                        }
+                        .overlay {
                             Circle()
-                                .fill(Color.white.opacity(0.065))
-                                .overlay {
-                                    Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
-                                }
+                                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
+                                .padding(3)
+                                .allowsHitTesting(false)
                         }
                     if isDownloaded {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.green)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .offset(x: 4, y: -4)
                     } else if isWatched {
                         Image(systemName: "checkmark.circle.fill")
@@ -503,10 +568,12 @@ struct EpisodeCell: View {
                     if !displayEpisodeTitle.isEmpty {
                         Text(displayEpisodeTitle)
                             .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 30 : 19))
-                            .fontWeight(.medium)
+                            .fontWeight(isSelected ? .bold : .medium)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
-                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                            .foregroundColor(isSelected
+                                ? KitsuneVisualTheme.kitsune.accent
+                                : KitsuneVisualTheme.kitsune.primaryText)
                     }
                     HStack(spacing: 8) {
                         if let runtime = episode.runtime, runtime > 0 {
@@ -535,30 +602,57 @@ struct EpisodeCell: View {
 
                 Image(systemName: "play.fill")
                     .font(.system(size: isTvOS ? 22 : 15, weight: .bold))
-                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                    .foregroundColor(isSelected
+                        ? Color(red: 0.10, green: 0.07, blue: 0.02)
+                        : KitsuneVisualTheme.kitsune.primaryText)
                     .offset(x: 1)
                     .frame(width: isTvOS ? 72 : 50, height: isTvOS ? 72 : 50)
                     .background {
+                        if isSelected {
+                            Circle().fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.98, green: 0.86, blue: 0.55),
+                                        KitsuneVisualTheme.kitsune.accent,
+                                        Color(red: 0.72, green: 0.52, blue: 0.22)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        } else {
+                            LunaPandoraGlassSurface(
+                                shape: Circle(),
+                                tint: Color.clear,
+                                lining: .gold,
+                                realGlass: false
+                            )
+                        }
+                    }
+                    .overlay {
                         Circle()
-                            .fill(Color.white.opacity(0.075))
-                            .overlay {
-                                Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
-                            }
+                            .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
+                            .padding(3)
+                            .allowsHitTesting(false)
                     }
                     .accessibilityHidden(true)
             }
             .padding(isTvOS ? 24 : 18)
-            // Keep the scrolling list lightweight: real-time glass
-            // effects on every episode row caused avoidable GPU compositing
-            // work while scrolling long seasons.
-            .background {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(Color.black.opacity(0.28))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.7)
-                    }
-            }
+            // Clear/uncoloured glass card with the single
+            // continuous gold lining surrounding it, radius 24
+            // matching the Anime Filters section surface. The
+            // blur-free glass texture (realGlass: false) keeps
+            // long-season scrolling at full frame rate: a live
+            // glassEffect backdrop pass on every row was the
+            // scroll-lag cause; the sheen + lining still read as
+            // liquid glass over the section surface.
+            .lunaPandoraGlass(
+                in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                tint: Color.clear,
+                interactive: false,
+                realGlass: false,
+                lining: .gold
+            )
         }
         .modifier(EpisodePlayButtonModifier())
 #if os(tvOS)
@@ -593,13 +687,20 @@ struct EpisodeCell: View {
     }
 
     private var fillerBadge: some View {
-        Text(episodeClassification == .mixed ? "Mixed" : "Filler")
-            .font(.caption2)
-            .fontWeight(.semibold)
-            .foregroundColor(.orange)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.orange.opacity(0.16), in: Capsule())
+        Text((episodeClassification == .mixed ? "Mixed" : "Filler").uppercased())
+            .font(KitsuneVisualTheme.kitsune.headingFont(size: 10))
+            .fontWeight(.bold)
+            .tracking(1.0)
+            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .lunaPandoraGlass(
+                in: Capsule(style: .continuous),
+                tint: Color.clear,
+                interactive: false,
+                realGlass: false,
+                lining: .gold
+            )
             .accessibilityLabel(episodeClassification == .mixed ? "Mixed canon and filler episode" : "Filler episode")
     }
 

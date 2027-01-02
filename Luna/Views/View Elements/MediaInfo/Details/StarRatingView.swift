@@ -115,20 +115,27 @@ struct StarRatingView: View {
     private var ratingButtonBackground: some View {
         // Real interactive liquid glass: the gold lining is part of
         // the glass shape, so it morphs with the button under a finger.
-        // Dark-glass orb matching the other detail action orbs
-        // (2027-01-01 redesign); gold lining from the surface.
+        // Exact Anime Filters indigo tint, matching the other
+        // detail action orbs; gold lining from the surface.
         if let buttonCornerRadius {
             LunaLiquidGlassSurface(
                 shape: RoundedRectangle(cornerRadius: buttonCornerRadius, style: .continuous),
-                tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
+                tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
                 interactive: true
             )
         } else {
-            LunaLiquidGlassSurface(
-                shape: Circle(),
-                tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
-                interactive: true
-            )
+            ZStack {
+                LunaLiquidGlassSurface(
+                    shape: Circle(),
+                    tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+                    interactive: true
+                )
+                // Faint inner ring of the Pandora icon discs.
+                Circle()
+                    .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
+                    .padding(3)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -143,19 +150,22 @@ struct StarRatingView: View {
                         .background {
                             LunaLiquidGlassSurface(
                                 shape: Circle(),
-                                tint: Color.clear,
+                                tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
                                 interactive: true
                             )
                             .shadow(color: KitsuneVisualTheme.kitsune.accent.opacity(0.35), radius: 8)
                         }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Rating & Notes")
-                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 21))
-                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                        Text("RATING & NOTES")
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 19))
+                            .fontWeight(.bold)
+                            .tracking(2.2)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                         Text(currentRating > 0 ? "Your rating: \(ratingDisplayText)/10" : "Tap a star to rate")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.65))
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
+                            .italic()
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.85))
                     }
 
                     Spacer(minLength: 8)
@@ -170,7 +180,7 @@ struct StarRatingView: View {
                             .background {
                                 LunaLiquidGlassSurface(
                                     shape: Circle(),
-                                    tint: Color.clear,
+                                    tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
                                     interactive: true
                                 )
                             }
@@ -182,6 +192,25 @@ struct StarRatingView: View {
 #endif
                     .accessibilityLabel("Close rating and notes")
                 }
+
+                HStack(spacing: 10) {
+                    LinearGradient(
+                        colors: [.clear, KitsuneVisualTheme.kitsune.accent.opacity(0.75)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(height: 1)
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: 7))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                    LinearGradient(
+                        colors: [KitsuneVisualTheme.kitsune.accent.opacity(0.75), .clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(height: 1)
+                }
+                .accessibilityHidden(true)
 
                 if ratingManager.hasUnreadableStore {
                     Text("Saved ratings could not be loaded. Restore a readable backup before editing ratings or notes. The previous file has been kept.")
@@ -246,8 +275,11 @@ struct StarRatingView: View {
     private var scopeControls: some View {
         if !isMovie {
             HStack {
-                Text("Whole Show")
-                    .font(.caption.weight(.semibold))
+                Text("WHOLE SHOW")
+                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 12))
+                    .fontWeight(.bold)
+                    .tracking(1.8)
+                    .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                     .accessibilityIdentifier("ratings.scope")
                 Spacer()
             }
@@ -334,13 +366,15 @@ struct StarRatingView: View {
 
     @ViewBuilder
     private var expandedRatingBackground: some View {
-        // Liquid-glass bubble with the single gold lining. Blur-free
+        // Anime Filters glass bubble: exact indigo tint with the
+        // single continuous gold lining surrounding it. Blur-free
         // texture: this surface scrolls with the sheet content, and a
         // live glassEffect backdrop pass re-rendered every scroll
         // frame (the Ratings & Notes scroll flicker).
-        LunaLiquidGlassSurface(
+        LunaPandoraGlassSurface(
             shape: RoundedRectangle(cornerRadius: 32, style: .continuous),
-            tint: Color.clear,
+            tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+            lining: .gold,
             realGlass: false
         )
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
@@ -391,8 +425,8 @@ struct StarRatingView: View {
             Spacer(minLength: 8)
 
             Text(currentRating > 0 ? "\(ratingDisplayText)/10" : "No rating")
-                .font(.caption)
-                .foregroundColor(.white.opacity(0.55))
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 13))
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.85))
                 .lineLimit(1)
                 .accessibilityIdentifier("ratings.value")
         }
@@ -407,7 +441,7 @@ struct StarRatingView: View {
             .padding(12)
             .foregroundColor(.white)
             .background {
-                LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: Color.clear, realGlass: false)
+                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), lining: .gold, realGlass: false)
             }
 #else
         TextEditor(text: noteBinding)
@@ -416,7 +450,7 @@ struct StarRatingView: View {
             .padding(8)
             .foregroundColor(.white)
             .background {
-                LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: Color.clear, realGlass: false)
+                LunaPandoraGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), lining: .gold, realGlass: false)
             }
             .lunaHideScrollBackground()
             .modifier(RatingNotesEditorScrollStabiliser())

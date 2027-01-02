@@ -119,7 +119,8 @@ struct ServiceSettingsView: View {
             } label: {
                 Label("Close", systemImage: "xmark.circle")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.lunaPandoraSilverGlassProminent)
+            .fixedSize(horizontal: true, vertical: false)
             .accessibilityIdentifier("tv.serviceSettings.close")
 #endif
         }
@@ -128,54 +129,64 @@ struct ServiceSettingsView: View {
 
     @ViewBuilder
     private var settingsList: some View {
-        List {
+        // Anime Filters construction: one GlassSection surface
+        // per subject, gold lining surrounding the whole section.
+        LunaSettingsGlassPage {
             LunaScrollingPageHeading("\(service.metadata.sourceName)")
-                .lunaSettingsHeadingRow()
-            Section {
-                serviceHeaderView
-            }
-            .lunaSettingsCardRow()
-            .listRowBackground(Color.clear)
 
-            Section {
-                ForEach(Array(settings.enumerated()), id: \.element.key) { index, setting in
-                    SettingRow(
-                        setting: setting,
-                        value: Binding(
-                            get: { editedSettings[setting.key] ?? setting.value },
-                            set: { editedSettings[setting.key] = $0 }
-                        )
-                    )
-                }
-            } header: {
-                LunaSettingsSectionHeader("Configuration")
+            GlassSection {
+                serviceHeaderView
+                    .lunaSettingsGlassRow()
             }
-            .lunaSettingsCardRow()
+
+            GlassSection(header: "Configuration") {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(settings.enumerated()), id: \.element.key) { index, setting in
+                        if index > 0 { GlassDivider(leadingInset: 18) }
+                        SettingRow(
+                            setting: setting,
+                            value: Binding(
+                                get: { editedSettings[setting.key] ?? setting.value },
+                                set: { editedSettings[setting.key] = $0 }
+                            )
+                        )
+                        .lunaSettingsGlassRow()
+                    }
+                }
+            }
 
 #if os(tvOS)
+            GlassSection {
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        saveSettings()
+                    } label: {
+                        Label("Save", systemImage: "checkmark.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.lunaPandoraSilverGlassProminent)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .disabled(isSaving || !hasChanges)
+                    .accessibilityIdentifier("tv.serviceSettings.save")
 
-            Section {
-                Button {
-                    saveSettings()
-                } label: {
-                    Label("Save", systemImage: "checkmark.circle")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(isSaving || !hasChanges)
-                .accessibilityIdentifier("tv.serviceSettings.save")
+                    GlassDivider(leadingInset: 18)
 
-                Button(role: .cancel) {
-                    dismiss()
-                } label: {
-                    Label("Cancel", systemImage: "xmark.circle")
+                    Button(role: .cancel) {
+                        dismiss()
+                    } label: {
+                        Label("Cancel", systemImage: "xmark.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.lunaPandoraSilverGlass)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .accessibilityIdentifier("tv.serviceSettings.cancel")
                 }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("tv.serviceSettings.cancel")
             }
-            .lunaSettingsCardRow()
 #endif
         }
-        .lunaExperimentalSettingsRows()
+        .lunaHideScrollIndicators()
     }
 
     @ViewBuilder
@@ -184,7 +195,7 @@ struct ServiceSettingsView: View {
             PinnedProviderImage(URL(string: service.metadata.iconUrl)) {
                 LunaPandoraGlassSurface(
                     shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                    tint: Color.white.opacity(0.08),
+                    tint: Color(red: 0.11, green: 0.11, blue: 0.25).opacity(0.55),
                     realGlass: true
                 )
                     .overlay(

@@ -138,91 +138,200 @@ struct MainTabCustomizationView: View {
     @StateObject private var configuration = MainTabConfiguration.shared
     @ObservedObject private var theme = LunaTheme.shared
     @AppStorage("hideDownloadsTabWhenEmpty", store: ProfileSettingsStore.active) private var hideDownloadsTabWhenEmpty = false
+    @State private var draggingSection: MainAppSection?
+    @State private var dragStartIndex: Int?
+
+    /// Height of one section row (44pt drag handle + 14pt
+    /// padding top and bottom, the Anime Filters toggle-row
+    /// padding), used to turn a reorder drag into a target
+    /// index. The 0.6pt GlassDivider between rows is ignored;
+    /// step rounding absorbs it.
+    private let rowHeight: CGFloat = 72
 
     var body: some View {
-        List {
-            LunaScrollingPageHeading("Main Sections")
-                .lunaSettingsHeadingRow()
-            // One subject, one unified section card: the tab rows and
-            // the Hide Downloads toggle together (user, 2026-12-31).
-            // onMove stays on the ForEach, so reordering is unchanged.
-            Section {
-                ForEach(configuration.orderedSections) { section in
-                    HStack(spacing: 12) {
-                        KitsuneSettingsIcon(icon: section.systemImage, size: 38)
-                        Text(section.title)
-                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
-                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .layoutPriority(2)
-                        Spacer(minLength: 12)
-                        // "Show" exactly once, as plain text beside
-                        // an EMPTY-labelled toggle. KitsuneToggleStyle
-                        // always renders configuration.label (plus an
-                        // expanding Spacer) and ignores labelsHidden(),
-                        // so Toggle("Show") + Text("Show") showed
-                        // "Show Show" and the style's Spacer squeezed
-                        // the section name to "..." (repeat,
-                        // 2027-01-01 screenshots). Every other settings
-                        // row already uses Toggle("") for this reason.
-                        Text("Show")
-                            .font(KitsuneVisualTheme.kitsune.itemTitleFont)
-                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .layoutPriority(1)
-                        Toggle("", isOn: Binding(
-                            get: { configuration.visibleSections.contains(section) },
-                            set: { configuration.setVisible(section, $0) }
-                        ))
-                        .labelsHidden()
-                        .accessibilityLabel("Show \(section.title)")
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .accessibilityIdentifier("settings.tabs.\\(section.rawValue)")
-                    // Gold lining surrounds the whole section:
-                    // first row draws the top edge + corner arcs.
-                    .lunaSettingsCardRow(position: section == configuration.orderedSections.first ? .first : .middle)
-                }
-                .onMove(perform: configuration.move)
+        // Same construction as the Anime Filters page the user
+        // called perfect (2027-01-01): a ScrollView whose subject
+        // group is ONE GlassSection surface — GlassCardGroup's
+        // real liquid glass (indigo tint 0.07/0.08/0.20 at 0.38,
+        // realGlass: true) with the continuous gold lining
+        // (accent 0.85 / border 0.45 / accent 0.65, 0.9pt)
+        // surrounding the whole section. The previous List drew
+        // that lining per row via listRowBackground outlines,
+        // which read as separate outlined rows on device
+        // (repeat), so the List is gone; reordering is a
+        // long-press drag on each row's handle instead of
+        // List onMove, writing through the same
+        // MainTabConfiguration.move(from:to:).
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                LunaScrollingPageHeading("Main Sections")
+                GlassSection(header: "Sections") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(configuration.orderedSections.enumerated()), id: \.element.id) { index, section in
+                            sectionRow(section, index: index)
+                            GlassDivider(leadingInset: 18)
+                        }
 
-                Toggle("Hide Downloads Tab When Empty", isOn: $hideDownloadsTabWhenEmpty)
-                    .lunaSettingsCardRow(position: .last)
-                    .tint(theme.effectiveAccentColor)
-                    .accessibilityIdentifier("settings.tabs.hideDownloadsWhenEmpty")
-                    .onChange(of: hideDownloadsTabWhenEmpty) { _ in
-                        configuration.reload()
+                        Toggle("Hide Downloads Tab When Empty", isOn: $hideDownloadsTabWhenEmpty)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 14)
+                            .tint(theme.effectiveAccentColor)
+                            .accessibilityIdentifier("settings.tabs.hideDownloadsWhenEmpty")
+                            .onChange(of: hideDownloadsTabWhenEmpty) { _ in
+                                configuration.reload()
+                            }
                     }
+                }
             }
-            .lunaSettingsCardRow()
+            .padding(.vertical, 16)
         }
-        .lunaExperimentalSettingsRows()
         .lunaHideScrollIndicators()
         .lunaPageTitle("Main Sections")
-        // Plain List painted its opaque system background over the
-        // Kitsune backdrop; hide it and put the backdrop behind.
         .lunaSettingsStyle()
         .lunaSilverSettingsLining()
-        .environment(\.editMode, .constant(.active))
+        .foregroundStyle(KitsuneVisualTheme.kitsune.primaryText)
+        .preferredColorScheme(.dark)
+    }
+
+    private func sectionRow(_ section: MainAppSection, index: Int) -> some View {
+        HStack(spacing: 12) {
+            KitsuneSettingsIcon(icon: section.systemImage, size: 38)
+            Text(section.title)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 17))
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
+            Spacer(minLength: 12)
+            // "Show" exactly once, as plain text beside an
+            // EMPTY-labelled toggle. KitsuneToggleStyle always
+            // renders configuration.label (plus an expanding
+            // Spacer) and ignores labelsHidden(), so
+            // Toggle("Show") + Text("Show") showed "Show Show"
+            // and the style's Spacer squeezed the section name
+            // to "..." (repeat, 2027-01-01 screenshots). Every
+            // other settings row already uses Toggle("") for
+            // this reason. The toggle itself is untouched.
+            Text("Show")
+                .font(KitsuneVisualTheme.kitsune.itemTitleFont)
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+            Toggle("", isOn: Binding(
+                get: { configuration.visibleSections.contains(section) },
+                set: { configuration.setVisible(section, $0) }
+            ))
+            .labelsHidden()
+            .accessibilityLabel("Show \(section.title)")
+            .fixedSize(horizontal: true, vertical: false)
+
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(
+                    draggingSection == section
+                        ? KitsuneVisualTheme.kitsune.accent
+                        : Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.75)
+                )
+                .frame(width: 30, height: 44)
+                .contentShape(Rectangle())
+                .gesture(reorderGesture(for: section, index: index))
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background {
+            if draggingSection == section {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(KitsuneVisualTheme.kitsune.accent.opacity(0.14))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(KitsuneVisualTheme.kitsune.accent.opacity(0.55), lineWidth: 0.8)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+            }
+        }
+        .accessibilityIdentifier("settings.tabs.\(section.rawValue)")
+        .accessibilityAction(named: Text("Move up")) { move(section, by: -1) }
+        .accessibilityAction(named: Text("Move down")) { move(section, by: 1) }
+    }
+
+    /// Long-press then drag on the handle reorders the row
+    /// live, committing through the same configuration move
+    /// (and persisted order key) List onMove used.
+    private func reorderGesture(for section: MainAppSection, index: Int) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.22)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .onChanged { value in
+                switch value {
+                case .first(true):
+                    if draggingSection == nil {
+                        draggingSection = section
+                        dragStartIndex = index
+                    }
+                case .second(true, let drag):
+                    guard let drag, let start = dragStartIndex,
+                          let current = configuration.orderedSections.firstIndex(of: section)
+                    else { return }
+                    let steps = Int((drag.translation.height / rowHeight).rounded())
+                    let proposed = min(
+                        max(start + steps, 0),
+                        configuration.orderedSections.count - 1
+                    )
+                    if proposed != current {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                            configuration.move(
+                                from: IndexSet(integer: current),
+                                to: proposed > current ? proposed + 1 : proposed
+                            )
+                        }
+                    }
+                default:
+                    break
+                }
+            }
+            .onEnded { _ in
+                draggingSection = nil
+                dragStartIndex = nil
+            }
+    }
+
+    private func move(_ section: MainAppSection, by offset: Int) {
+        guard let current = configuration.orderedSections.firstIndex(of: section) else { return }
+        let proposed = min(max(current + offset, 0), configuration.orderedSections.count - 1)
+        guard proposed != current else { return }
+        configuration.move(
+            from: IndexSet(integer: current),
+            to: proposed > current ? proposed + 1 : proposed
+        )
     }
 }
 
 
-/// Pandora bottom liquid-glass bar (user-supplied reference image,
-/// 2027-01-01): floating elongated capsule of deep midnight-blue
-/// translucent glass with nebula/star sparkle inside, thin gold
-/// lining with small diamond finials at both ends, ornate gold
-/// open-book Library / gothic-arch Downloads / star-lens Search
-/// icons, Pandora serif labels, and a glowing warm-gold oval
-/// liquid-glass bubble around the selected tab. Drawn natively
-/// (shapes/gradients/glass); the reference image is not embedded.
-/// The native TabView still owns content, tab order/customisation,
-/// Hide Downloads When Empty and selection state — this bar only
-/// replaces its visible chrome, so switching behaviour, badges and
-/// accessibility are preserved. The selection bubble morphs with
-/// the finger during a drag and commits on release, like the
-/// Browse segmented pill.
+/// Pandora bottom liquid-glass bar, completely redesigned
+/// (user, 2027-01-02: "redesign the bottom liquid glass bar
+/// completely"). Visibly new against the 2027-01-01 bar: the
+/// midnight-blue nebula capsule, its star field and the wide
+/// oval bubble enclosing icon + label are gone. The bar is now
+/// a reliquary-style layered rim — the exact Anime Filters
+/// glass (GlassCardGroup: LunaPandoraGlassSurface, indigo tint
+/// 0.07/0.08/0.20 at 0.38, realGlass: true, continuous gold
+/// lining accent 0.85 / border 0.45 / accent 0.65 at 0.9pt
+/// surrounding the whole capsule) plus an inset inner gold
+/// hairline, a diagonal specular streak, diamond-set double
+/// finials on both ends, gold hairline dividers with a diamond
+/// between tabs, and sparse diamond dust along the rim. The
+/// selected tab sits in a glowing double-ring gold oval
+/// medallion around the icon only, crowned by a diamond
+/// marker, with its Pandora serif label below the medallion;
+/// unselected tabs are silver-blue. Drawn natively; no image
+/// is embedded. Behaviour is unchanged: the native TabView
+/// still owns content, tab order/customisation, Hide
+/// Downloads When Empty and selection state, the medallion
+/// morphs with the finger during a drag and commits on
+/// release like the Browse segmented pill, and badges and
+/// accessibility identifiers are preserved.
 struct PandoraBottomTabBar: View {
     let sections: [MainAppSection]
     let selectedRawValue: String
@@ -238,6 +347,11 @@ struct PandoraBottomTabBar: View {
     private var isCompactHeight: Bool { verticalSizeClass == .compact }
     private var barHeight: CGFloat { isCompactHeight ? 62 : 78 }
 
+    /// Medallion (selected oval) geometry: around the icon
+    /// only, above the serif label.
+    private var medallionHeight: CGFloat { isCompactHeight ? 36 : 44 }
+    private var medallionCenterY: CGFloat { isCompactHeight ? 21 : 27 }
+
     private var selectedIndex: Int {
         sections.firstIndex(where: { $0.rawValue == selectedRawValue }) ?? 0
     }
@@ -247,8 +361,8 @@ struct PandoraBottomTabBar: View {
             let width = proxy.size.width
             let count = max(sections.count, 1)
             let tabWidth = width / CGFloat(count)
-            // Bubble centre follows the finger while scrubbing,
-            // clamped to the first/last tab centres.
+            // Medallion centre follows the finger while
+            // scrubbing, clamped to the first/last tab centres.
             let restingCenter = tabWidth * (CGFloat(selectedIndex) + 0.5)
             let bubbleCenter = min(
                 max(restingCenter + dragTranslation, tabWidth * 0.5),
@@ -260,9 +374,10 @@ struct PandoraBottomTabBar: View {
             )
 
             ZStack {
-                barBackground
-                selectionBubble(width: tabWidth - 10)
-                    .position(x: bubbleCenter, y: barHeight / 2)
+                barBackground(width: width)
+                tabDividers(width: width, tabWidth: tabWidth, count: count)
+                selectionMedallion(width: min(tabWidth - 22, 84))
+                    .position(x: bubbleCenter, y: medallionCenterY)
                 HStack(spacing: 0) {
                     ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                         tabButton(section, isPreviewSelected: index == previewIndex)
@@ -277,8 +392,9 @@ struct PandoraBottomTabBar: View {
             .simultaneousGesture(scrubGesture(tabWidth: tabWidth, count: count))
             .onChange(of: dragTouching) { touching in
                 // Gesture cancelled by the system/scroll view:
-                // onEnded may never fire, so snap the bubble back
-                // to the committed selection instead of stranding it.
+                // onEnded may never fire, so snap the medallion
+                // back to the committed selection instead of
+                // stranding it.
                 if !touching && isDragging {
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
                         dragTranslation = 0
@@ -323,107 +439,126 @@ struct PandoraBottomTabBar: View {
 
     // MARK: - Chrome
 
-    private var barBackground: some View {
+    /// Layered reliquary rim. The base is the exact Anime
+    /// Filters section material (see the type comment); the
+    /// inset hairline is a deliberate second rim inside the
+    /// lining, not a duplicate stroke on the same edge.
+    private func barBackground(width: CGFloat) -> some View {
         ZStack {
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.05, green: 0.09, blue: 0.30).opacity(0.72),
-                            Color(red: 0.03, green: 0.05, blue: 0.20).opacity(0.82),
-                            Color(red: 0.10, green: 0.06, blue: 0.28).opacity(0.72)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            nebulaAndStars
-                .clipShape(Capsule(style: .continuous))
-            // Liquid-glass refraction: bright top rim light and a
-            // soft diagonal specular streak, like the reference.
+            LunaPandoraGlassSurface(
+                shape: Capsule(style: .continuous),
+                tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+                lining: .gold,
+                realGlass: true
+            )
+            // Deep indigo depth at the base of the glass,
+            // fading out before the medallion row.
             Capsule(style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.30),
-                            Color.white.opacity(0.05),
                             Color.clear,
-                            Color(red: 0.45, green: 0.60, blue: 1.0).opacity(0.10)
+                            Color(red: 0.04, green: 0.05, blue: 0.18).opacity(0.35)
                         ],
-                        startPoint: .top,
+                        startPoint: .center,
                         endPoint: .bottom
                     )
                 )
+            // Diagonal specular streak across the upper glass.
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.clear,
+                            Color.white.opacity(0.16),
+                            Color.white.opacity(0.03),
+                            Color.clear
+                        ],
+                        startPoint: UnitPoint(x: 0.08, y: 0),
+                        endPoint: UnitPoint(x: 0.62, y: 1)
+                    )
+                )
+            // Inner gold hairline rim, inset from the lining.
             Capsule(style: .continuous)
                 .strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color(red: 0.98, green: 0.85, blue: 0.55).opacity(0.95),
-                            KitsuneVisualTheme.kitsune.border.opacity(0.55),
-                            Color(red: 0.85, green: 0.65, blue: 0.32).opacity(0.90)
+                            KitsuneVisualTheme.kitsune.accent.opacity(0.55),
+                            KitsuneVisualTheme.kitsune.border.opacity(0.28),
+                            KitsuneVisualTheme.kitsune.accent.opacity(0.45)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.1
+                    lineWidth: 0.7
                 )
-        }
-        .allowsHitTesting(false)
-    }
-
-    private var nebulaAndStars: some View {
-        ZStack {
-            Ellipse()
-                .fill(Color(red: 0.20, green: 0.35, blue: 0.95).opacity(0.35))
-                .frame(width: 190, height: 54)
-                .blur(radius: 22)
-                .offset(x: -70, y: -8)
-            Ellipse()
-                .fill(Color(red: 0.45, green: 0.20, blue: 0.85).opacity(0.28))
-                .frame(width: 170, height: 48)
-                .blur(radius: 24)
-                .offset(x: 90, y: 10)
-            Ellipse()
-                .fill(Color(red: 0.95, green: 0.75, blue: 0.40).opacity(0.16))
-                .frame(width: 130, height: 40)
-                .blur(radius: 20)
-                .offset(x: 10, y: 14)
-            // Deterministic star sparkle inside the glass.
-            ForEach(0..<26, id: \.self) { index in
-                let seed = Double(index * 37 + 11)
-                let x = CGFloat((seed.truncatingRemainder(dividingBy: 97)) / 97.0 - 0.5) * 520
-                let y = CGFloat((seed.truncatingRemainder(dividingBy: 53)) / 53.0 - 0.5) * (barHeight - 18)
-                Circle()
-                    .fill(Color.white.opacity(index % 4 == 0 ? 0.85 : 0.40))
-                    .frame(width: index % 5 == 0 ? 2.2 : 1.2,
-                           height: index % 5 == 0 ? 2.2 : 1.2)
-                    .offset(x: x, y: y)
+                .padding(4.5)
+            // Sparse diamond dust set into the upper rim.
+            ForEach(0..<9, id: \.self) { index in
+                let fraction = CGFloat(index) / 8
+                DiamondShape()
+                    .fill(KitsuneVisualTheme.kitsune.accent.opacity(index % 2 == 0 ? 0.75 : 0.40))
+                    .frame(width: 3.4, height: 4.6)
+                    .offset(
+                        x: -width / 2 + 34 + fraction * max(width - 68, 0),
+                        y: -barHeight / 2 + 8.5
+                    )
             }
         }
         .allowsHitTesting(false)
     }
 
-    private func selectionBubble(width: CGFloat) -> some View {
+    /// Gold hairline between neighbouring tabs, with a small
+    /// diamond at its centre.
+    private func tabDividers(width: CGFloat, tabWidth: CGFloat, count: Int) -> some View {
+        ZStack {
+            ForEach(1..<max(count, 1), id: \.self) { index in
+                ZStack {
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.clear,
+                                    KitsuneVisualTheme.kitsune.accent.opacity(0.45),
+                                    Color.clear
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 0.7, height: barHeight - 30)
+                    DiamondShape()
+                        .fill(KitsuneVisualTheme.kitsune.accent.opacity(0.85))
+                        .frame(width: 5, height: 7)
+                }
+                .offset(x: -width / 2 + tabWidth * CGFloat(index))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Glowing gold selected oval: a double-ring medallion
+    /// around the icon, radial gold glow inside, diamond
+    /// marker crowning its top edge.
+    private func selectionMedallion(width: CGFloat) -> some View {
         ZStack {
             Capsule(style: .continuous)
                 .fill(
                     RadialGradient(
                         colors: [
-                            Color(red: 1.0, green: 0.88, blue: 0.58).opacity(0.42),
-                            Color(red: 0.95, green: 0.72, blue: 0.35).opacity(0.22),
+                            Color(red: 1.0, green: 0.88, blue: 0.58).opacity(0.46),
+                            Color(red: 0.95, green: 0.72, blue: 0.35).opacity(0.24),
                             Color(red: 0.85, green: 0.58, blue: 0.22).opacity(0.08)
                         ],
                         center: .center,
-                        startRadius: 4,
-                        endRadius: max(width, barHeight) * 0.62
+                        startRadius: 3,
+                        endRadius: max(width, medallionHeight) * 0.62
                     )
                 )
             Capsule(style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.38), Color.clear],
+                        colors: [Color.white.opacity(0.34), Color.clear],
                         startPoint: .top,
                         endPoint: .center
                     )
@@ -440,25 +575,53 @@ struct PandoraBottomTabBar: View {
                     ),
                     lineWidth: 1.3
                 )
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    KitsuneVisualTheme.kitsune.accent.opacity(0.45),
+                    lineWidth: 0.7
+                )
+                .padding(3)
+            // Diamond marker on the crown of the oval.
+            ZStack {
+                DiamondShape()
+                    .fill(Color(red: 0.08, green: 0.08, blue: 0.22))
+                DiamondShape()
+                    .stroke(KitsuneVisualTheme.kitsune.accent, lineWidth: 1)
+                Circle()
+                    .fill(KitsuneVisualTheme.kitsune.accent)
+                    .frame(width: 2.6, height: 2.6)
+            }
+            .frame(width: 10, height: 14)
+            .offset(y: -medallionHeight / 2)
         }
-        .frame(width: width, height: barHeight - 10)
+        .frame(width: width, height: medallionHeight)
         .shadow(color: Color(red: 0.98, green: 0.76, blue: 0.38).opacity(0.55),
                 radius: 14, x: 0, y: 0)
         .allowsHitTesting(false)
     }
 
-    /// Small ornate diamond finial on each end of the gold lining.
+    /// Diamond-set finial on each end of the gold lining:
+    /// double diamond (outer ring, inner filled stone) with
+    /// sparkle points above and below.
     private var finial: some View {
         ZStack {
             DiamondShape()
-                .fill(Color(red: 0.08, green: 0.08, blue: 0.22))
+                .fill(Color(red: 0.07, green: 0.08, blue: 0.20))
             DiamondShape()
                 .stroke(KitsuneVisualTheme.kitsune.accent.opacity(0.95), lineWidth: 1.1)
-            Circle()
-                .fill(KitsuneVisualTheme.kitsune.accent)
-                .frame(width: 3, height: 3)
+            DiamondShape()
+                .fill(KitsuneVisualTheme.kitsune.accent.opacity(0.90))
+                .frame(width: 5.5, height: 8)
+            SparkleShape()
+                .fill(KitsuneVisualTheme.kitsune.accent.opacity(0.85))
+                .frame(width: 7, height: 7)
+                .offset(y: -15)
+            SparkleShape()
+                .fill(KitsuneVisualTheme.kitsune.accent.opacity(0.85))
+                .frame(width: 7, height: 7)
+                .offset(y: 15)
         }
-        .frame(width: 13, height: 19)
+        .frame(width: 15, height: 22)
         .allowsHitTesting(false)
     }
 
@@ -471,9 +634,9 @@ struct PandoraBottomTabBar: View {
                 onSelect(section)
             }
         } label: {
-            VStack(spacing: isCompactHeight ? 1 : 3) {
+            VStack(spacing: isCompactHeight ? 3 : 5) {
                 tabIcon(section, selected: isPreviewSelected)
-                    .frame(height: isCompactHeight ? 26 : 34)
+                    .frame(height: isCompactHeight ? 30 : 38)
                     .overlay(alignment: .topTrailing) {
                         if section == .downloads && downloadsBadgeCount > 0 {
                             Text("\(downloadsBadgeCount)")
@@ -482,15 +645,15 @@ struct PandoraBottomTabBar: View {
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
                                 .background(Capsule().fill(KitsuneVisualTheme.kitsune.accent))
-                                .offset(x: 14, y: -5)
+                                .offset(x: 16, y: -4)
                         }
                     }
                 Text(section.title)
-                    .font(.custom("Georgia", size: isCompactHeight ? 12 : 13.5))
+                    .font(.custom("Georgia", size: isCompactHeight ? 11.5 : 13))
                     .foregroundStyle(
                         isPreviewSelected
                             ? Color(red: 0.99, green: 0.88, blue: 0.60)
-                            : Color(red: 0.72, green: 0.78, blue: 0.92).opacity(0.92)
+                            : Color(red: 0.72, green: 0.76, blue: 0.82).opacity(0.92)
                     )
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -506,61 +669,131 @@ struct PandoraBottomTabBar: View {
 
     @ViewBuilder
     private func tabIcon(_ section: MainAppSection, selected: Bool) -> some View {
+        // Selected gold, unselected silver-blue (the silver
+        // lining colour), both drawn as ornate line icons.
         let tint: Color = selected
             ? Color(red: 0.99, green: 0.85, blue: 0.52)
-            : Color(red: 0.74, green: 0.80, blue: 0.94)
+            : Color(red: 0.72, green: 0.76, blue: 0.82)
         switch section {
         case .library:
-            // Ornate gold open book with a gothic diamond above.
-            VStack(spacing: 0) {
-                DiamondShape()
-                    .stroke(tint, lineWidth: 1.1)
-                    .frame(width: 7, height: 10)
+            // Open book with page lines and a diamond bookmark
+            // ribbon hanging from the spine.
+            ZStack {
                 OpenBookShape()
                     .stroke(tint, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                    .frame(width: 36, height: 24)
+                    .frame(width: 38, height: 26)
                     .overlay {
-                        // Centre spine of the open book.
-                        Rectangle()
-                            .fill(tint.opacity(0.85))
-                            .frame(width: 1.2, height: 19)
-                            .offset(y: 1)
+                        // Page lines either side of the spine.
+                        HStack(spacing: 13) {
+                            VStack(spacing: 3.5) {
+                                ForEach(0..<3, id: \.self) { _ in
+                                    Capsule().fill(tint.opacity(0.65))
+                                        .frame(width: 9, height: 1.1)
+                                }
+                            }
+                            VStack(spacing: 3.5) {
+                                ForEach(0..<3, id: \.self) { _ in
+                                    Capsule().fill(tint.opacity(0.65))
+                                        .frame(width: 9, height: 1.1)
+                                }
+                            }
+                        }
+                        .offset(y: 1)
                     }
-                    .shadow(color: selected ? tint.opacity(0.65) : .clear, radius: 6)
+                Rectangle()
+                    .fill(tint.opacity(0.85))
+                    .frame(width: 1.2, height: 20)
+                    .offset(y: 1)
+                DiamondShape()
+                    .fill(tint)
+                    .frame(width: 6, height: 8.5)
+                    .offset(y: 15)
             }
+            .shadow(color: selected ? tint.opacity(0.65) : .clear, radius: 6)
         case .downloads:
-            // Down arrow inside a gothic arch frame.
+            // Down arrow inside a double gothic arch, diamond
+            // keystone at the apex, plinth diamonds at the base.
             ZStack {
                 GothicArchShape()
                     .stroke(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    .frame(width: 30, height: 36)
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tint)
+                    .frame(width: 30, height: 34)
+                GothicArchShape()
+                    .stroke(tint.opacity(0.55), style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round))
+                    .frame(width: 23, height: 28)
                     .offset(y: 2)
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .offset(y: 3)
                 DiamondShape()
                     .fill(tint)
-                    .frame(width: 5, height: 7)
-                    .offset(y: -19)
+                    .frame(width: 5.5, height: 7.5)
+                    .offset(y: -18)
+                DiamondShape()
+                    .fill(tint.opacity(0.8))
+                    .frame(width: 4, height: 5.5)
+                    .offset(x: -13, y: 17)
+                DiamondShape()
+                    .fill(tint.opacity(0.8))
+                    .frame(width: 4, height: 5.5)
+                    .offset(x: 13, y: 17)
             }
             .shadow(color: selected ? tint.opacity(0.65) : .clear, radius: 6)
         case .search:
-            // Ornate magnifying glass with a star inside the lens.
+            // Hand-drawn lens with a four-point sparkle inside,
+            // a diamond-set handle end and a diamond above.
             ZStack {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 27, weight: .regular))
-                    .foregroundStyle(tint)
-                Image(systemName: "sparkle")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .offset(x: -3.5, y: -3.5)
+                Circle()
+                    .stroke(tint, lineWidth: 1.8)
+                    .frame(width: 24, height: 24)
+                    .offset(x: -3, y: -3)
+                Circle()
+                    .stroke(tint.opacity(0.45), lineWidth: 0.8)
+                    .frame(width: 19, height: 19)
+                    .offset(x: -3, y: -3)
+                SparkleShape()
+                    .fill(tint)
+                    .frame(width: 11, height: 11)
+                    .offset(x: -3, y: -3)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: 3, height: 13)
+                    .rotationEffect(.degrees(-45))
+                    .offset(x: 9.5, y: 9.5)
                 DiamondShape()
                     .stroke(tint.opacity(0.9), lineWidth: 1)
                     .frame(width: 6, height: 8)
-                    .offset(y: -19)
+                    .offset(x: 15, y: 15)
+                DiamondShape()
+                    .fill(tint.opacity(0.85))
+                    .frame(width: 4.5, height: 6)
+                    .offset(x: -3, y: -18)
             }
             .shadow(color: selected ? tint.opacity(0.65) : .clear, radius: 6)
         }
+    }
+}
+
+/// Four-point sparkle (concave diamond) for the bar finials
+/// and the Search lens.
+private struct SparkleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let cx = rect.midX
+        let cy = rect.midY
+        let waistX = rect.width * 0.16
+        let waistY = rect.height * 0.16
+        path.move(to: CGPoint(x: cx, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: cy),
+                          control: CGPoint(x: cx + waistX, y: cy - waistY))
+        path.addQuadCurve(to: CGPoint(x: cx, y: rect.maxY),
+                          control: CGPoint(x: cx + waistX, y: cy + waistY))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: cy),
+                          control: CGPoint(x: cx - waistX, y: cy + waistY))
+        path.addQuadCurve(to: CGPoint(x: cx, y: rect.minY),
+                          control: CGPoint(x: cx - waistX, y: cy - waistY))
+        path.closeSubpath()
+        return path
     }
 }
 

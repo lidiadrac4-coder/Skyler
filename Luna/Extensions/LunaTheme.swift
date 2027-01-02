@@ -1073,6 +1073,13 @@ extension View {
         #endif
     }
 
+    /// LEGACY, tvOS/unconverted pages only: new deeper Settings
+    /// pages must use LunaSettingsGlassPage + GlassSection (one
+    /// surface per section, as Anime Filters). Per-row
+    /// listRowBackground outlines did not land visually: the glass
+    /// restarts per row, the section shape clips the outline, and
+    /// default .middle rows draw no top/bottom lining.
+    ///
     /// Pandora liquid-glass card surface for one List/Form section
     /// (apply to the Section, so every row in the subject group
     /// shares it and the group reads as one unified card matching
@@ -1181,6 +1188,10 @@ struct LunaSettingsCardOutline: Shape {
     var cornerRadius: CGFloat = 24
 
     func path(in rect: CGRect) -> Path {
+        // Inset by half the lining width: the stroke is centred on
+        // the path, and at the row edge the inset-grouped section
+        // clipping cut the outer half of the gold line away.
+        let rect = rect.insetBy(dx: 0.45, dy: 0.45)
         var path = Path()
         let r = min(cornerRadius, rect.height / 2, rect.width / 2)
         // Left side, stopping short of the corner arcs.

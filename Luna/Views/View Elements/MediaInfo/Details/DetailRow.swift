@@ -12,17 +12,22 @@ struct DetailRow: View {
     let value: String
 
     var body: some View {
-        HStack {
+        // Pandora detail row, matching the redesigned detail
+        // sections (Shows-Details / MediaDetailView): gold serif
+        // label, cream value, on the surrounding GlassCardGroup
+        // surface — no surface or lining of its own, no silver.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
+                .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                .fixedSize(horizontal: true, vertical: false)
 
-            Spacer()
+            Spacer(minLength: 12)
 
             Text(value)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.white)
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                .multilineTextAlignment(.trailing)
         }
         .preferredColorScheme(.dark)
     }

@@ -38,14 +38,35 @@ struct TVShowDetailsSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // One Anime Filters glass section (GlassCardGroup:
+        // indigo tint, radius 24, real liquid glass, continuous
+        // gold lining surrounding it), gold serif heading and
+        // the exact GlassSection divider. No surface at all
+        // when there is no show to describe.
+        if tvShow != nil {
+        GlassCardGroup {
+        VStack(alignment: .leading, spacing: 0) {
             if let tvShow {
-                Text("Details")
-                    .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
-                    .fontWeight(.bold)
-                    .padding(.horizontal)
-                    .padding(.top)
-                    .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
+                HStack(spacing: 10) {
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: 7))
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                        .accessibilityHidden(true)
+                    Text("DETAILS")
+                        .font(KitsuneVisualTheme.kitsune.headingFont(size: 20))
+                        .fontWeight(.bold)
+                        .tracking(3.2)
+                        .foregroundColor(KitsuneVisualTheme.kitsune.accent)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .padding(.bottom, 10)
+
+                Rectangle()
+                    .fill(LunaGlassLining.gold.gradient.opacity(0.55))
+                    .frame(height: 0.6)
+                    .padding(.horizontal, 18)
 
                 VStack(spacing: 12) {
                     if let numberOfSeasons = tvShow.numberOfSeasons, numberOfSeasons > 0 {
@@ -85,11 +106,13 @@ struct TVShowDetailsSection: View {
                         DetailRow(title: "Status", value: status)
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, 18)
                 .padding(.vertical, 16)
-                .applyLiquidGlassBackground(cornerRadius: 16, realGlass: true)
-                .padding(.horizontal)
             }
+        }
+        }
+        .padding(.horizontal, 14)
+        .environment(\.lunaGlassLining, .gold)
         }
     }
 
@@ -333,7 +356,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         KitsuneVisualTheme.kitsune.headingFont(size: 20)
     }
     private var sectionTitleColor: Color {
-        KitsuneVisualTheme.kitsune.primaryText
+        // Gold serif section headings, as in GlassSection.
+        KitsuneVisualTheme.kitsune.accent
+    }
+
+    /// Exact GlassSection divider: 0.6pt lining gradient at
+    /// 0.55 opacity, inset 18.
+    private var pandoraSectionDivider: some View {
+        Rectangle()
+            .fill(LunaGlassLining.gold.gradient.opacity(0.55))
+            .frame(height: 0.6)
+            .padding(.horizontal, 18)
     }
 
     @StateObject private var serviceManager = ServiceManager.shared
@@ -700,25 +733,36 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #else
                     let regularSeasons = tvShow.seasons.filter { $0.seasonNumber > 0 }
                     let showSeasonSwitcher = shouldShowSeasonSwitcher(for: regularSeasons)
-                    // Model video: EPISODES heading, season capsule
-                    // with the selected season as a gold pill, then
-                    // the italic season subtitle. The compact
-                    // season-menu setting no longer replaces the
-                    // capsule on iOS/tvOS (macOS keeps its menu).
+                    // Episodes as ONE Anime Filters glass section:
+                    // GlassCardGroup (indigo tint, radius 24, real
+                    // liquid glass, single continuous gold lining
+                    // surrounding heading, season carousel,
+                    // subtitle and every episode card). Model
+                    // order inside: EPISODES heading, divider,
+                    // season capsule, italic season subtitle,
+                    // episode cards. The compact season-menu
+                    // setting no longer replaces the capsule on
+                    // iOS/tvOS (macOS keeps its menu).
+                    GlassCardGroup {
+                    VStack(alignment: .leading, spacing: 0) {
                     if showSeasonSwitcher {
                         HStack(spacing: 10) {
                             Image(systemName: "diamond.fill")
                                 .font(.system(size: 7))
                                 .foregroundColor(KitsuneVisualTheme.kitsune.accent)
-                            Text("SEASONS")
+                                .accessibilityHidden(true)
+                            Text("EPISODES")
                                 .font(sectionTitleFont)
                                 .fontWeight(.bold)
                                 .tracking(3.2)
                             Spacer()
                         }
                         .foregroundColor(sectionTitleColor)
-                        .padding(.horizontal)
-                        .padding(.top)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 16)
+                        .padding(.bottom, 10)
+
+                        pandoraSectionDivider
 
                         seasonSelectorStyled
                         seasonSelectorInsertedContent
@@ -756,14 +800,21 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                             value: seasonCarouselSubtitle(seasons: regularSeasons)
                         )
                         .foregroundColor(sectionTitleColor)
-                        .padding(.horizontal)
+                        .padding(.horizontal, 18)
                         .padding(.top, 2)
                     } else {
                         episodesSectionHeader
+                        pandoraSectionDivider
+                            .padding(.top, 10)
                         seasonSelectorInsertedContent
                     }
 
                     episodeListSection
+                    }
+                    .padding(.bottom, 14)
+                    }
+                    .padding(.horizontal, 14)
+                    .environment(\.lunaGlassLining, .gold)
 #endif
                 } else {
                     EmptyView()
@@ -1005,6 +1056,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
 #if os(macOS)
     private func macEpisodesContent(tvShow: TMDBTVShowWithSeasons) -> some View {
+        // Same one-section Anime Filters glass surface as
+        // iOS/tvOS: GlassCardGroup with continuous gold lining.
+        GlassCardGroup {
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 24) {
@@ -1017,7 +1071,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     macEpisodeControls(tvShow: tvShow)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+
+            pandoraSectionDivider
 
             if !useSeasonMenu {
                 seasonSelectorStyled
@@ -1025,12 +1082,18 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             seasonSelectorInsertedContent
             episodeListSection
         }
+        .padding(.bottom, 14)
+        }
+        .padding(.horizontal, 14)
+        .environment(\.lunaGlassLining, .gold)
         .accessibilityIdentifier("mac.media.detail.episodes")
     }
 
     private var macEpisodesTitle: some View {
-        Text(specialEpisodeContext?.title ?? String(localized: "Episodes"))
+        Text((specialEpisodeContext?.title ?? String(localized: "Episodes")).uppercased())
             .font(KitsuneVisualTheme.kitsune.headingFont(size: 24))
+            .fontWeight(.bold)
+            .tracking(2.6)
             .foregroundStyle(sectionTitleColor)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -1107,7 +1170,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         .foregroundColor(.white)
                         .frame(width: 40, height: 40)
                         .background {
-                            LunaLiquidGlassSurface(shape: Circle(), tint: Color.clear, interactive: true)
+                            LunaLiquidGlassSurface(
+                                shape: Circle(),
+                                tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+                                interactive: true
+                            )
+                        }
+                        .overlay {
+                            Circle()
+                                .strokeBorder(KitsuneVisualTheme.kitsune.border.opacity(0.35), lineWidth: 0.7)
+                                .padding(3)
+                                .allowsHitTesting(false)
                         }
                 }
                 .buttonStyle(.plain)
@@ -1126,8 +1199,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .foregroundColor(KitsuneVisualTheme.kitsune.accent.opacity(0.92))
         }
         }
-        .padding(.horizontal)
-        .padding(.top)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
     }
 
     @ViewBuilder
@@ -1161,7 +1234,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
                 .background {
-                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
+                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true)
                 }
             }
             .accessibilityIdentifier("mediaDetail.seasonPicker")
@@ -1198,7 +1271,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background {
-                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color.clear, interactive: true)
+                    LunaLiquidGlassSurface(shape: Capsule(style: .continuous), tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38), interactive: true)
                 }
             }
         }
@@ -1237,7 +1310,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     )
                 }
                 .frame(height: isTvOS ? 96 : 68)
-                .padding(.horizontal)
+                .padding(.horizontal, 18)
                 .padding(.vertical, 6)
             } else {
                 EmptyView()
@@ -1273,7 +1346,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         .clipShape(Capsule(style: .continuous))
         .lunaLiquidGlass(
             in: Capsule(style: .continuous),
-            tint: Color(red: 0.03, green: 0.04, blue: 0.12).opacity(0.58),
+            tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
             interactive: false,
             realGlass: true
         )
@@ -1532,29 +1605,38 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
                     if season.episodeCount > 0 {
                         Text("\(season.episodeCount) EP")
-                            .font(.system(size: isTvOS ? 20 : 10, weight: .bold))
-                            .foregroundColor(.white)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: isTvOS ? 20 : 10))
+                            .fontWeight(.bold)
+                            .tracking(0.8)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .lunaLiquidGlass(
+                                in: Capsule(),
+                                tint: Color(red: 0.07, green: 0.08, blue: 0.20).opacity(0.38),
+                                interactive: false,
+                                realGlass: true
+                            )
                             .padding(.bottom, 7)
                     }
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(
-                            isSelected ? accent : accent.opacity(0.35),
-                            lineWidth: isSelected ? 2.5 : 1
+                        .strokeBorder(
+                            isSelected
+                                ? AnyShapeStyle(accent)
+                                : AnyShapeStyle(LunaGlassLining.gold.gradient),
+                            lineWidth: isSelected ? 2.5 : 0.9
                         )
                 )
                 .overlay(alignment: .topTrailing) {
                     if isSelected {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .heavy))
-                            .foregroundColor(.white)
+                            .foregroundColor(Color(red: 0.10, green: 0.07, blue: 0.02))
                             .frame(width: 22, height: 22)
                             .background(Circle().fill(accent))
-                            .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1.5))
+                            .overlay(Circle().strokeBorder(LunaGlassLining.gold.gradient, lineWidth: 0.9))
                             .padding(6)
                             .transition(.scale.combined(with: .opacity))
                     }
@@ -1574,7 +1656,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     .lineLimit(1)
                     .multilineTextAlignment(.center)
                     .frame(width: cardWidth)
-                    .foregroundColor(isSelected ? .white : .white.opacity(0.65))
+                    .foregroundColor(isSelected ? KitsuneVisualTheme.kitsune.accent : KitsuneVisualTheme.kitsune.primaryText.opacity(0.85))
             }
 #if os(tvOS)
             .padding(.vertical, 16)
@@ -1650,14 +1732,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     : .spring(response: 0.42, dampingFraction: 0.88),
                 value: episodeListIdentity
             )
-            .padding(.vertical, 10)
-            .lunaLiquidGlass(
-                in: RoundedRectangle(cornerRadius: 26, style: .continuous),
-                tint: Color.black.opacity(0.45),
-                interactive: false,
-                realGlass: true
-            )
-            .padding(.horizontal, 12)
+            // No second panel: the surrounding GlassCardGroup
+            // section is the one glass surface with the
+            // continuous gold lining; episode cards are clear
+            // glass inside it.
+            .padding(.top, 12)
     }
 
     private var episodeListIdentity: String {
@@ -1676,12 +1755,18 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         .fontWeight(.semibold)
                         .monospacedDigit()
                 }
-                .font(.subheadline)
-                .foregroundColor(.white.opacity(0.82))
+                .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
+                .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.92))
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background { LunaLiquidGlassSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), tint: Color.clear) }
-                .padding(.horizontal)
+                .lunaPandoraGlass(
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                    tint: Color.clear,
+                    interactive: false,
+                    realGlass: true,
+                    lining: .gold
+                )
+                .padding(.horizontal, 14)
                 .accessibilityIdentifier("mediaDetail.seasonPremiereDate")
             }
             if let detail = activeSeasonDetail {
@@ -1690,10 +1775,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     VStack(spacing: 8) {
                         Image(systemName: "calendar.badge.clock")
                             .font(.title2)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(KitsuneVisualTheme.kitsune.accent)
                         Text("No episodes available")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.secondary)
+                            .font(KitsuneVisualTheme.kitsune.headingFont(size: 15))
+                            .italic()
+                            .foregroundColor(KitsuneVisualTheme.kitsune.primaryText.opacity(0.88))
                             .accessibilityIdentifier("mediaDetail.noAiredEpisodes")
                     }
                     .frame(maxWidth: .infinity)
@@ -1719,7 +1805,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                             }
                         }
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, 14)
                 } else if usesEpisodeGrid {
                     LazyVGrid(
                         columns: [
@@ -1741,7 +1827,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                             .id(episodeAnchor(item.episode))
                         }
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 14)
                 } else {
                     LazyVStack(spacing: 15) {
                         ForEach(episodeItems) { item in
@@ -1749,7 +1835,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                                 .id(episodeAnchor(item.episode))
                         }
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, 14)
                 }
             } else if isLoadingSeason {
                 LunaLoadingIndicator()
@@ -1796,8 +1882,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 episodeClassification: classification(for: episode),
                 showsWatchProgress: false,
                 dubLanguages: [],
-                englishDubColor: .blue,
-                spanishDubColor: .orange
+                englishDubColor: KitsuneVisualTheme.kitsune.accent,
+                spanishDubColor: KitsuneVisualTheme.kitsune.primaryText
             )
             .accessibilityIdentifier("mediaDetail.episode.s\(episode.seasonNumber).e\(episode.episodeNumber)")
         } else {
